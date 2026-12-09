@@ -1,0 +1,42 @@
+================================================================================
+DOCUMENT:       echelon_smoke_test.txt
+SYSTEM:         Omnibox / Echelon (/INIT) & OMNI-SPEECH
+PURPOSE:        Non-PID 1 smoke check reminder for daytime runs
+================================================================================
+
+Run from: /home/michkochris/omnibox/omnibox
+Binary:   _install/bin/omnibox
+
+[1] Verify staged binary and applet symlinks exist
+    ls -lh _install/bin/omnibox _install/bin/init _install/bin/omniash _install/lib/libomnibox.so
+    EXPECTED: All paths exist and are non-empty.
+
+[2] Check non-PID 1 Solarus HFSM startup and clean SIGTERM exit
+    timeout -s TERM 2 _install/bin/omnibox init > /tmp/solaris_smoke.log 2>&1 ; echo "EXIT=$?"
+    cat /tmp/solaris_smoke.log
+    EXPECTED:
+      - Logs "Pure C89 Metal Floor HFSM online."
+      - Logs "Running in non-PID 1 test mode."
+      - Logs "[HFSM] -> SUPER_ACTIVE_CYCLE :: SUB_S0_NOMINAL"
+      - Clean exit without hanging or crashing.
+
+[3] Check omniash Stage 3 rescue banner, prompt, and exit-code handoff
+    printf 'echelon status\nechelon coldplug\n' | \
+      ECHELON_FAULT_REASON="Smoke test fault" ECHELON_FAULT_ERRNO=5 \
+      _install/bin/omnibox omniash > /tmp/omniash_smoke.log 2>&1 ; echo "EXIT=$?"
+    cat /tmp/omniash_smoke.log
+    EXPECTED:
+      - Prints "STAGE 3 RESCUE CONSOLE" and "Smoke test fault (errno=5)"
+      - Prints fault telemetry under "echelon status"
+      - "echelon coldplug" exits with code 10 (EXIT=10).
+
+[4] Check omnid broker startup and clean stop
+    timeout -s TERM 2 _install/bin/omnibox omnid > /tmp/broker_smoke.log 2>&1 ; echo "EXIT=$?"
+    cat /tmp/broker_smoke.log
+    EXPECTED:
+      - Logs "[omnid] OMNI-SPEECH broker online (\0omnibox.speech.v1)."
+      - Exits cleanly on SIGTERM without leaving stale /run/omnibox/speech.sock errors.
+
+[5] Clean up temporary smoke logs
+    rm -f /tmp/solaris_smoke.log /tmp/omniash_smoke.log /tmp/broker_smoke.log
+    EXPECTED: Temporary /tmp logs removed.

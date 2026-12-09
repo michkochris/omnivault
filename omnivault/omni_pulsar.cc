@@ -1,0 +1,107 @@
+/*******************************************************************************
+ * Omnibox / Upper Echelon (/INIT)
+ * Tier 2: Archive & Compression Engine / High-Energy Streamer (Pure C++20)
+ *
+ * - Filename:    omni_pulsar.cc
+ * - Layer Tier:  Tier 2 (High-Level Heavy Lifters)
+ * - Language:    C++20 (-fno-exceptions -fno-rtti)
+ * - Description: Implements multi-threaded archive streaming and extraction
+ *                ('tar', 'ar', gzip, xz, zstd) wrapping Layer-1 C89 contracts.
+ *
+ * Copyright (C) 2025-2026 Omnibox Development Team.
+ * Licensed under the GPLv3.
+ ******************************************************************************/
+
+#include <iostream>
+#include <string_view>
+#include <cstdlib>
+#include <cstring>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include "omni_bridge.h"
+
+extern "C" {
+#include "omni_archive_contracts.h"
+#include "omni_submatter.h"
+#include "omni_matter.h"
+#include "omni_rawmatter.h"
+}
+
+extern "C" int omni_pulsar_main(int argc, char **argv) {
+    if (argc < 3) {
+        std::cout << "Omnibox Pulsar Archive Streamer (tar/ar orchestration)\n";
+        std::cout << "Usage: tar {{-xf|-cf}} <archive_file> [target_dir_or_files...]\n";
+        return 1;
+    }
+
+    std::string_view mode(argv[1]);
+    const char *archive_path = argv[2];
+
+    if (mode == "-xf" || mode == "--extract") {
+        const char *target_dir = (argc >= 4) ? argv[3] : ".";
+        std::cout << "[Pulsar] Extracting archive '" << archive_path << "' -> '" << target_dir << "'...\n";
+
+        int fd = open(archive_path, O_RDONLY);
+        if (fd < 0) {
+            std::cerr << "[Pulsar] error: failed to open archive file: " << archive_path << "\n";
+            return 1;
+        }
+
+        omni_raw_fd_ctx_t fd_ctx;
+        omni_stream_t file_stream;
+        omni_rawmatter_init_fd_stream(&file_stream, &fd_ctx, fd, 1, 0);
+
+        omni_tar_opts_t opts;
+        std::memset(&opts, 0, sizeof(opts));
+        opts.max_entry_bytes = 1024ULL * 1024ULL * 512ULL; /* 512MB cap per entry */
+        opts.max_total_bytes = 1024ULL * 1024ULL * 2048ULL; /* 2GB cumulative cap */
+        opts.strip_leading_dot = 1;
+
+        omni_matter_status_t st = omni_submatter_extract_to_dir(&file_stream, target_dir, &opts, 0);
+        omni_rawmatter_close(&file_stream);
+
+        if (st != OMNI_MATTER_OK) {
+            std::cerr << "[Pulsar] error: archive extraction failed with status code " << static_cast<int>(st) << "\n";
+            return 1;
+        }
+
+        std::cout << "[Pulsar] Archive extraction completed successfully.\n";
+        return 0;
+    }
+    else if (mode == "-cf" || mode == "--create") {
+        if (argc < 4) {
+            std::cerr << "[Pulsar] error: creation requires source directory or files.\n";
+            return 1;
+        }
+        const char *src_dir = argv[3];
+        std::cout << "[Pulsar] Creating archive '" << archive_path << "' from '" << src_dir << "'...\n";
+
+        int fd = open(archive_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        if (fd < 0) {
+            std::cerr << "[Pulsar] error: failed to create archive output file: " << archive_path << "\n";
+            return 1;
+        }
+
+        omni_raw_fd_ctx_t fd_ctx;
+        omni_stream_t file_stream;
+        omni_rawmatter_init_fd_stream(&file_stream, &fd_ctx, fd, 1, 0);
+
+        omni_tar_opts_t opts;
+        std::memset(&opts, 0, sizeof(opts));
+
+        omni_matter_status_t st = omni_submatter_create_tar(src_dir, &file_stream, &opts);
+        omni_rawmatter_close(&file_stream);
+
+        if (st != OMNI_MATTER_OK) {
+            std::cerr << "[Pulsar] error: archive creation failed with status code " << static_cast<int>(st) << "\n";
+            return 1;
+        }
+
+        std::cout << "[Pulsar] Archive creation completed successfully.\n";
+        return 0;
+    }
+
+    std::cerr << "[Pulsar] error: unknown archive mode '" << mode << "' (use -xf or -cf)\n";
+    return 1;
+}

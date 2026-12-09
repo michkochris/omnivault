@@ -1,0 +1,119 @@
+================================================================================
+ARCHITECTURAL INTEGRATION SPECIFICATION: OMNIBOX & UPPER ECHELON (/INIT)
+System Mapping, Built-In PID 1 Integration & Unified Userspace Architecture
+================================================================================
+
+1. EXECUTIVE OVERVIEW: THE OMNIBOX + UPPER ECHELON ARCHITECTURE
+--------------------------------------------------------------------------------
+System Suite:       Omnibox (Unified Multi-Call Userspace Binary)
+Built-In Init:      Upper Echelon (/INIT)
+Architectural Role: Single-Binary Root Apex & Deterministic Userspace Core
+License & Standard: 100% GPLv3 Clean-Room | Pure C89 Core + Pure C++ FFI | Clang
+
+In traditional Unix/Linux distributions, PID 1 (`init`) and core userspace
+utilities (`sh`, `mount`, `ls`, `ps`, `kill`, `mdev`) exist as fragmented,
+loosely coupled binaries scattered across `/sbin`, `/bin`, and `/usr/bin`.
+
+By integrating **Upper Echelon** directly into **Omnibox** as a built-in `init`
+solution, the system unifies the entire foundational userspace into a single,
+self-contained, deterministic artifact rooted at the filesystem apex (`/`).
+
+* **Omnibox** serves as the universal, multi-call Swiss-Army userspace vessel
+  ("Omni" = all-encompassing userspace capabilities).
+* **Upper Echelon (`/INIT`)** serves as the supreme command tier ("Upper" =
+  root `/` placement & PID 1 authority; "Echelon" = stepped boot rungs) built
+  directly inside Omnibox's execution engine.
+
+2. FILESYSTEM TOPOLOGY & MULTI-CALL DISPATCH MAPPING (`argv[0]`)
+--------------------------------------------------------------------------------
+Following classic multi-call binary architecture (refined for clean-room C89/C++
+and Clang LTO), Omnibox inspects `argv[0]` at entry to dispatch execution paths
+with zero external shell overhead during early boot:
+
+  /
+  ├── INIT  -----------------> [Hardlink / Symlink -> /omnibox]
+  │                            Dispatches PID 1: Upper Echelon Core (Pure C89)
+  │
+  ├── omnibox ---------------> Primary Multi-Call Binary (Root-Anchored)
+  │                            Contains C89 Core + C++ FFI Orchestration Layer
+  │
+  ├── etc/
+  │   └── echelon/ ----------> Deterministic Runlevel & Stage Definitions
+  │       ├── rc.boot          Stage 0: Virtual FS mounts (/proc, /sys, /dev)
+  │       ├── rc.1             Stage 1: Single-User / Maintenance Rung
+  │       ├── rc.multi         Stage 2-5: Multi-User & Service Rungs
+  │       └── rc.halt          Shutdown / Reboot / Sync Sequence
+  │
+  └── bin/ & sbin/ ----------> Symlinks to /omnibox (e.g., echctl, sh, mount)
+
+Key Architectural Advantages of `/INIT` Inside Omnibox:
+* **Zero Early-Boot Dependency Failures:** Because `/INIT` and core POSIX
+  applets (`mount`, `sh`, `umount`, `fsck`) reside inside the exact same
+  binary image, PID 1 never fails due to missing shared libraries or broken
+  `/sbin` paths during early userspace handoff (`kernel_init` -> `execve("/INIT")`).
+* **Visual & Structural Supremacy:** Having `/INIT` and `/omnibox` sit directly
+  at `/` establishes an unmistakable, transparent root-level layout.
+
+3. INTERNAL LAYER MAPPING: HOW OMNIBOX HOSTS UPPER ECHELON
+--------------------------------------------------------------------------------
+To preserve strict safety, determinism, and high-grade scientific rigor, the
+internal integration between Omnibox and Upper Echelon is divided across a
+strict ABI boundary:
+
+A. Low-Level Tier: Upper Echelon PID 1 Core (Pure C89 / ANSI C)
+   * **Entry Point (`argv[0] == "/INIT"` or `getpid() == 1`):**
+     Immediately locks into the isolated C89 PID 1 execution loop before any
+     high-level C++ runtime structures or dynamic applets are initialized.
+   * **Responsibilities:**
+     - Raw Linux syscall execution (`mount`, `pivot_root`, `reboot`, `fork`, `execve`).
+     - Deterministic signal handling (`SIGCHLD` zombie reaping, `SIGTERM`, `SIGINT`).
+     - Hardware/console initialization and stepped runlevel ("echelon") state transitions.
+     - Zero heap allocation (`malloc`-free) inside the critical PID 1 supervision path.
+
+B. High-Level Tier: Omnibox Applet & Orchestration Layer (Pure C++ FFI)
+   * **Clean FFI Bridge (`extern "C"` ABI Boundary):**
+     Upper Echelon invokes high-level orchestration and standard userspace applets
+     through a strictly typed, zero-overhead C89-to-C++ Foreign Function Interface.
+   * **Responsibilities:**
+     - Service dependency graph resolution and declarative unit parsing.
+     - Built-in CLI control utilities (`echctl`, `ech-rc`, `ech-mon`) compiled
+       directly as internal Omnibox applets—eliminating IPC socket bloat by
+       communicating over deterministic shared-memory rings or lightweight pipes.
+     - Full suite of standard Omnibox POSIX/GNU-tradition userspace tools.
+
+4. CLANG-ONLY OPTIMIZATION & WHOLE-PROGRAM SYNERGY
+--------------------------------------------------------------------------------
+Tying Upper Echelon into Omnibox unlocks compiler-level optimizations impossible
+when `init` and coreutils are compiled as separate binaries:
+
+* **Cross-Module Link-Time Optimization (Clang ThinLTO / Full LTO):**
+  Clang analyzes call graphs across the C89 Upper Echelon PID 1 core, the FFI
+  boundary, and Omnibox's C++ applets simultaneously—inlining hot-path helpers
+  and stripping dead code across the entire userspace image.
+* **Sub-Fork Built-In Applet Execution:**
+  When Upper Echelon runs boot stages (`rc.boot`, `rc.multi`), Omnibox can
+  execute internal C89/C++ applets directly via `vfork()` + internal dispatch
+  without incurring repeated ELF loader overhead from disk.
+* **Deterministic Verification & Static Analysis:**
+  Building both Omnibox and Upper Echelon under a unified Clang pipeline enforces
+  uniform sanitizers (`-fsanitize=undefined`, Clang Static Analyzer) across
+  both PID 1 and the entire userspace toolset.
+
+5. OMNIBOX-INIT MAPPING SUMMARY TABLE
+--------------------------------------------------------------------------------
+Component / Path      | Role in System              | Language Tier | Execution Context
+----------------------|-----------------------------|---------------|------------------
+/omnibox              | Master Multi-Call Binary    | C89 + C++ FFI | Full Userspace
+/INIT (and /init)     | Upper Echelon Entry Point   | Pure C89      | PID 1 (Root Apex)
+echctl (applet)       | Runtime Control Interface   | Pure C++ FFI  | Sub-process / CLI
+ech-rc (applet)       | Echelon Rung / Stage Runner | C89 + C++ FFI | Boot / Shutdown
+ech-mon (applet)      | Supervisor & Reaper Monitor | Pure C89      | Supervised Child
+/etc/echelon/*        | Boot & Runlevel Definitions | Plain Text    | Parsed at Boot
+
+6. SUMMARY OF ARCHITECTURAL IDENTITY
+--------------------------------------------------------------------------------
+"Omnibox provides the complete userspace body; Upper Echelon (/INIT) provides
+the sovereign head. Together, compiled under Clang as a clean-room GPLv3 C89/C++
+artifact, they form a self-sufficient, deterministic Linux userspace from PID 1
+all the way down to the last shell utility."
+================================================================================

@@ -1,0 +1,119 @@
+================================================================================
+SPECIFICATION: ECHELON /INIT — FAULT CONTAINMENT & SELF-HEALING RECOVERY LOOP
+FILE:          ulti_init_recovery.txt
+ARCHITECTURE:  Tier-0 Bare-Metal Floor (ANSI C89 / Clang LTO)
+SCOPE:         FFI/Process Quarantine, Multi-Stage Degradation, Radiation/SEU
+               Mitigation, and Zero-Panic Rescue Traps
+================================================================================
+
+1. DESIGN RATIONALE: AEROSPACE & EXTREME-ENVIRONMENT RESILIENCE
+--------------------------------------------------------------------------------
+In mission-critical deployments (autonomous systems, deep-embedded hardware,
+or high-radiation/outer-space environments prone to Single-Event Upsets [SEUs]
+and bit-flips), software failures above PID 1 are treated as inevitable.
+
+The C++ Upper Echelon layer provides rich dependency graphs, FFI extensions,
+and complex system services—but complexity expands the fault surface.
+ulti_init_recovery.txt guarantees that no crash, memory corruption, deadlock,
+or filesystem fault in Upper Echelon or userspace can ever propagate downward
+to kill PID 1 or trigger a Linux kernel panic ("Attempted to kill init!").
+
+2. FAULT DETECTION & QUARANTINE BOUNDARY
+--------------------------------------------------------------------------------
+/INIT enforces strict isolation between the C89 Metal Floor and Upper Echelon:
+
+2.1 PROCESS & FFI QUARANTINE:
+    - Upper Echelon executes in its own address space (PID 2) communicating
+      with /INIT strictly over a minimal, fixed-frame C89 FFI IPC protocol.
+    - Any C++ exception, SIGSEGV, SIGABRT, or stack smash inside Upper Echelon
+      terminates PID 2 cleanly without corrupting /INIT's static BSS memory.
+
+2.2 WATCHDOG & HEARTBEAT TELEMETRY:
+    - Upper Echelon must emit a 16-byte C89 FFI heartbeat struct containing a
+      monotonic sequence counter and CRC32 checksum every T_HEARTBEAT (1000ms).
+    - If 3 consecutive heartbeats are missed (T_DEADLOCK = 3000ms) or CRC32
+      validation fails (indicative of memory/bit-flip corruption), /INIT
+      declares Upper Echelon deadlocked, sends SIGKILL to its process group,
+      reaps it, and enters the Staged Recovery Loop.
+
+2.3 CRASH-LOOP CIRCUIT BREAKER:
+    - /INIT maintains a static ring buffer of the last N=5 Upper Echelon
+      exit timestamps.
+    - If Upper Echelon crashes >= 5 times within T_WINDOW (30 seconds), /INIT
+      trips the circuit breaker and steps down to Stage 2 rather than burning
+      CPU in an infinite restart loop.
+
+3. FOUR-STAGE SELF-HEALING RECOVERY STATE MACHINE
+--------------------------------------------------------------------------------
+When any bootstrap failure (ulti_init_bootstrap.txt) or runtime fault occurs,
+/INIT executes a deterministic step-down recovery sequence:
+
+STAGE 0: HEALTHY NOMINAL STATE
+  - /INIT supervises PID 2 (Upper Echelon), processes netlink uevents, and
+    reaps orphaned processes. Fault counter decays after 60s of stability.
+
+STAGE 1: SOFT QUARANTINE & UPPER ECHELON RESTART (TRANSIENT FAULT)
+  Trigger: Single Upper Echelon crash, timeout, or CRC mismatch.
+  Actions:
+  1.1 Reap crashed Upper Echelon process and kill any orphaned child group.
+  1.2 Re-verify core virtual mounts (/proc, /sys, /dev, /run) via statfs(2);
+      remount any corrupted or unmounted VFS immediately.
+  1.3 Purge stale sockets/PID files inside /run/echelon.
+  1.4 Re-spawn Upper Echelon with a "--recover" flag so C++ services know
+      to perform state reconciliation.
+  1.5 If Stage 1 succeeds and stabilizes for 60s -> return to Stage 0.
+      If circuit breaker trips -> escalate immediately to Stage 2.
+
+STAGE 2: DEGRADED C89 METAL-FLOOR MODE (UPPER ECHELON BYPASSED)
+  Trigger: Circuit breaker trip, missing/corrupt C++ binary, or shared library
+           failure (/usr or /lib unavailable).
+  Actions:
+  2.1 Permanently quarantine Upper Echelon (do not attempt further C++ launches).
+  2.2 Switch /INIT into standalone C89 bare-metal supervisor mode:
+      - Bring up loopback interface (lo: 127.0.0.1) directly via netlink/ioctl.
+      - Mount critical local storage read-only (or emergency rw) using
+        internal C89 fstab parser.
+      - Spawn minimal standalone C/BusyBox getty on primary serial/VGA TTYs
+        (ttyS0, tty1) with automatic respawn on exit.
+      - Activate hardware watchdog (/dev/watchdog) keepalive writes directly
+        from /INIT's main loop.
+  2.3 System remains fully operational for local/serial telemetry, diagnostics,
+      and manual intervention without C++ dependencies.
+
+STAGE 3: BARE-METAL CONSOLE RESCUE TRAP (CATASTROPHIC STORAGE/FS FAULT)
+  Trigger: Root filesystem unmountable, /etc missing, or Stage 2 TTY spawn fails.
+  Actions:
+  3.1 Open /dev/console directly in /INIT; reset terminal termios attributes
+      to sane raw/cooked defaults so broken escape codes cannot lock I/O.
+  3.2 Print diagnostic fault code, errno, and failed phase directly to console
+      using write(2) (zero stdio buffering).
+  3.3 Fork and execve() an emergency rescue shell (/bin/sh, falling back to
+      /rescue/sh or static built-in shell) attached directly to /dev/console.
+  3.4 /INIT continues running its background waitpid(-1) reaping loop while
+      the operator or automated recovery script repairs the filesystem.
+  3.5 When the rescue shell exits, /INIT re-evaluates mounts and loops back
+      to Stage 1 or Stage 2—never exiting PID 1.
+
+STAGE 4: CONTROLLED SURVIVAL HALT (LAST-RESORT HARDWARE PRESERVATION)
+  Trigger: /dev/console unavailable AND all executable shells missing/corrupt.
+  Actions:
+  4.1 Sync all pending block buffers via sync(2).
+  4.2 Remount all filesystems MS_RDONLY to prevent media corruption.
+  4.3 Enter an infinite, low-power pause(2) / waitpid(-1) kernel-survival loop
+      while continuing to pet /dev/watchdog (if safe) or triggering a clean
+      hardware reset via reboot(LINUX_REBOOT_CMD_RESTART) if configured for
+      autonomous reboot-on-catastrophe.
+
+4. SIGNAL & MEMORY HARDENING RULES FOR C89 IMPLEMENTATION
+--------------------------------------------------------------------------------
+- NO ASYNC-UNSAFE CALLS IN SIGNAL HANDLERS: Signal handlers in /INIT may ONLY
+  set `volatile sig_atomic_t` flags or write 1 byte to a self-pipe. All heavy
+  recovery logic executes synchronously in the main state machine loop.
+- STACK & BUFFER GUARDS: Compile with Clang `-fstack-protector-strong`,
+  `-Wall -Wextra -Werror -std=c89 -pedantic`, and LTO (`-flto`).
+- ZERO EXTERNAL DEPENDENCIES: /INIT links statically (musl or freestanding
+  syscall wrappers) so corrupted glibc/libstdc++ on disk never affects PID 1.
+
+================================================================================
+END OF SPECIFICATION: ulti_init_recovery.txt
+================================================================================

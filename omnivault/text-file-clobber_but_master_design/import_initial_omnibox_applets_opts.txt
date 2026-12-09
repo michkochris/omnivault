@@ -1,0 +1,146 @@
+================================================================================
+IMPORT_INITIAL_OMNIBOX_APPLETS_OPTS.TXT
+Initial Foundation Applets Specification & Execution Plan
+Omnibox Master Multi-Call Suite & Upper Echelon (/INIT)
+================================================================================
+
+1. EXECUTIVE SUMMARY & STRATEGIC FOCUS
+--------------------------------------------------------------------------------
+This document establishes the initial tactical roadmap and option specification for
+wiring the foundational low-level applets in Omnibox.
+
+To guarantee system stability, boot readiness, and PID 1 safety, development is
+strictly sequenced from the metal/kernel floor up:
+  1. PID 1 Upper Echelon Root Init & Signal Reaping (omni_solaris.c)
+  2. VFS Mounting & Storage Setup (omni_orbit.c)
+  3. Core Filesystem Primitives & Node Hygiene (omni_matrix.c)
+  4. Process Control & Signaling (omni_vector.c)
+  5. POSIX AST Command Interpreter (omni_nebula.cc -> omniash / sh)
+  6. FFI Heavy Lifter Integration (omni_pulsar.cc, omni_quasar.cc, omni_ion.cc)
+
+================================================================================
+2. PHASED IMPLEMENTATION PLAN & APPLET MATRICES
+================================================================================
+
+--------------------------------------------------------------------------------
+[PHASE 1: PID 1 UPPER ECHELON INIT & POWER MANAGEMENT]
+Source File : omni_solaris.c
+Layer       : Pure C89 (ANSI C90), zero-heap (malloc-free), async-signal-safe
+Target Applets:
+  * init (/INIT, linuxrc) -> Root PID 1 process, signal handler setup, runlevels
+  * halt                  -> Stop system execution safely (reap + sync)
+  * poweroff              -> Stop system and issue RB_POWER_OFF syscall
+  * reboot                -> Sync filesystems and issue RB_AUTOBOOT syscall
+
+Technical Requirements & Options:
+  - PID 1 Guard: Must block unhandled signals and reap orphaned processes (SIGCHLD)
+    using waitpid(-1, NULL, WNOHANG) in a signal-safe loop.
+  - Option Flags:
+    init [0|1|2|3|4|5|6|S]
+    halt [-f] [-n] [-w]
+    poweroff [-f] [-n]
+    reboot [-f] [-n]
+  - Validation: Verify execution inside QEMU / initramfs without kernel panic.
+
+--------------------------------------------------------------------------------
+[PHASE 2: VFS MOUNTING & STORAGE FLOOR]
+Source File : omni_orbit.c
+Layer       : Pure C89 (ANSI C90), direct syscalls (mount(2), umount2(2))
+Target Applets:
+  * mount    -> Filesystem mounting (/proc, /sys, /dev, /tmp, ext4, tmpfs, bind)
+  * umount   -> Unmount filesystems (lazy unmount MNT_DETACH, force MNT_FORCE)
+  * pivot_root -> Switch root filesystem in early boot
+
+Technical Requirements & Options:
+  - Option Flags:
+    mount [-t TYPE] [-o OPTIONS] [-r] [-w] [-a] [DEVICE] [DIR]
+    umount [-a] [-f] [-l] [-r] [-v] {DIR|DEVICE}
+  - Features: Automatic handling of MS_SILENT, MS_NODEV, MS_NOSUID, MS_NOEXEC,
+    MS_BIND, MS_REMOUNT, and loop device auto-attach via losetup helper.
+
+--------------------------------------------------------------------------------
+[PHASE 3: CORE FILESYSTEM PRIMITIVES & NODE HYGIENE]
+Source File : omni_matrix.c
+Layer       : Pure C89 (ANSI C90), zero-copy buffer I/O
+Target Applets:
+  * cat      -> High-speed buffer streaming to stdout
+  * mkdir    -> Directory creation (-p parent creation, -m permissions)
+  * rm       -> File/directory removal (-r recursive, -f force)
+  * touch    -> Node timestamp update and zero-byte creation (-c, -a, -m)
+  * ls       -> Directory node listing (-1, -a, -l, -F, -h, -r, -t)
+  * cp       -> File and directory copying (-a, -r, -f, -p)
+  * mv       -> Atomic file and directory move/rename (-f, -i)
+  * sanitize -> Proprietary Omnibox node security and permission hygiene tool
+
+Technical Requirements & Options:
+  - Option Flags:
+    cat [-u] [-A] [FILE...]
+    mkdir [-p] [-m MODE] DIR...
+    rm [-rfiv] FILE...
+    touch [-c] [-a] [-m] [-t STAMP] FILE...
+    ls [-1aAlFhLrtR] [PATH...]
+    sanitize [PATH...]
+  - Performance: Direct read(2)/write(2) loops with 64KB stack/static buffers.
+
+--------------------------------------------------------------------------------
+[PHASE 4: PROCESS CONTROL & SIGNALING]
+Source File : omni_vector.c
+Layer       : Pure C89 (ANSI C90)
+Target Applets:
+  * kill     -> Send signals to processes by PID (-s SIG, -9, -15)
+  * killall  -> Find and signal processes matching executable name
+  * pidof    -> Scan /proc to find process IDs matching command name
+  * sleep    -> Pause execution for specified seconds/units
+
+Technical Requirements & Options:
+  - Option Flags:
+    kill [-s SIG|-SIGNAL] PID...
+    killall [-q] [-s SIG] NAME...
+    pidof [-s] [-o OMITPID] NAME...
+    sleep N[s|m|h|d]
+
+--------------------------------------------------------------------------------
+[PHASE 5: POSIX AST COMMAND INTERPRETER]
+Source File : omni_nebula.cc
+Layer       : Pure C++20 FFI (-fno-exceptions -fno-rtti), std::string_view / span
+Target Applets:
+  * sh / omniash -> POSIX command interpreter, AST execution engine, job control
+  * [ / [[ / test -> Builtin conditional evaluation engine
+
+Technical Requirements & Options:
+  - Option Flags:
+    sh [-c "CMD"] [-i] [-s] [SCRIPT]
+    [ EXPRESSION ]
+  - Core Features:
+    1. Zero-allocation tokenizer using std::string_view views over command line.
+    2. Pipe redirection (`|`), file descriptors (`>`, `<`, `>>`, `2>&1`), backgrounding (`&`).
+    3. Builtin implementations: `cd`, `pwd`, `echo`, `exit`, `export`, `unset`, `exec`, `eval`, `alias`.
+    4. Integration with omni_index.cc Patricia Trie autocomplete engine.
+
+--------------------------------------------------------------------------------
+[PHASE 6: FFI HEAVY LIFTER APPLETS]
+Source Files: omni_pulsar.cc, omni_quasar.cc, omni_horizon.cc, omni_ion.cc, omni_titan.cc
+Layer       : Pure C++20 via omni_bridge.h FFI
+Target Applets:
+  * tar, ar, gzip, xz, zstd -> Archival & multi-threaded decompression (omni_pulsar.cc)
+  * grep, sed               -> SIMD text regex engine & stream editor (omni_quasar.cc)
+  * vi                      -> Terminal modal editor & buffer pager (omni_horizon.cc)
+  * ping                    -> ICMP network probe (omni_ion.cc)
+  * service                 -> Service control dispatcher (omni_titan.cc)
+  * tui                     -> Interactive terminal UI control panel (omni_tui.cc)
+
+Technical Requirements & Options:
+  - Bridge ABI: All C++ heavy lifters are exposed as `extern "C" int omni_applet_main(int argc, char** argv)`
+    functions in `omni_bridge.h` and dispatched dynamically by `omni_core.c`.
+
+================================================================================
+3. VERIFICATION & STAGING WORKFLOW
+================================================================================
+1. Compilation: Execute `make` using Clang LTO pipeline to verify zero warnings.
+2. Binary Staging: Confirm creation of deliverables in `_install/`:
+   - `_install/bin/omnibox`
+   - `_install/lib/libomnibox.so`
+   - `_install/include/omnibox.h`
+   - `_install/bin/{init,mount,sh,cat,mkdir,rm,touch,ls,kill,ping,tar,grep,sed,vi,service,tui}`
+3. Execution Test: Run `./omni_build_columns.sh` and `./test_boot.sh`.
+================================================================================

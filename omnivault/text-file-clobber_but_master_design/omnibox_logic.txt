@@ -1,0 +1,59 @@
+================================================================================
+OMNIBOX_LOGIC.TXT — 3-Layer Architecture & Shared Library (`libomnibox.so`) Master API
+================================================================================
+
+1. EXECUTIVE SUMMARY & AVOIDING BUSYBOX BURIED STRUCTURES
+--------------------------------------------------------------------------------
+BusyBox buries core functionality deep inside a monolithic `libbb/` directory,
+creating tight coupling and opaque internal dependencies.
+
+Omnibox rejects this entirely by adopting a **sophisticated 3-layer architecture**
+paired with a **dual-build model**:
+1. **Multi-Call Binary / PID 1 Init (`omnibox` & `/INIT`):** The standalone root userspace.
+2. **Shared Linux Library (`libomnibox.so`):** Exposing the entire toolkit as a
+    first-class shared library backed by a **Single Master Header (`omnibox.h`)**,
+    allowing external developers to embed Omnibox's high-performance utilities
+    directly into their own applications.
+
+---
+
+2. THE 3-LAYER ARCHITECTURAL STACK (FLAT `source/` LAYOUT)
+--------------------------------------------------------------------------------
+
+[LAYER 1: LOW-LEVEL METAL & SYSTEM CORE — PURE C89]
+- omni_core.c       -> argv[0] multi-call binary dispatcher & master router
+- omni_solaris.c    -> PID 1 Upper Echelon root init, signal reaper, boot runlevels
+- omni_orbit.c      -> Filesystem mount, pivot_root, and virtual FS wrappers
+- omni_vanguard.c   -> Kernel module management (insmod, rmmod, modprobe)
+- omni_vector.c     -> Process control and signaling (kill, nice, ionice)
+- omni_matrix.c     -> Core file operations (cat, cp, mv, rm, mkdir, dd)
+
+[LAYER 2: FFI INTERFACE & MASTER HEADER — C89 / C++]
+- omni_bridge.h     -> Flat `extern "C"` ABI boundary connecting C89 and C++ layers
+- omni_master.h     -> **The Single Master Header** (`omnibox.h`) exported by `libomnibox.so`
+
+[LAYER 3: HIGH-LEVEL HEAVY LIFTERS — PURE C++ (C++20)]
+- omni_nebula.cc    -> Interactive POSIX shell and command execution engine
+- omni_pulsar.cc    -> Archive and compression orchestration (tar, ar, cpio, xz)
+- omni_quasar.cc    -> High-speed text pattern matching and search engine (SIMD grep)
+- omni_horizon.cc   -> Lightweight text editor and file pager (vi / less)
+- omni_ion.cc       -> Network config, ping, lightweight httpd, and wget fetch client
+- omni_index.cc     -> Pre-compiled binary Patricia Trie autocomplete engine
+- omni_titan.cc     -> Service dependency graph and daemon supervisor
+
+---
+
+3. THE SHARED LIBRARY MODEL (`libomnibox.so` + `omnibox.h`)
+--------------------------------------------------------------------------------
+By compiling our flat source files into `libomnibox.so`, Omnibox transforms from
+merely an internal OS root binary into a reusable, high-performance systems library.
+
+* **Single Master Header (`omnibox.h`):**
+  External C or C++ projects include just one header file to access archive
+  extraction, SIMD text searching, binary autocomplete trie queries, and systems
+  utilities programmatically.
+* **Clang LTO Across Shared Boundaries:**
+  When compiled under Clang with `-flto=thin` or `-flto=full`, client applications
+  linking against `libomnibox.so` can benefit from cross-library inlining of hot
+  utility functions.
+================================================================================

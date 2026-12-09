@@ -1,0 +1,12 @@
+/*******************************************************************************
+ * Omnibox / Upper Echelon (/INIT)
+ * 100% Clean-Room GPLv3 Systems Architecture
+ *
+ * - Filename:    [FILE_NAME]
+ * - Layer Tier:  [TIER 0 / TIER 1 / TIER 2]
+ * - Language:    [ANSI C89 / C++20]
+ * - Description: [MODULE_DESCRIPTION]
+ *
+ * Copyright (C) 2025-2026 Omnibox Development Team.
+ * Licensed under the GNU General Public License v3.0 (GPLv3).
+ ******************************************************************************/

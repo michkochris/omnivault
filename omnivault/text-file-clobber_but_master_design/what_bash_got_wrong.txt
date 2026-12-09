@@ -1,0 +1,21 @@
+GNU Bash carries four decades of backward-compatibility baggage. If you are building omniash to keep what Bash got right, here is the exact list of what Bash got wrong—and what to leave behind:
+
+Heavy Startup & Dependency Bloat: Bash drags in readline, ncurses/termcap, locale tables, and massive initialization state on every launch. That startup tax is the exact reason Debian and Ubuntu had to replace /bin/sh with dash just to keep boot and build scripts fast.
+
+Scripted Autocomplete (/usr/share/bash-completion): Bash relies on sourcing thousands of lines of slow shell scripts and spawning subshells on every TAB press. Your built-in binary autocomplete over .rodata and mmap completely avoids this bottleneck.
+
+Silent Pipeline Failures by Default: Without set -o pipefail, failing_cmd | grep foo returns 0 if grep succeeds, hiding broken builds and failed rescue steps.
+
+The Pipeline Subshell Trap: In cmd | while read line; do x=1; done, Bash runs the right side of the pipe in a subshell by default, so any variable modified inside the loop silently vanishes when the pipe finishes.
+
+Unquoted Word-Splitting & Globbing Footguns: Inherited from the Bourne shell, an unquoted $var splits on IFS and expands wildcards (*, ?), breaking on filenames with spaces. Bash bolted on [[ ... ]] to patch over it inside tests, but left the trap everywhere else.
+
+Broken set -e (errexit) Semantics: set -e is notoriously inconsistent—it silently stops working inside if conditions, &&/|| chains, and functions called within conditional expressions, giving scripts a false sense of safety.
+
+Dynamic Scoping for local Variables: Bash's local variables are visible to child functions called from that function (dynamic scoping) instead of staying strictly inside the declaring function (lexical scoping), causing subtle variable-shadowing bugs in larger scripts.
+
+! History Expansion Inside Double Quotes: In interactive mode, echo "done!" triggers csh-era history expansion and throws an error unless escaped or disabled with set +H.
+
+Environment-Variable Function Exports (The Shellshock Design Flaw): Encoding executable function bodies inside normal environment variables (() { ...; }) blurred the line between data and code, leading to one of the worst remote code execution bugs in Linux history.
+
+Arithmetic Injection in (( ... )) and [[ -eq ]]: Bash evaluates variable contents as arithmetic expressions inside numeric tests, meaning untrusted input like x='a[$(cmd)]' can trigger command execution during a simple integer comparison.

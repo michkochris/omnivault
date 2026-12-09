@@ -1,0 +1,94 @@
+================================================================================
+PURE-C89_C++FFI_OPT.TXT — Definitive Architectural Specification
+Omnibox 3-Layer Design, FFI Boundary & Clang-Only Immortal Optimization Pipeline
+================================================================================
+
+1. EXECUTIVE SUMMARY & PHILOSOPHICAL FOUNDATION
+--------------------------------------------------------------------------------
+Omnibox is engineered as a 100% clean-room, GPLv3 unified userspace root and
+multi-call library (`libomnibox.so`). It fundamentally rejects the monolithic,
+buried structure of legacy GPLv2 tools like BusyBox (where code is obfuscated
+inside sprawling `libbb/` directories and Kbuild macros).
+
+Instead, Omnibox implements a rigorous **3-Layer Architecture** where low-level
+metal operations remain strictly bounded in ANSI C89, complex application logic
+runs in high-performance C++20 via a flat `extern "C"` FFI boundary, and the entire
+codebase is optimized through an exclusive Clang/LLVM Link-Time Optimization pipeline.
+
+---
+
+2. LAYER 1: LOW-LEVEL METAL & KERNEL FLOOR — PURE C89
+--------------------------------------------------------------------------------
+* **Why C89?** Strict ANSI C89 guarantees zero unexpected runtime bloat, absolute
+  compatibility with any C compiler (including future custom compilers like `ccc`),
+  and deterministic memory management (`malloc`-free execution paths in PID 1).
+* **Scope & Responsibilities:**
+  - Direct Linux syscall wrappers and ioctl handling.
+  - PID 1 Upper Echelon initialization (`omni_solaris.c`), signal reaping (`SIGCHLD`),
+    and boot runlevel sequencing.
+  - Filesystem mounts, `pivot_root`, and virtual filesystem setup (`omni_orbit.c`).
+  - Kernel module insertion/removal (`omni_vanguard.c`).
+  - Process signaling and priority management (`omni_vector.c`).
+  - Core filesystem primitives (`omni_matrix.c`: cat, cp, mv, rm, mkdir, dd).
+  - Multi-call binary router (`omni_core.c` via perfect/prime hash `argv[0]` lookup).
+
+---
+
+3. LAYER 2: THE FFI BRIDGE & SHARED LIBRARY API — C89 / C++
+--------------------------------------------------------------------------------
+To prevent cross-language coupling while maintaining zero-overhead interoperability:
+* `omni_bridge.h`: The internal flat `extern "C"` ABI bridge connecting the C89 core
+  dispatcher to C++ heavy lifters.
+* `omni_master.h` (`omnibox.h`): **The Single Master Header** exposed by `libomnibox.so`.
+  This allows external developers to link against Omnibox and invoke core utilities
+  programmatically with zero buried helper confusion.
+
+---
+
+4. LAYER 3: HIGH-LEVEL HEAVY LIFTERS — PURE C++ (C++20)
+--------------------------------------------------------------------------------
+* **Why C++20?** Complex state machines, regex parsing, stream serialization, and
+  binary search tries (`autocomplete`) implemented in pure C89 lead to macro-heavy
+  spaghetti code. C++ provides zero-cost abstractions (`std::string_view`, `std::span`,
+  RAII, templates) without sacrificing performance.
+* **Scope & Responsibilities (Sci-Fi Space Modules):**
+  - `omni_nebula.cc`: Interactive POSIX shell and script execution.
+  - `omni_pulsar.cc`: Multi-threaded archive and compression streaming (`tar`, `gz`, `xz`, `cpio`).
+  - `omni_quasar.cc`: High-speed text pattern matching and SIMD search engine (`grep`).
+  - `omni_horizon.cc`: Lightweight text editor and file pager (`vi` / `less`).
+  - `omni_ion.cc`: Network configuration, `ping`, lightweight `httpd`, and `wget` fetch client.
+  - `omni_index.cc`: Pre-compiled binary Patricia Trie zero-allocation autocomplete engine.
+  - `omni_titan.cc`: Service dependency graph and daemon supervisor.
+
+---
+
+5. THE CLANG-ONLY IMMORTAL OPTIMIZATION LAYER
+--------------------------------------------------------------------------------
+Omnibox bans GCC and standardizes exclusively on LLVM/Clang + LLD to achieve
+compiler-level synergy impossible in fragmented toolchains:
+
+1. **Unified LLVM IR Bitcode:**
+   Both `omni_core.c` (`clang -std=c89`) and `omni_nebula.cc` (`clang++ -std=c++20`)
+   lower into identical LLVM IR bytecode format.
+2. **Cross-Language ThinLTO / Full LTO:**
+   At link time, LLD merges bitcode across the FFI boundary. Small FFI dispatcher
+   wrappers and allocation helpers are **completely inlined**, eliminating FFI call overhead.
+3. **Hardening & Codegen Flags:**
+   `-O3 -DNDEBUG -fno-exceptions -fno-rtti -fno-semantic-interposition -march=native`.
+4. **Profile-Guided Optimization (PGO) & LLVM BOLT:**
+   Instrumented binaries run real workloads to generate profile data, followed by
+   BOLT binary reordering to place hot basic blocks contiguously in cache.
+
+---
+
+6. COMPARATIVE MATRIX: BUSYBOX vs. OMNIBOX
+--------------------------------------------------------------------------------
+Feature               | BusyBox (GPLv2)              | Omnibox (GPLv3 Clean-Room)
+----------------------|------------------------------|-----------------------------
+Architecture          | Monolithic, buried `libbb/`  | 3-Layer Flat `source/` Stack
+Language              | C99 with heavy macros        | Pure C89 Core + Pure C++20 FFI
+Shared Library        | None (monolithic binary)     | First-class `libomnibox.so` + `omnibox.h`
+Autocomplete          | Basic runtime string checks  | Pre-compiled binary Patricia Trie (`omni_index.cc`)
+Compiler & LTO        | GCC-centric, fragmented      | Clang-Only, Unified LLVM IR + ThinLTO + BOLT
+Naming                | Standard Unix abbreviations  | Sci-fi outer space (`omni_solaris`, `omni_quasar`)
+================================================================================

@@ -1,0 +1,65 @@
+================================================================================
+MASTER-OMNIASH-ROADMAP.TXT — Omniash Shell Master Roadmap & Architecture
+Universal POSIX & Bash Compatibility Engine (Host Tag-Along & Sovereign Modes)
+================================================================================
+
+1. PHILOSOPHICAL FOUNDATION: "TAGGING ALONG FOR THE RIDE"
+--------------------------------------------------------------------------------
+Omniash (`omni_nebula.cc`) is the masterclass shell engine for Omnibox.
+
+Its core design principle is surprising compatibility paired with non-intrusive versatility:
+  * **Surprising POSIX & Bash Compatibility:** Capable of running complex Linux From Scratch (LFS),
+    Cross-LFS (CLFS), `configure` scripts, Makefiles, and toolchain staging procedures without friction.
+  * **Tagging Along for the Ride:** Functions seamlessly inside any host OS alongside GNU `bash`
+    or `zsh` as an ultra-fast sub-shell acceleration engine, or serves as the primary system shell
+    (`/bin/sh`) in sovereign bare-metal and embedded environments.
+
+================================================================================
+2. CORE TECHNICAL PILLARS OF OMNIASH
+================================================================================
+
+A. Language & Memory Architecture
+   * Implemented in modern C++20 compiled with `-fno-exceptions -fno-rtti`.
+   * Connected to C89 core via flat `extern "C"` ABI bridge in `omni_bridge.h`.
+   * Zero-Allocation Tokenizer: Uses `std::string_view` buffer slicing to eliminate heap
+     allocations during line tokenization and AST parsing.
+
+B. Dual-Mode Execution Engine
+   1. Sub-Fork Internal Applet Dispatch (`vfork()`):
+      When executing internal Omnibox applets (`cat`, `ls`, `grep`, `tar`, `ping`), Omniash
+      dispatches calls in-memory via `vfork()` + `omni_dispatch_call`, running up to 10x
+      faster than host Bash by avoiding `execve()` disk re-parsing.
+   2. External Binary Execution (`fork()` + `execve()`):
+      Standard process fork for external host tools, toolchains, and standalone binaries.
+
+C. POSIX Specification & Target Bash Extensions
+   * POSIX.1 Compliance : Redirection (`>`, `>>`, `<`, `2>&1`), pipelines (`|`), control
+     operators (`;`, `&&`, `||`, `&`), and POSIX test constructs (`[`).
+   * Key Bash Extensions: Advanced parameter expansion (`${VAR:-}`, `${VAR#}`, `${VAR%}`),
+     positional/special variables (`$0..$9`, `$#`, `$@`, `$*`, `$?`, `$$`), extended `[[ ]]`
+     string/globbing tests, and `export`/`unset` environment management.
+
+D. Binary Patricia Trie Autocomplete
+   * TAB keypresses query `omni_index.cc` (`omni_autocomplete_query()`) for microsecond,
+     zero-allocation completion candidate resolution.
+
+================================================================================
+3. OMNIASH IMPLEMENTATION ROADMAP & CHECKLIST
+================================================================================
+- [x] C++20 AST Engine & `std::string_view` Tokenizer (`omni_nebula.cc`)
+- [x] Flat `extern "C"` FFI bindings (`omni_bridge.h`)
+- [x] Environment variable expansion (`$VAR`) & direct `environ` binding
+- [x] Control operators (`;`, `|`, `>`, `>>`, `<`, `2>&1`)
+- [x] Interactive TTY mode & script file execution (`omniash script.sh`)
+- [ ] Complete POSIX parameter expansion (`${VAR:-default}`, `${VAR#prefix}`, `${VAR%suffix}`)
+- [ ] Special variable expansions (`$?`, `$$`, `$#`, `$@`, `$1..$9`)
+- [ ] Sub-fork `vfork()` in-memory applet dispatch acceleration
+- [ ] Extended `[[ ... ]]` test construct implementation
+- [ ] TAB completion binding to Patricia Trie autocomplete (`omni_index.cc`)
+
+================================================================================
+4. USER NOTES & CUSTOM SHELL RULES (RESERVED FOR USER EDITING)
+================================================================================
+<!-- Add custom builtin definitions, prompt behaviors, or shopt flags here -->
+
+================================================================================

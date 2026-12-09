@@ -1,0 +1,114 @@
+================================================================================
+ECHELON_OMNIASH_CURRECT_SPEC.TXT — Upper Echelon (/INIT) & Omniash Current Spec
+Unified Architectural Contract, Cross-Systems Compatibility & Execution Rules
+================================================================================
+
+1. EXECUTIVE ARCHITECTURAL CONTRACT
+--------------------------------------------------------------------------------
+System Suite  : Omnibox Sovereign Multi-Call Systems Binary
+Init System   : Upper Echelon (/INIT) Root PID 1 Engine
+Shell Engine  : Omniash (POSIX-Compliant AST Command Shell)
+License       : GPLv3 Clean-Room Implementation
+Layer Model   : Dual-Tier (C89 Kernel Floor + C++20 FFI Heavy Lifters)
+Build System  : Clang LLVM IR + Cross-Language ThinLTO (-flto=thin / lld)
+
+Upper Echelon (/INIT) and Omniash form the twin foundational pillars of Omnibox,
+unifying PID 1 root initialization and interactive command execution into a single,
+deterministic multi-call binary artifact.
+
+================================================================================
+2. PART I: UPPER ECHELON (/INIT) CURRENT SPECIFICATION
+================================================================================
+
+A. Apex Topology & Entry Rules
+  * Binary Location : Root filesystem apex (`/INIT` -> symlink/hardlink to `/omnibox`).
+  * Dispatch Trigger: Executed when `argv[0] == "/INIT"`, `argv[0] == "init"`, or `getpid() == 1`.
+  * C89 Execution Guard: Locks into pure C89 loop in `omni_solaris.c` before any C++
+    runtimes or external libraries are initialized.
+
+B. Kernel & Metal Floor Architecture (`omni_solaris.c`)
+  * ISO C89 / ANSI C Standard compliance.
+  * 100% Zero Heap Allocation (`malloc`-free) in PID 1 supervision path.
+  * Zombie Reaping: Non-blocking signal-safe reaper loop handling `SIGCHLD`:
+      while ((pid = waitpid(-1, &status, WNOHANG)) > 0) { /* reaped */ }
+  * Signal Handling: Masking and handling of `SIGTERM`, `SIGINT`, `SIGHUP`, `SIGPWR`.
+
+C. Stage 0 Virtual Filesystem Bootstrap
+  * Automated early boot mounting:
+    1. `/proc`    -> procfs (flags: MS_NOSUID | MS_NOEXEC | MS_NODEV)
+    2. `/sys`     -> sysfs  (flags: MS_NOSUID | MS_NOEXEC | MS_NODEV)
+    3. `/dev`     -> devtmpfs (flags: MS_NOSUID, mode=0755)
+    4. `/tmp`     -> tmpfs  (flags: MS_NOSUID | MS_NODEV)
+
+D. Runlevel Architecture (/etc/echelon/)
+  * Runlevel 0 : Halt System (Sync filesystems + halt)
+  * Runlevel 1 / S : Single-User / Maintenance Emergency Shell (omniash)
+  * Runlevel 2..5  : Multi-User Service Rungs (/etc/echelon/rc.multi)
+  * Runlevel 6 : Reboot System (Sync filesystems + reboot)
+
+E. Ultimate Cross-Systems Compatibility Enhancements
+  * Container Sub-Reaper Mode: Detects container execution environments (Docker/LXC/Podman)
+    and invokes `prctl(PR_SET_CHILD_SUBREAPER, 1)` to adopt orphaned subprocesses.
+  * SysV Initscript Compatibility: Provides fallback runner for traditional `/etc/init.d/`
+    service scripts and SysV `/etc/inittab` directives via `omni_titan.cc`.
+  * Cross-libc Portability: Headers wrapped via `omni_portable.h` for glibc, musl,
+    bionic (Android), uClibc, and Cosmopolitan C runtimes.
+
+================================================================================
+3. PART II: OMNIASH POSIX SHELL CURRENT SPECIFICATION
+================================================================================
+
+A. Engine & Language Layer (`omni_nebula.cc`)
+  * Implementation: Pure C++20 compiled with `-fno-exceptions -fno-rtti`.
+  * FFI Interface  : Connected to C89 core via flat `extern "C"` ABI in `omni_bridge.h`.
+  * Execution Mode : Interactive TTY prompt, batch script file (`.sh`), or `-c "COMMAND"`.
+
+B. Tokenizer & Parsing Architecture
+  * Zero-Allocation Tokenization: Uses `std::string_view` buffer slicing to eliminate
+    string copying during statement parsing.
+  * Quote Stateful Parsing: Correctly isolates single-quoted (`'...'`) and double-quoted (`"..."`)
+    literals, handling backslash escape sequences (`\`).
+  * Control Operators: Supports `;`, `&&`, `||`, `&` (backgrounding), `|` (pipeline),
+    `>` (stdout redirect), `>>` (append redirect), `<` (stdin redirect), `2>&1` (stderr merge).
+
+C. POSIX Parameter & Variable Expansion
+  * Standard Variables   : `$VAR`, `${VAR}` via direct `getenv()` integration.
+  * Positional Parameters: `$0`, `$1`..`$9`, `$#` (count), `$@` / `$*` (all arguments).
+  * Status & Process IDs : `$?` (exit code of last command), `$$` (shell PID).
+  * Advanced Expansion   : `${VAR:-default}`, `${VAR:=default}`, `${VAR:?error}`,
+                           `${VAR#prefix}`, `${VAR%suffix}`.
+
+D. Sub-Fork Internal Dispatch Acceleration
+  * When executing internal Omnibox applets (e.g. `cat`, `ls`, `grep`, `tar`, `ping`),
+    Omniash uses `vfork()` + `omni_dispatch_call` to run the applet entry point directly
+    within the pre-loaded image, bypassing `execve()` ELF loading overhead from disk.
+
+E. Builtin Commands Suite
+  * `cd`      : Change current working directory.
+  * `pwd`     : Print current working directory.
+  * `echo`    : Output text with `-n` and `-e` escape formatting.
+  * `exit`    : Terminate shell with specified exit status.
+  * `export`  : Set environment variables (`export VAR=VAL`).
+  * `unset`   : Remove environment variables.
+  * `exec`    : Replace shell process with target binary.
+  * `eval`    : Construct and execute command string.
+  * `alias`   : Define command aliases (`alias name='cmd'`).
+  * `test/[`  : POSIX conditional expression evaluation.
+
+F. Binary Autocomplete Integration
+  * Intercepts `TAB` keypresses in interactive TTY mode and queries the Patricia Trie
+    engine (`omni_index.cc`) via `omni_autocomplete_query()` for microsecond completion.
+
+================================================================================
+4. COMPILER & LINKER SYNERGY (CLANG LTO PIPELINE)
+================================================================================
+  * Compiler Flags:
+    CC  = clang -std=c89 -Wall -Wextra -O3 -DNDEBUG
+    CXX = clang++ -std=c++20 -fno-exceptions -fno-rtti -Wall -Wextra -O3 -DNDEBUG
+    LD  = lld -fuse-ld=lld -flto=thin
+  * Deliverable Staging Target (_install/):
+    - _install/bin/omnibox           (Master Multi-Call Binary)
+    - _install/lib/libomnibox.so     (Shared Systems Library)
+    - _install/include/omnibox.h     (Single Master Export Header)
+    - _install/bin/{init,sh,mount,cat,mkdir,rm,touch,ls,kill,ping,tar,grep,sed,vi,service,tui}
+================================================================================

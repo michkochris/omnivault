@@ -1,0 +1,120 @@
+================================================================================
+DOCUMENT:       four_file_lock.txt
+SYSTEM:         Omnibox Multi-Call Core & Echelon (/INIT)
+SUBSYSTEM:      OMNI-SPEECH + HFSM Integration Lock Manifest
+STANDARD:       ISO C89 (Metal Floor / IPC) & C++20 (-fno-exceptions -fno-rtti)
+STATUS:         FROZEN / ARCHITECTURE CLOSED
+================================================================================
+
+1. PURPOSE OF THE FOUR-FILE LOCK
+--------------------------------------------------------------------------------
+This manifest freezes the exact boundary between:
+  - Tier 1 Metal Floor PID 1   (omni_solaris.c — Pure C89 HFSM, zero heap)
+  - Tier 2 Service Supervisor  (omni_titan.cc  — C++20 HFSM + parallel DAG)
+  - Tier 2 Rescue Console      (omni_nebula.cc / omni_index.cc — omniash)
+  - OMNI-SPEECH IPC Backbone   (the four locked files below)
+
+No external daemons (D-Bus, udev, systemd), no JSON/XML parsers, and no dynamic
+heap allocation exist anywhere in the PID 1 or IPC routing path.
+
+
+2. THE FOUR LOCKED ARTIFACTS
+--------------------------------------------------------------------------------
+
+[FILE 1] omni_speech.h
+  Role:      Single source of truth for wire ABI, IDs, and client prototypes.
+  Language:  ISO C89 / C++20 FFI-safe (`extern "C"`).
+  Locks:
+    - Transport:    AF_UNIX / SOCK_SEQPACKET | SOCK_NONBLOCK | SOCK_CLOEXEC
+    - Primary Bus:  "\0omnibox.speech.v1" (18-byte abstract socket)
+    - Fallback Bus: "/run/omnibox/speech.sock" (mode 0660)
+    - Wire Header:  24-byte `omni_msg_hdr_t` (compile-time size assertion)
+    - TLV Header:   8-byte `omni_tlv_hdr_t` + `OMNI_TLV_ALIGN8()`
+    - Event Mask:   8-byte C89 `omni_mask64_t` (`lo` + `hi`, no `long long`)
+    - Static IDs:   0x00000001 (INIT) .. 0x0000FFFF (Tools),
+                    0x00010000..0x7FFFFFFF (Ephemeral CLI),
+                    0xFFFFFFFF (Broadcast).
+
+[FILE 2] omni_ipc.c
+  Role:      Zero-heap C89 client library (`libomni_ipc`) linked statically
+             into Omnibox for all applets and daemons.
+  Language:  ISO C89 (`-std=c89 -pedantic -Wall -Wextra -Werror`).
+  Locks:
+    - `omni_ipc_open()`      : Connects abstract -> fallback, runs HELLO/ACK.
+    - `omni_ipc_close()`     : Closes FD and resets context.
+    - `omni_ipc_subscribe()` : Sends `OMNI_MSG_SUB` with 64-bit topic mask.
+    - `omni_ipc_emit()`      : Broadcasts `OMNI_MSG_EVENT` to subscribers.
+    - `omni_ipc_call()`      : Synchronous RPC with `CLOCK_MONOTONIC` deadline.
+    - `omni_ipc_poll()`      : Single-frame non-blocking `poll()` + `recv()`.
+
+[FILE 3] omni_broker.c  (Applet: `omnid`)
+  Role:      Single-threaded `epoll(7)` central message router.
+  Language:  ISO C89, zero heap, zero `stdio`.
+  Locks:
+    - Static 256-slot BSS client table (`g_clients[]`).
+    - Kernel-verified identity via `SO_PEERCRED` on every `accept4()`.
+    - Root UID 0 enforced for static daemon IDs (< 0x00010000).
+    - Broker stamps verified `src_id` before forwarding (anti-spoofing).
+    - Offline target synthesizes `OMNI_MSG_ERROR` (`-ENOTCONN`) immediately.
+    - Slow-consumer backpressure: sets `OMNI_EVT_HI_OVERFLOW` (bit 63) on
+      `EAGAIN`, drops client after 64 consecutive drops.
+
+[FILE 4] omni_hfsm_bridge.h
+  Role:      Static `.rodata` routing table and 8-byte aligned TLV builders
+             connecting OMNI-SPEECH events directly to Solarus HFSM triggers.
+  Language:  ISO C89 / C++20 FFI-safe.
+  Locks:
+    - `OMNI_TLV_NEXT()`, `omni_tlv_put_u32()`, `omni_tlv_put_str()`.
+    - `g_omni_hfsm_bridge[]` maps `OMNI_EVT_*` bits to `HFSM_TRIG_*` enums:
+        OMNI_EVT_SYS_BOOT_STAGE   -> HFSM_TRIG_HB_VALID    (DISPATCH)
+        OMNI_EVT_FS_MOUNTED       -> HFSM_TRIG_NONE        (REVERIFY_VFS)
+        OMNI_EVT_DEV_HOTPLUG      -> HFSM_TRIG_NONE        (COLDPLUG)
+        OMNI_EVT_SVC_STATE_CHANGE -> HFSM_TRIG_TITAN_FAULT (DISPATCH)
+        OMNI_EVT_THERMAL_POWER    -> HFSM_TRIG_SHUTDOWN    (DISPATCH)
+
+
+3. SYSTEM-WIDE SEAM MAP (HOW EVERYTHING CONNECTS)
+--------------------------------------------------------------------------------
+  [Tier 0: PID 1 Watchdog Seam]
+    omni_solaris.c <== SOCK_SEQPACKET (16B CRC32 Heartbeat, 1s/3s) ==> omni_titan.cc
+    - Runs independently of `omnid`.
+    - Drives Inner 2-Stage Cycle (S0_NOMINAL <-> S1_SOFT_QUARANTINE).
+    - 5 crashes in 30s trips circuit breaker -> Outer 4-Stage Ladder.
+
+  [Tier 1: OMNI-SPEECH Bus Seam]
+    omnid (omni_broker.c) <== "\0omnibox.speech.v1" ==> Daemons & CLI Applets
+    - Launched by Titan as first core service.
+    - All daemons/applets talk via `omni_ipc.c` + `omni_speech.h`.
+    - System events feed Solarus HFSM through `omni_hfsm_bridge.h`.
+
+  [Tier 2: Stage 3 Rescue Seam]
+    omni_solaris.c (SUB_S3_RESCUE_TRAP) <== env + exit code ==> omniash
+    - Solarus exports `ECHELON_FAULT_REASON` and `ECHELON_FAULT_ERRNO`.
+    - `omniash` built-in `echelon` exits with deterministic control codes:
+        0   = retry Stage 1 (re-verify VFS + respawn Titan)
+        10  = re-run zero-heap `/sys/devices` coldplug + retry Stage 1
+        20  = stay in Stage 2 Degraded C89 Floor (lo + getty + watchdog)
+        30  = sync + clean reboot
+        127 = shell missing -> escalate to Stage 4 Survival Halt (RO)
+
+
+4. BUILD & VERIFICATION GATES
+--------------------------------------------------------------------------------
+  C89 Metal Floor & IPC:
+    clang -std=c89 -pedantic -Wall -Wextra -Werror -fstack-protector-strong \
+          -c omni_solaris.c omni_ipc.c omni_broker.c
+
+  C++20 Upper Echelon & Omniash:
+    clang++ -std=c++20 -fno-exceptions -fno-rtti -Wall -Wextra -Werror \
+            -c omni_titan.cc omni_nebula.cc omni_index.cc
+
+  Mandatory Invariants Checked at Compile Time:
+    - sizeof(struct echelon_heartbeat) == 16
+    - sizeof(omni_msg_hdr_t)           == 24
+    - sizeof(omni_tlv_hdr_t)           == 8
+    - sizeof(omni_ucred_info_t)        == 16
+    - sizeof(omni_mask64_t)            == 8
+
+================================================================================
+END OF MANIFEST: four_file_lock.txt
+================================================================================

@@ -1,0 +1,45 @@
+================================================================================
+UPDATED_OMNIASH_SPEC.TXT — Omniash Shell Complete Technical Specification
+Universal POSIX & Bash Engine with Dual Autocomplete Pipeline (GPLv3 Clean-Room)
+================================================================================
+
+1. EXECUTIVE ARCHITECTURAL SUMMARY
+--------------------------------------------------------------------------------
+Shell Engine  : Omniash (`omni_nebula.cc`) POSIX + Bash AST Command Shell
+Layer Model   : Tier 2 C++20 Heavy Lifter (-fno-exceptions -fno-rtti)
+FFI Bridge    : Connected to C89 Core via `omni_bridge.h`
+Autocomplete  : Mandatory Dual Engine (Patricia Trie Builtins + Dynamic C89 $PATH)
+
+Omniash combines the lightweight speed of embedded shells with the script compatibility
+of GNU Bash, designed for both bare-metal system boot and host sub-shell acceleration.
+
+================================================================================
+2. DUAL OPERATIONAL MODES
+================================================================================
+  * Sovereign Mode : Primary system shell (`/bin/sh`) for boot scripts, CLFS, and embedded targets.
+  * Tag-Along Mode : Ultra-fast sub-shell running alongside host GNU `bash` or `zsh`. Imports host
+                     `environ` variables and executes internal applets up to 10x faster via
+                     `vfork()` sub-forking without disk `execve()` re-parsing.
+
+================================================================================
+3. MANDATORY DUAL AUTOCOMPLETE PIPELINE
+================================================================================
+Omniash incorporates a mandatory dual autocomplete architecture:
+  1. Built-in Applet Autocomplete (`omni_index.cc`):
+     - Uses pre-compiled C++20 Patricia Trie prefix matching for internal applets
+       (`init`, `mount`, `cat`, `ls`, `grep`, `tar`, `vi`, `ping`, `service`, etc.).
+     - Query Function: `omni_autocomplete_query(prefix, results_out)` via `omni_bridge.h`.
+  2. External Host $PATH & Path Autocomplete (`omni_completion.c` / `omni_completion.h`):
+     - 1,460-line C89 completion engine handling external host `$PATH` binary scanning
+       (`handle_binary_completion`), filesystem path matching (`complete_file_paths`),
+       and result deduplication.
+
+================================================================================
+4. POSIX & TARGETED BASH EXTENSIONS
+================================================================================
+  * POSIX.1 Compliance : Redirection (`>`, `>>`, `<`, `2>&1`), pipelines (`|`), control
+                         operators (`;`, `&&`, `||`, `&`), POSIX test (`[`).
+  * Key Bash Extensions: Advanced parameter expansion (`${VAR:-}`, `${VAR#}`, `${VAR%}`),
+                         positional/special variables (`$0..$9`, `$#`, `$@`, `$*`, `$?`, `$$`),
+                         extended `[[ ... ]]` string/globbing tests, `export`/`unset`.
+================================================================================

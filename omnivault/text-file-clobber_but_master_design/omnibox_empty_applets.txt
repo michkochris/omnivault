@@ -1,0 +1,94 @@
+========================================================================
+omnibox_emtpy_apllets.txt — GPLv3 Clean-Room Implementation Map
+Baseline: BusyBox v1.38.0 (Debian 1:1.38.0-3+b1)
+Target:   Omnibox 3-Layer Stack (Pure C89 + C++20 FFI + Clang LTO)
+========================================================================
+
+[0. ALREADY BUILT OR READY TO WIRE (SKIP / ALIAS)]
+  Already in _install/bin/:
+    init, mount, sh (ash), tar, ar, gzip, xz, grep, sed, vi, ping,
+    cat, mkdir, rm, touch, ls
+
+  Direct aliases to existing applets (zero new code, just dispatch entries):
+    gunzip, zcat          -> alias to gzip (-d / -dc)
+    unxz, xzcat           -> alias to xz (-d / -dc)
+    egrep, fgrep          -> alias to grep (-E / -F)
+    linuxrc               -> alias to init
+
+  Already built in runepkg arch-utils (wire into omni_matrix.c / omni_digest.c):
+    cp, ln, chmod, chown, md5sum, sha256sum, readlink
+
+========================================================================
+[1. LAYER 1: PURE C89 (ISO C90) — EMPTY APPLETS TO IMPLEMENT]
+Rule: Direct Linux syscalls, zero-bloat, PID 1 & async-signal safe.
+========================================================================
+
+  [1A. PID 1, Boot, Power & Supervision -> omni_solaris.c]
+    halt, poweroff, reboot, run-init, switch_root, pivot_root, chroot,
+    cttyhack, resume, svc, svok, start-stop-daemon, watchdog, acpid,
+    uevent
+
+  [1B. Mounts, Block Devices & Hardware -> omni_orbit.c]
+    umount, swapon, swapoff, losetup, blkid, findfs, blkdiscard,
+    blockdev, fsfreeze, fstrim, freeramdisk, partprobe, mdev, devmem,
+    i2cdetect, i2cdump, i2cget, i2cset, i2ctransfer, mt, ubirename,
+    sync, fallocate, truncate, shred, nuke
+
+  [1C. Kernel Modules, Sysctl & System Info -> omni_vanguard.c]
+    insmod, rmmod, lsmod, modprobe, depmod, modinfo, sysctl, dmesg,
+    adjtimex, hwclock, linux32, linux64, uname, arch, nproc, hostid,
+    hostname, dnsdomainname, nsenter, unshare, setpriv
+
+  [1D. Process Control & Signals -> omni_vector.c]
+    kill, killall, pidof, renice, ionice, taskset, setsid, sleep,
+    usleep, timeout, time, true, false, yes, env, which, run-parts
+
+  [1E. Core File, TTY & System Primitives -> omni_matrix.c]
+    mv, rmdir, link, unlink, install, dd, stat, df, du, chgrp, chattr,
+    lsattr, fatattr, getfattr, mkfifo, mknod, mktemp, realpath,
+    basename, dirname, pwd, echo, printf, tee, tty, stty, chvt,
+    deallocvt, openvt, clear, reset, resize, loadfont, loadkmap,
+    dumpkmap, setkeycodes, id, whoami, logname, groups, who, w, last,
+    uptime, free, vmstat, lsblk, lsscsi
+
+  [1F. Checksums & Binary Encoding -> omni_digest.c]
+    crc32, sha1sum, sha384sum, sha512sum, sha3sum, base64, uuencode,
+    uudecode, uuidgen, ascii
+
+========================================================================
+[2. LAYER 3: PURE C++20 FFI (-fno-exceptions -fno-rtti) — EMPTY APPLETS]
+Rule: Heavy lifters, parsers, state machines, SIMD, and networking.
+========================================================================
+
+  [2A. Shell Builtins, Math & Time -> omni_nebula.cc]
+    [, [[, test, expr, getopt, bc, dc, factor, seq, cal, date, ts
+
+  [2B. Archives & Compression -> omni_pulsar.cc]
+    bzip2, bunzip2, bzcat, cpio, lzma, unlzma, lzcat, lzop, uncompress,
+    unzip, rpm2cpio
+
+  [2C. Text Search, Diff, Sort & Hex -> omni_quasar.cc]
+    awk, find, xargs, diff, patch, cmp, cut, paste, sort, uniq, tr, wc,
+    head, tail, tac, rev, nl, fold, expand, unexpand, dos2unix,
+    unix2dos, shuf, strings, od, hexdump, xxd
+
+  [2D. Editors, Pagers & Serial -> omni_horizon.cc]
+    ed, less, more, watch, microcom
+
+  [2E. Networking & Protocols -> omni_ion.cc]
+    ip, ifconfig, ifup, ifdown, route, arp, arping, brctl, vconfig,
+    tunctl, tc, netstat, ping6, traceroute, traceroute6, nslookup,
+    ipcalc, wget, httpd, nc, telnet, tftp, ftpget, ftpput, rdate,
+    udhcpc, udhcpc6, udhcpd, dumpleases, nameif, nbd-client,
+    ssl_client, ssl_server, mim
+
+  [2F. Auth, Daemons, Monitoring & Disks -> omni_titan.cc]
+    login, su, sulogin, passwd, mkpasswd, nologin, getty, crond,
+    crontab, syslogd, klogd, logger, logread, ps, top, fdisk, mke2fs,
+    mkdosfs, mkswap
+
+========================================================================
+[3. DELEGATE TO DEDICATED GPLv3 PROJECTS (DO NOT DUPLICATE IN OMNIBOX)]
+========================================================================
+  dpkg, dpkg-deb        -> Handled by runepkg / runas
+  rpm                   -> Handled by upcoming util-dvf

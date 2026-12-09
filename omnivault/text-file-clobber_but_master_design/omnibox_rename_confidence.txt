@@ -1,0 +1,48 @@
+========================================================================
+PROJECT TRANSITION RECORD: OMNIBOX -> OMNIVAULT
+========================================================================
+Author: Christopher Michko
+Date: December 7, 2026
+License: GPLv3
+------------------------------------------------------------------------
+1. SUMMARY OF THE NAME CHANGE
+------------------------------------------------------------------------
+The top-level project, binary, and shared library have officially been
+renamed from "Omnibox" to "Omnivault" (/sbin/omnivault, libomnivault.so).
+Rationale:
+- "Vault" replaces the cramped "-box" suffix with a simple, heavy-duty
+  container word suited for a full-featured, LTO-fused C89/C++20 desktop
+  and systems userland rather than a size-constrained utility kit.
+- Eliminates all conceptual and naming ties to legacy multi-call tools
+  such as BusyBox.
+- Completely avoids search-engine burial under Google Chrome's Omnibox
+  browser address bar.
+------------------------------------------------------------------------
+2. TECHNICAL & ECOSYSTEM REASSURANCES
+------------------------------------------------------------------------
+* Zero Linux Package or Binary Collisions:
+  There is no existing "omnivault" binary, shared library, or system
+  package in Debian, Ubuntu, Arch, Alpine, or Fedora repositories. Your
+  /sbin/omnivault and libomnivault.so namespaces are completely open.
+* Zero Low-Level C/C++ or OS Overlap:
+  No other C89, C++, init system, shell, or systems programming project
+  uses the name Omnivault. Unrelated tools using similar names (such as
+  offline password managers, browser clippers, or Web3 smart contracts)
+  operate in completely separate domains and will never compete for
+  Linux distro packages or $PATH resolution.
+* Zero Internal Code Rework:
+  Because internal source files (omni_solarus.c, omni_titan.cc, etc.),
+  headers, and C ABI symbols already use the omni_* prefix, transitioning
+  to Omnivault only requires updating top-level Makefile targets and
+  documentation.
+* Clean Pairing with runepkg:
+  Omnivault pairs cleanly alongside runepkg as an independent, distinct,
+  and collision-free ecosystem identity.
+* Immediate Copyright & Trademark Standing:
+  - Copyright attaches automatically to your original source code from
+    the moment it is written, reinforced by your GPLv3 LICENSE file,
+    source copyright headers, and initial GitHub commit.
+  - Publishing tagged releases and distributing software under the
+    Omnivault name establishes public use in commerce for common-law
+    trademark standing in systems software.
+======================================================================== 

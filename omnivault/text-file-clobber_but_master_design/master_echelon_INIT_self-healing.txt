@@ -1,0 +1,139 @@
+================================================================================
+DOCUMENT:       master_echelon_INIT_self-healing.txt
+SYSTEM:         Omnibox Multi-Call Core & Echelon (/INIT)
+SUBSYSTEMS:     Solarus (C89 PID 1 HFSM), Titan (C++20 Supervisor), omniash,
+                OMNI-SPEECH (AF_UNIX / SOCK_SEQPACKET), omni_spawn,
+                omni_event_loop
+STANDARD:       ISO C89 (Metal Floor / IPC) & C++20 (-fno-exceptions -fno-rtti)
+LICENSE:        GPLv3
+================================================================================
+
+1. CORE PRINCIPLE: SELF-HEALING AS ECHELON'S IDENTITY
+--------------------------------------------------------------------------------
+Echelon's primary value is fault containment and recovery—keeping a system
+responsive when supervisors, daemons, or early-boot steps fail—rather than
+simply replacing traditional init or device managers.
+
+To make self-healing stronger in practice, recovery separates:
+  - Fast local restarts and quarantine for transient faults
+  - Deterministic circuit-breaker escalation when faults repeat
+  - Explicit operator/rescue handoff before falling back to read-only halt
+
+
+2. CURRENT RECOVERY ARCHITECTURE IN OMNIBOX
+--------------------------------------------------------------------------------
+  [A] Tier 1 PID 1 HFSM (`omni_solaris.c`)
+      Superstates:
+        - `SUPER_ACTIVE_CYCLE`    : Inner 2-stage healing loop
+        - `SUPER_FALLBACK_LADDER` : Outer 4-stage recovery ladder
+        - `SUPER_SHUTDOWN`        : Ordered teardown and reboot/poweroff
+
+      Inner 2-Stage Cycle (`SUPER_ACTIVE_CYCLE`):
+        - `SUB_S0_NOMINAL`        : Spawns Titan (`recover_mode = 0`), monitors
+                                    16-byte CRC32 heartbeats (`5000ms` initial
+                                    boot timeout, `3000ms` post-boot deadlock
+                                    timeout), resets crash ring after `60000ms`
+                                    of stability.
+        - `SUB_S1_SOFT_QUARANTINE`: Kills Titan's process group, re-verifies
+                                    VFS mounts (`/proc`, `/sys`, `/dev`,
+                                    `/dev/pts`, `/dev/shm`, `/run`), unlinks
+                                    stale `/run/echelon/titan.sock`, and
+                                    respawns Titan with `recover_mode = 1`.
+                                    Promotes back to `SUB_S0_NOMINAL` after
+                                    `60000ms` of healthy boot-acked ticks.
+
+      Circuit Breaker:
+        - Records up to `5` faults in a `30000ms` ring (`T_CRASH_WINDOW_MS`).
+        - 5 faults within `30000ms` trips out of `SUPER_ACTIVE_CYCLE` into
+          `SUPER_FALLBACK_LADDER`.
+
+      Outer 4-Stage Ladder (`SUPER_FALLBACK_LADDER`):
+        - Stage 2 (`SUB_S2_DEGRADED_FLOOR`): Brings up `lo` loopback and runs
+          `/sbin/getty 115200 tty1` via `omni_spawn_exec()`, respawning `getty`
+          on normal exit or escalating to Stage 3 if missing (`127`) or fork
+          fails.
+        - Stage 3 (`SUB_S3_RESCUE_TRAP`): Resets console termios, sets
+          `ECHELON_FAULT_REASON` and `ECHELON_FAULT_ERRNO`, acquires
+          `/dev/console` (`setsid` + `TIOCSCTTY`), and launches `/bin/omniash`
+          (fallback `/bin/sh`). Exit codes map directly to recovery actions:
+            * `0`   : Clear crash ring -> `SUB_S1_SOFT_QUARANTINE`
+            * `10`  : Re-run `/sys/devices` coldplug -> `SUB_S1_SOFT_QUARANTINE`
+            * `20`  : Stay in `SUB_S2_DEGRADED_FLOOR`
+            * `30`  : `SUPER_SHUTDOWN` with reboot (`shutdown_mode = 2`)
+            * `127` : Escalate to `SUB_S4_SURVIVAL_HALT`
+        - Stage 4 (`SUB_S4_SURVIVAL_HALT`): Calls `sync()` and remounts `/`
+          read-only (`MS_REMOUNT | MS_RDONLY`) as PID 1 while keeping the
+          event loop and `/dev/watchdog` alive until shutdown.
+
+  [B] OMNI-SPEECH Bus & Static Bridge (`omni_speech.h`, `omni_ipc.c`,
+      `omni_broker.c`, `omni_hfsm_bridge.h`)
+      - Uses `AF_UNIX` / `SOCK_SEQPACKET` over `\0omnibox.speech.v1` with
+        `/run/omnibox/speech.sock` fallback, 24-byte headers, 8-byte aligned
+        TLVs, and zero heap allocation.
+      - `omnid` authenticates peers via `SO_PEERCRED`, stamps `src_id`, returns
+        `-ENOTCONN` for offline destinations, sets `OMNI_EVT_HI_OVERFLOW` on
+        backpressure, and disconnects after `64` consecutive drops.
+      - `g_omni_hfsm_bridge[]` routes `OMNI_EVT_*` bits to VFS re-checks,
+        coldplug sweeps, or HFSM triggers without `if`/`else` chains.
+
+  [C] Process & Event Hygiene (`omni_spawn.c`, `omni_event_loop.c`)
+      - `omni_spawn_exec()` wires Tier 0 `SOCK_SEQPACKET` to FD `3` when
+        requested, closes leaked higher FDs via `close_range` (with
+        `/proc/self/fd` fallback), sets `PR_SET_NAME` (up to 15 chars),
+        resets `SIGPIPE` to `SIG_DFL`, and clears inherited signal masks
+        before `execve()`.
+      - `omni_loop_run()` combines `signalfd` + `epoll_create1`, drains
+        `SIGCHLD` storms via non-blocking `waitpid(-1, &status, WNOHANG)` loops,
+        and reads datagrams with `omni_recv_seqpacket_guarded()` (`MSG_CMSG_CLOEXEC`)
+        to close unexpected or excess `SCM_RIGHTS` FDs.
+
+
+3. CONCRETE UPGRADES TO STRENGTHEN SELF-HEALING FURTHER
+--------------------------------------------------------------------------------
+  1. Complete Remaining Wiring & Signal Coverage:
+     - Register `omnid` (`omni_broker_main`) in the applet dispatch table and
+       include `SIGBUS` in `watched_sigs` in `omni_solaris.c` alongside
+       `SIGSEGV`, `SIGILL`, and `SIGFPE`.
+     - Ensure `omni_titan.cc` emits valid 16-byte `ECHELON_HB_MAGIC` frames
+       with `flags & 1u` set once startup finishes, and route child launches
+       through `omni_spawn_exec()` where FD/signal/session isolation applies.
+
+  2. Add Backoff & Quarantine Cooldowns:
+     - Prevent tight fork/restart loops when a child faults immediately by
+       adding a brief retry delay or quarantine hold before respawn, while
+       keeping the `5` crashes in `30000ms` circuit breaker intact.
+
+  3. Distinguish Crashed Processes From Hung / Unhealthy Daemons:
+     - A daemon can stay alive while wedged or unable to answer RPCs. Pair
+       Tier 0 socketpair/heartbeat monitoring with `OMNI_MSG_HEARTBEAT` /
+       `OMNI_EVT_SVC_STATE_CHANGE` tracking so deadlocked daemons are caught
+       and recycled rather than left half-alive.
+
+  4. Enrich Stage 3 (`omniash`) Fault Context & Load Shedding:
+     - Export fault counts, last faulting ID/signal, and VFS/coldplug status
+       alongside `ECHELON_FAULT_REASON` and `ECHELON_FAULT_ERRNO` so Stage 3
+       recovery choices (`0`, `10`, `20`, `30`) are informed by real state.
+     - Have daemons listening to stage/boot events shed non-essential background
+       work when entering degraded or rescue states.
+
+
+4. IMPLEMENTATION VALIDATION & FAULT-INJECTION CHECKLIST
+--------------------------------------------------------------------------------
+  [ ] Non-PID 1 smoke checks: Verify `omnibox init`, `omnibox omnid`, and
+      `omnibox omniash` exit codes (`0`, `10`, `20`, `30`, `127`) in user space.
+  [ ] Heartbeat & crash-loop test: Simulate heartbeat timeout, bad CRC32,
+      socket EOF, and 5 rapid faults within 30s -> confirm `S0 -> S1` and
+      escalation to `S2` -> `S3`.
+  [ ] Broker resilience test: Restart `omnid` while clients are active and
+      verify client reconnect/resubscribe plus `OMNI_EVT_HI_OVERFLOW` and
+      64-drop disconnect under backpressure.
+  [ ] FD & signal hygiene check: Confirm child processes do not inherit
+      unwanted FDs or blocked signal masks across `execve()`, and `SIGCHLD`
+      storms leave zero zombies.
+  [ ] Virtualized boot test: Boot a minimal kernel + initrd/rootfs in QEMU
+      with `init=/bin/omnibox` (or `/sbin/init`) to validate real VFS mounts,
+      coldplug enumeration, and `reboot()` behavior.
+
+================================================================================
+END OF DOCUMENT: master_echelon_INIT_self-healing.txt
+================================================================================

@@ -1,0 +1,69 @@
+================================================================================
+ECHELON-ARCH-DESIGN-CHOICE.TXT — Upper Echelon (/INIT) Architectural Choices
+Clean-Room Analysis: Sovereign PID 1 vs. Host Tag-Along Mode (BusyBox / Runit)
+================================================================================
+
+1. EXECUTIVE SUMMARY & CLEAN-ROOM MANDATE
+--------------------------------------------------------------------------------
+Upper Echelon (/INIT) is the sovereign init engine and daemon supervisor for Omnibox.
+Reference directories (`useless_license_busybox_dir/busybox-1.37.0/` and
+`useless_license_runit_dir/admin/runit-2.3.1/`) are analyzed strictly for functional
+benchmarks, signal conventions, and state transitions. ZERO code is copied; all Omnibox
+code is 100% clean-room GPLv3 written in ANSI C89 and C++20.
+
+================================================================================
+2. THE "OMNI" PHILOSOPHY: SOVEREIGN vs. HOST TAG-ALONG MODES
+================================================================================
+The word "Omni" signifies all-encompassing universality. Upper Echelon is architected
+to operate in two distinct operational modes:
+
+A. Mode A: Sovereign Bare-Metal / CLFS Mode (PID 1 Root Apex)
+   * Operating Role : Sovereign PID 1 root process (`execve("/INIT")`).
+   * C89 Kernel Floor: `omni_solaris.c` executes Stage 0 VFS mounts (`/proc`, `/sys`, `/dev`),
+     sets up non-blocking `waitpid(-1, NULL, WNOHANG)` signal reaping (`SIGCHLD`), and runs
+     `/etc/echelon/` runlevel rungs (`rc.boot`, `rc.1`, `rc.multi`, `rc.halt`).
+
+B. Mode B: Host Tag-Along / Parasitic Overlay Mode (Co-existence with Host OS)
+   * Operating Role : Non-intrusive service supervisor & secondary userspace engine.
+   * Host Integration: When deployed on an existing Linux host (running systemd or SysV),
+     Upper Echelon does not conflict with host PID 1. It activates container sub-reaper
+     mode (`PR_SET_CHILD_SUBREAPER`), managing Omnibox applets, user services, and
+     lightweight background supervision alongside host utilities.
+
+================================================================================
+3. SOURCE BENCHMARK ANALYSIS & DESIGN CHOICES
+================================================================================
+
+A. Analysis of Runit Source (`runit-2.3.1/src/`)
+   * Runit Model : 3 distinct stage scripts (`1` boot, `2` runsvdir loop, `3` shutdown)
+     with pipe-based process control (`supervise/ok`, `supervise/control`).
+   * Design Choice: Upper Echelon adopts Runit's simple 3-stage lifecycle simplicity
+     for `/etc/echelon/`, but replaces fragmented binaries with an in-memory C++20
+     supervisor (`omni_titan.cc`) connected to the C89 core via `omni_bridge.h`.
+
+B. Analysis of BusyBox Init Source (`busybox-1.37.0/init/init.c`)
+   * BusyBox Model: `/etc/inittab` directive parsing (`sysinit`, `respawn`, `askfirst`, `wait`).
+   * Design Choice: Upper Echelon provides backward compatibility for `/etc/inittab` and SysV
+     initscripts (`/etc/init.d/`), allowing legacy boot scripts to run seamlessly in both
+     Sovereign and Host Tag-Along modes.
+
+================================================================================
+4. ARCHITECTURAL COMPARATIVE MATRIX
+================================================================================
+
+Feature / Subsystem     | BusyBox init         | Runit (runsv)        | Upper Echelon (/INIT) Choice
+------------------------|----------------------|----------------------|---------------------------------------
+PID 1 Metal Floor       | C89 monolithic loop  | Bare-metal C         | Pure C89 zero-heap (`omni_solaris.c`)
+Host Tag-Along Mode     | None                 | Standalone daemon    | Integrated sub-reaper & host overlay
+Service Supervision     | Minimal (`respawn`)  | 3-Stage `runsvdir`   | C++20 `omni_titan.cc` FFI supervisor
+Runlevel Rungs          | `/etc/inittab`       | `/etc/runit/{1,2,3}` | `/etc/echelon/` stepped rungs
+SysV / Systemd Interop  | None                 | Wrapper scripts      | Native `service` dispatcher & mapper
+Single Header Export    | None                 | None                 | Exposes `omnibox.h` for `libomnibox.so`
+
+================================================================================
+5. CONCLUSION
+================================================================================
+By supporting both Sovereign PID 1 boot and Host Tag-Along overlay modes, Upper Echelon
+achieves universal deployment across bare-metal machines, CLFS distributions, containers,
+and existing enterprise Linux hosts.
+================================================================================

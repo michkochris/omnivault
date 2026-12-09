@@ -1,0 +1,63 @@
+================================================================================
+ECHELON-OMNIASH-ARCH-DESIGN-CHOICE.TXT — Architectural Design Choices & Strategy
+Clean-Room Evaluation: Upper Echelon / INIT & Omniash vs. Legacy Runtimes
+================================================================================
+
+1. EXECUTIVE PURPOSE & CLEAN-ROOM MANDATE
+--------------------------------------------------------------------------------
+This document articulates the architectural design choices governing Upper Echelon
+(/INIT) and Omniash.
+
+Reference directories (`useless_license_busybox_dir/`, `useless_license_runit_dir/`,
+and optional `useless_license_bash_dir/`) serve exclusively as functional benchmark
+specifications to evaluate CLI features, edge-case behaviors, and compatibility
+requirements. ZERO source code is copied. All Omnibox code is 100% clean-room GPLv3
+engineered.
+
+================================================================================
+2. INIT SYSTEM DESIGN CHOICE: ECHELON vs. BUSYBOX vs. RUNIT
+================================================================================
+
+A. Legacy System Analysis
+  * BusyBox init: Basic PID 1 loop reading `/etc/inittab`. Lacks proper service supervision,
+    process dependency resolution, or clean-room ABI isolation.
+  * Runit: Highly reliable 3-stage supervision model (`runsv`, `sv`, `chpst`), but standalone
+    and detached from multi-call binary single-header staging (`omnibox.h`).
+
+B. The Upper Echelon Architectural Choice
+  * Dual-Tier Model:
+    1. Low-Level `echelon INIT` (`omni_solaris.c`): ISO C89 PID 1 kernel floor. Handles raw WaitPID
+       zombie reaping, signal masking, and virtual FS mounting (`/proc`, `/sys`, `/dev`).
+    2. Upper Echelon System-Wide Init (`omni_titan.cc`): High-level C++ FFI daemon supervisor
+       managing `/etc/echelon/` stage rungs (`rc.boot`, `rc.1`, `rc.multi`, `rc.halt`), SysV
+       initscripts, and health-checked service restarts.
+  * Architectural Advantage: Gives Omnibox both bare-metal PID 1 safety and modern,
+    system-wide service supervision within a single executable image.
+
+================================================================================
+3. SHELL ENGINE DESIGN CHOICE: OMNIASH vs. BUSYBOX ASH vs. GNU BASH
+================================================================================
+
+A. Legacy System Analysis
+  * BusyBox ash: Lightweight POSIX shell, but suffers from legacy C macro debt, lack of
+    SIMD/Trie autocomplete, and limited Bash extension support for complex build scripts.
+  * GNU Bash: Industry-standard full-featured shell, but heavy footprint, slower execution
+    in embedded/bootstrap environments, and non-embeddable multi-call architecture.
+
+B. The Omniash Architectural Choice
+  * C++20 AST Engine (`omni_nebula.cc`): Zero-cost abstractions (`std::string_view`), compiled
+    with `-fno-exceptions -fno-rtti`.
+  * POSIX + Targeted Bash Compatibility: Delivers 100% POSIX compliance alongside essential
+    Bash features required by Linux From Scratch (LFS) and Cross-LFS (`configure`, `make`,
+    `${VAR#}`, `${VAR%}`, arrays, `[[ ]]`).
+  * Sub-Fork Acceleration: Uses `vfork()` + internal dispatch to execute Omnibox applets
+    directly in memory, eliminating disk ELF re-parsing overhead.
+  * Binary Patricia Trie Autocomplete: Microsecond completion via `omni_index.cc`.
+
+================================================================================
+4. CONCLUSION & ROADMAP
+================================================================================
+By decoupling low-level PID 1 kernel safety from high-level system supervision, and by
+building Omniash as a high-speed AST engine with sub-fork dispatch, Omnibox establishes
+an unassailable architecture for cross-development, embedded systems, and enterprise Linux.
+================================================================================

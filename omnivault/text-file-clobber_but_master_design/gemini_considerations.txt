@@ -1,0 +1,41 @@
+To make your specification suite airtight before writing C89/C++ code, you should add five core engineering specifications covering the ABI boundary, early-boot state machine, Clang build contract, applet matrix, and verification harness.
+Looking at your current directory layout (busyboxmap_omniboxmap.txt, omnibox_outline.txt, omnibox_INIT_naming.txt, omniboxmap_init_tied.txt, special_INIT_implement.txt, and gemini_thoughts.txt), you have strong coverage of naming, high-level architecture, and how /INIT ties into /omnibox.
+However, to bring this to high-grade systems and aerospace-level engineering rigor—especially with a dual-tier C89/C++ FFI model and Clang-only pipeline—these five specification gaps should be locked down first:
+
+1. The C89 / C++ FFI ABI & Memory Boundary Spec (omnibox_ffi_abi.txt)
+
+Because PID 1 cannot afford exceptions, RTTI, or hidden heap allocations leaking across language boundaries, you need an explicit contract between your C89 core and C++ orchestration layer:
+• Calling conventions & linkage: Strict extern "C" boundaries, POD (Plain Old Data) structs only, and explicit integer error codes (zero C++ exceptions crossing into C89).
+• Ownership & allocation rules: Whether the C++ layer uses static arena allocators, pre-allocated ring buffers, or strict RAII isolated from PID 1's critical path.
+• Header hygiene: Ensuring C89 headers compile cleanly under -std=c89 -pedantic without C++ contamination.
+
+2. Early-Boot Filesystem & PID 1 State Machine (omnibox_boot_fsm.txt)
+
+Your special_INIT_implement.txt likely covers /INIT mechanics, so verify that it explicitly defines the exact deterministic sequence from the moment the kernel executes /INIT:
+• Virtual filesystem mounts: Exact order and flags for /proc, /sys, /dev (devtmpfs), /run, and /tmp before any applet or service runs.
+• Signal & zombie reaping matrix: Exact handling for SIGCHLD (waitpid(-1, &status, WNOHANG) loop), SIGTERM, SIGINT (Ctrl-Alt-Del), and SIGUSR1/SIGUSR2 (halt/reboot/poweroff syscalls).
+• Panic & fallback protocol: What /INIT does if /etc/echelon/ is missing or corrupt (e.g., dropping directly into a built-in /omnibox emergency root shell on /dev/console without spawning external binaries).
+
+3. Clang-Only Build & Optimization Contract (omnibox_clang_toolchain.txt)
+
+Since you are standardizing on Clang-only optimizations, document the exact compiler invariants so AI coding agents or future builds never drift:
+• Compiler flags & standards: Exact C89 flags (-std=c89 -Wall -Wextra -Werror -pedantic), C++ standard flags (-std=c++17 or c++20, -fno-exceptions, -fno-rtti), and LTO mode (-flto=thin vs -flto=full).
+• Static linking & libc target: Clarifying whether /omnibox links statically against musl, glibc, or custom raw syscall wrappers so /INIT runs at boot with zero shared-library dependencies.
+• Sanitizer & static analysis gates: Required passes (clang-tidy, scan-build, AddressSanitizer/UBSan for userspace applet testing).
+
+4. Built-In Applet & Symlink Manifest (omnibox_applet_manifest.txt)
+
+You already have busyboxmap_omniboxmap.txt, so ensure you have a concrete table mapping which applets are compiled in vs. excluded, and how argv[0] dispatch works:
+• Tier-1 Boot-Critical Applets: (sh, mount, umount, mkdir, mknod, ln, chmod, kill, echo, cat) required for early boot scripts.
+• Upper Echelon Control Applets: (INIT, echelond, echctl, ech-rc, ech-mon).
+• Self-installation behavior: How /omnibox --install generates root and /bin//sbin symlinks cleanly on a fresh rootfs.
+
+5. Clean-Room Verification & QEMU Test Harness (omnibox_verification_plan.txt)
+
+To prove reliability at a scientific standard without risking your host system:
+• Minimal initramfs + QEMU boot loop: A scripted test harness that packs /omnibox (symlinked as /INIT) into a bare cpio.gz initramfs and boots a Linux kernel via QEMU (-nographic -append "rdinit=/INIT").
+• Stress & fault-injection tests: Automated tests for orphan reaping (fork-bomb/zombie flood), malformed service definitions, and vfork() applet isolation.
+If you'd like me to generate any of these missing specification files next, let me know which one to start with:
+• omnibox_ffi_abi.txt (C89 / C++ FFI boundary & memory rules)
+• omnibox_boot_fsm.txt (PID 1 state machine, mounts, and signal table)
+• omnibox_clang_toolchain.txt (Clang-only flags, LTO, and static linking spec)

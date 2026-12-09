@@ -1,0 +1,138 @@
+[ zypherus /home/michkochris/omnibox/omnibox ]# ls
+clfs_env.sh                omni_event_loop.h    omni_nullmatter.c   omni_state.h
+copy_makefile.sh           omni_exomatter.c     omni_nullmatter.h   omni_storage.c
+grep_sed_busybox_crack.sh  omni_exomatter.h     omni_oddmatter.c    omni_storage.h
+Makefile                   omni_fluxmatter.c    omni_oddmatter.h    omni_strata.h
+omni_antimatter.c          omni_fluxmatter.h    omni_orbit.c        omni_submatter.c
+omni_antimatter.h          omni_graymatter.c    omni_pack.c         omni_submatter.h
+omni_archive_contracts.h   omni_graymatter.h    omni_pack.h         omni_titan.cc
+omni_archive.h             omni_hash.c          omni_portable.h     omni_truematter.c
+omnibox.h                  omni_hash.h          omni_protomatter.c  omni_truematter.h
+omni_bridge.h              omni_hfsm_bridge.h   omni_protomatter.h  omni_tui.cc
+omni_broker.c              omni_horizon.cc      omni_psychic.c      omni_util.c
+omni_build_columns.sh      omni_host.c          omni_psychic.h      omni_util.h
+omni_completion.c          omni_host.h          omni_pulsar.cc      omni_vanguard.c
+omni_completion.h          omni_index.cc        omni_quasar.cc      omnivault.h
+omni_config.c              omni_ion.cc          omni_rawmatter.c    omni_vector.c
+omni_config.h              omni_ipc.c           omni_rawmatter.h    omni_voidmatter.c
+omni_core.c                omni_matrix.c        omni_redmatter.c    omni_voidmatter.h
+omni_cpp_ffi.h             omni_matter.h        omni_redmatter.h    test_boot.sh
+omni_darkmatter.c          omni_md5sums.c       omni_sigil.h        test_echelon.sh
+omni_darkmatter.h          omni_md5sums.h       omni_solaris.c      test_omniash.sh
+omni_defensive.c           omni_mirrormatter.c  omni_spawn.c        text-file-clobber_but_master_design
+omni_defensive.h           omni_mirrormatter.h  omni_spawn.h        text-files
+omni_digest.c              omni_nebula.cc       omni_speech.h       useless_license_bash_dir
+omni_digest.h              omni_neomatter.c     omni_spinmatter.c   useless_license_busybox_dir
+omni_event_loop.c          omni_neomatter.h     omni_spinmatter.h   useless_license_runit_dir
+[ zypherus /home/michkochris/omnibox/omnibox ]# make all
+==> [Sci-Fi Sovereign] Perfectly Symmetrical Two-Column Build Dashboard
+  [COLUMN A (22 modules)]                  [COLUMN B (22 modules)]
+---------------------------------------------------------------------------
+CC   omni_core.c                       CC   omni_graymatter.c
+CC   omni_solaris.c                    CC   omni_nullmatter.c
+CC   omni_orbit.c                      CC   omni_psychic.c
+CC   omni_vanguard.c                   CC   omni_antimatter.c
+CC   omni_vector.c                     CC   omni_defensive.c
+CC   omni_matrix.c                     CC   omni_util.c
+CC   omni_truematter.c                 CC   omni_config.c
+CC   omni_rawmatter.c                  CC   omni_host.c
+CC   omni_neomatter.c                  CC   omni_storage.c
+CC   omni_voidmatter.c                 CC   omni_hash.c
+CC   omni_mirrormatter.c               CC   omni_pack.c
+CC   omni_spinmatter.c                 CXX  omni_nebula.cc
+CC   omni_darkmatter.c                 CXX  omni_pulsar.cc
+CC   omni_fluxmatter.c                 CXX  omni_quasar.cc
+CC   omni_oddmatter.c                  CXX  omni_horizon.cc
+CC   omni_submatter.c                  CXX  omni_ion.cc
+CC   omni_exomatter.c                  CXX  omni_titan.cc
+CC   omni_digest.c                     CXX  omni_index.cc
+CC   omni_redmatter.c                  CXX  omni_tui.cc
+CC   omni_protomatter.c                CC   omni_completion.c
+CC   omni_ipc.c                        CC   omni_broker.c
+CC   omni_event_loop.c                 CC   omni_spawn.c
+==> Perfectly symmetrical two-column parallel compilation completed successfully!
+==> Linking master multi-call binary (omnivault)...
+==> Linking shared systems library (libomnivault.so)...
+==> Generating standalone applet symlinks inside _install/bin/...
+==> Standalone applet symlinks created successfully in _install/bin/.
+==> Compiling individual standalone applet executables into _install/standalone/...
+  BUILD  standalone binary -> init
+  BUILD  standalone binary -> omnid
+  BUILD  standalone binary -> mount
+  BUILD  standalone binary -> umount
+  BUILD  standalone binary -> insmod
+  BUILD  standalone binary -> rmmod
+  BUILD  standalone binary -> modprobe
+  BUILD  standalone binary -> kill
+  BUILD  standalone binary -> nice
+  BUILD  standalone binary -> cat
+  BUILD  standalone binary -> cp
+  BUILD  standalone binary -> mv
+  BUILD  standalone binary -> rm
+  BUILD  standalone binary -> mkdir
+  BUILD  standalone binary -> touch
+  BUILD  standalone binary -> ls
+  BUILD  standalone binary -> dd
+  BUILD  standalone binary -> sanitize
+  BUILD  standalone binary -> ln
+  BUILD  standalone binary -> chmod
+  BUILD  standalone binary -> chown
+  BUILD  standalone binary -> readlink
+  BUILD  standalone binary -> md5sum
+  BUILD  standalone binary -> sha256sum
+  BUILD  standalone binary -> tar
+  BUILD  standalone binary -> ar
+  BUILD  standalone binary -> gzip
+  BUILD  standalone binary -> gunzip
+  BUILD  standalone binary -> zcat
+  BUILD  standalone binary -> xz
+  BUILD  standalone binary -> unxz
+  BUILD  standalone binary -> xzcat
+  BUILD  standalone binary -> zstd
+  BUILD  standalone binary -> unzstd
+  BUILD  standalone binary -> zstdcat
+  BUILD  standalone binary -> sh
+  BUILD  standalone binary -> omniash
+  BUILD  standalone binary -> grep
+  BUILD  standalone binary -> egrep
+  BUILD  standalone binary -> fgrep
+  BUILD  standalone binary -> sed
+  BUILD  standalone binary -> vi
+  BUILD  standalone binary -> less
+  BUILD  standalone binary -> more
+  BUILD  standalone binary -> ping
+  BUILD  standalone binary -> wget
+  BUILD  standalone binary -> httpd
+  BUILD  standalone binary -> service
+  BUILD  standalone binary -> tui
+  BUILD  standalone binary -> tictactoe
+==> Standalone applet executables staged successfully in _install/standalone/.
+==> [Sci-Fi Sovereign] Full Omnivault Suite Built & Staged Successfully in _install/!
+[ zypherus /home/michkochris/omnibox/omnibox ]# file _install/bin/omnivault
+_install/bin/omnivault: ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /lib64/ld-linux-x86-64.so.2, for GNU/Linux 3.2.0, BuildID[sha1]=79c06fc797c5e62fc6324c85e3f22605b08d7b51, not stripped
+[ zypherus /home/michkochris/omnibox/omnibox ]# ./_install/bin/omnivault
+Omnivault 1.0.0-NOS (Upper Echelon /INIT)
+Usage: omnivault [applet [arguments]...]
+   or: omnivault --help | --version
+   or: <applet_name> [arguments]...
+
+Currently defined applets:
+  ar, cat, chmod, chown, cp, dd, egrep, fgrep, grep, gunzip, gzip,
+  httpd, init, insmod, kill, less, linuxrc, ln, ls, md5sum, mkdir,
+  modprobe, mount, more, mv, nice, omniash, ping, readlink, rm,
+  rmmod, sanitize, sed, service, sh, sha256sum, tar, tictactoe,
+  touch, tui, umount, unxz, unzstd, vi, wget, xz, xzcat, zcat, zstd,
+  zstdcat
+
+[ zypherus /home/michkochris/omnibox/omnibox ]# file _install/lib/libomnivault.so
+_install/lib/libomnivault.so: ELF 64-bit LSB shared object, x86-64, version 1 (SYSV), dynamically linked, BuildID[sha1]=a75060d05a36fa31e5ffa1747d607477d267bb1a, not stripped
+[ zypherus /home/michkochris/omnibox/omnibox ]# ls -l _install/lib/libomnivault.so
+-rwxr-xr-x 1 root root 184488 Dec  9 12:10 _install/lib/libomnivault.so
+[ zypherus /home/michkochris/omnibox/omnibox ]# ./_install/bin/xz
+xz: decompress failed: unsupported operation or codec
+[ zypherus /home/michkochris/omnibox/omnibox ]# ./_install/bin/ar
+ar: usage: ar <t|x> <archive> [out_dir]
+[ zypherus /home/michkochris/omnibox/omnibox ]# ./_install/bin/xz --help
+Usage: xz [-d] [-c] [FILE]
+Decompress xz streams.
+[ zypherus /home/michkochris/omnibox/omnibox ]#
