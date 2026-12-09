@@ -1,4 +1,4 @@
-# <img src="./docs/omni-logo.svg" width="32" height="32" align="absmiddle" alt="Omnivault" /> Omnivault multi-call binary
+# <img src="./docs/gemini-svg.svg" width="32" height="32" align="absmiddle" alt="Omnivault" /> Omnivault multi-call binary
 > [!CAUTION]
 > `BUILD STATE:` `SLOW STABLE`  
 > `STATUS:` `[█████░░░░░░░░░░░] 30%` `PRGRESS: SLOW STABLE`
