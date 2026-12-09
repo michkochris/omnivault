@@ -1,10 +1,10 @@
 <svg width="100%" viewBox="0 0 900 120" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="OMNIVAULT">
   <rect x="1" y="1" width="898" height="118" rx="8" fill="#070b12" stroke="#00ffff" stroke-opacity="0.35" stroke-width="1.5" />
-  <g transform="translate(18, 12) scale(3.4)" fill="none" stroke="#00ffff" stroke-linecap="round" stroke-linejoin="round">
+  <g transform="translate(14, 6) scale(3.38)" fill="none" stroke="#00ffff" stroke-linecap="round" stroke-linejoin="round">
     <path d="M11 5V21H27M11 21L5 27" stroke-opacity="0.35" stroke-width="1.0" />
     <path d="M5 11H21V27H5ZM11 5H27V21M5 11L11 5M21 11L27 5M21 27L27 21" stroke-width="1.35" />
   </g>
-  <text x="136" y="68" fill="#00ffff" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, &#39;DejaVu Sans Mono&#39;, &#39;Liberation Mono&#39;, monospace" font-size="44" font-weight="bold" letter-spacing="6">OMNIVAULT</text>
-  <line x1="136" y1="86" x2="876" y2="86" stroke="#00ffff" stroke-opacity="0.4" stroke-width="1.5" />
-  <text x="136" y="103" fill="#7df9ff" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, &#39;DejaVu Sans Mono&#39;, &#39;Liberation Mono&#39;, monospace" font-size="12" letter-spacing="2">SOLARUS C89 PID 1  //  TITAN C++20 SUPERVISOR  //  OMNI-SPEECH</text>
+  <text x="132" y="62" fill="#00ffff" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, &#39;DejaVu Sans Mono&#39;, &#39;Liberation Mono&#39;, monospace" font-size="46" font-weight="bold">OMNIVAULT</text>
+  <line x1="132" y1="77" x2="876" y2="77" stroke="#00ffff" stroke-opacity="0.4" stroke-width="1.5" />
+  <text x="132" y="96" fill="#7df9ff" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, &#39;DejaVu Sans Mono&#39;, &#39;Liberation Mono&#39;, monospace" font-size="13.5">SOLARUS C89 PID 1  //  TITAN C++20 SUPERVISOR  //  OMNI-SPEECH</text>
 </svg>
