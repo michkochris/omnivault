@@ -47,7 +47,7 @@
 
 ## 🏛️ The 3-Layer Architectural Stack
 
-All implementation files sit **completely flat** inside the root `omnibox/` directory, while all build outputs and binaries are cleanly staged into the `_install/` directory:
+All implementation files sit **completely flat** inside the root `omnivault/` directory, while all build outputs and binaries are cleanly staged into the `_install/` directory:
 
 | Layer | Language | Modules | Core Responsibility |
 | :--- | :--- | :--- | :--- |
@@ -69,10 +69,10 @@ sudo apt-get install -y clang lld llvm
 ```
 
 ### Build & Staging Commands
-Navigate into the `omnibox/` directory and use the colorized master Makefile:
+Navigate into the `omnivault/` directory and use the colorized master Makefile:
 
 ```bash
-cd omnibox/
+cd omnivault/
 
 # 1. Build and stage binaries, shared library, and export headers into _install/
 CC=clang CXX=clang++ make all
@@ -268,4 +268,4 @@ fn main() {
 
 *Developed from years of experience with Custom Cross Linux From Scratch (CLFS), using my knowledge and intellect as an old school GNU Linux enthusiast and as a programmer.* 🧙 [michkochris@gmail.com](mailto:michkochris@gmail.com)
 
-<img src="./docs/omni-logo-wide.svg?v=4" width="100%" alt="Omnivault" />
+<img src="./docs/omni-logo-wide.svg?v=5" width="100%" alt="Omnivault" />
