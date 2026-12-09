@@ -268,4 +268,4 @@ fn main() {
 
 *Developed from years of experience with Custom Cross Linux From Scratch (CLFS), using my knowledge and intellect as an old school GNU Linux enthusiast and as a programmer.* 🧙 [michkochris@gmail.com](mailto:michkochris@gmail.com)
 
-<img src="./docs/omni-logo-wide.svg?v=5" width="100%" alt="Omnivault" />
+<img src="./docs/omni-logo-wide.svg?v=6" width="100%" alt="Omnivault" />
