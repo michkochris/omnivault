@@ -1,0 +1,55 @@
+================================================================================
+SPECIAL_OMNIASH_MAP.TXT — Omniash Feature Parity & POSIX/Bash Compatibility Map
+Master Architecture & Specification Guide for the Omniash Command Center
+================================================================================
+
+1. EXECUTIVE OVERVIEW: THE OMNIASH COMPATIBILITY MATRIX
+--------------------------------------------------------------------------------
+Omniash (`omni_nebula.cc`) is engineered as a high-performance, self-contained
+POSIX-compliant shell with targeted Bash compatibility features required for
+Linux From Scratch (LFS) and Cross Linux From Scratch (CLFS) build staging.
+
+This map outlines our strict feature parity tiering, separating baseline POSIX
+primitives from advanced shell constructs.
+
+---
+
+2. FEATURE PARITY & COMPATIBILITY MATRIX
+--------------------------------------------------------------------------------
+
+Feature / Construct          | Status & Implementation Details
+-----------------------------|---------------------------------------------------------
+[TIER 1: CORE POSIX BASELINE]
+  Interactive REPL           | Implemented (`omni_nebula.cc`): Continuous prompt loop with CWD tracking.
+  Command Tokenizer          | Implemented: Stateful single/double quote parser & whitespace splitting.
+  Environment Expansion      | Implemented: Zero-copy `$VAR` extraction via `std::string_view`.
+  Process Execution          | Implemented: Dual-mode routing (Zero-fork FFI `omni_dispatch_call` + `fork`/`execvp`).
+  Exit Status Propagation    | Implemented: Captures and returns child process exit codes (`WEXITSTATUS`).
+
+[TIER 2: PIPES & REDIRECTION]
+  Output Redirection (`>`)   | Implemented: File descriptor redirection using `open()` and `dup2()`.
+  Command Pipelines (`|`)    | Implemented: Inter-process IPC via `pipe()`, `fork()`, and `dup2()`.
+
+[TIER 3: BUILT-IN COMMAND SUITE]
+  `cd` (Change Directory)    | Implemented: Direct `chdir()` with home directory fallback.
+  `export` (Environment)     | Implemented: POSIX `environ` binding via `setenv()`.
+  `env` (Environment Print)  | Implemented: Iterates and dumps active process environment.
+  `exit` (Terminate REPL)    | Implemented: Clean exit from shell session.
+
+[TIER 4: BINARY AUTOCOMPLETE ENGINE]
+  `TAB` / Prefix Matching    | Implemented (`omni_index.cc`): Pre-compiled binary Patricia Trie residing in `.rodata.autocomplete`.
+
+[TIER 5: ADVANCED BASH / CLFS EXTENSIONS (ROADMAP)]
+  Input Redirection (`<`)    | Planned: Standard input file redirection.
+  Background Jobs (`&`)      | Planned: Job control and process group management.
+  Conditional Control        | Planned: Basic `if`, `while`, and logical operators (`&&`, `||`).
+  Shell Scripts (`.sh`)      | Planned: Batch script interpretation mode.
+
+---
+
+3. CLANG LTO & OPTIMIZATION ADVANTAGE
+--------------------------------------------------------------------------------
+Because Omniash is compiled directly alongside PID 1 (`omni_solaris.c`) and coreutils
+under Clang ThinLTO (`-flto=thin`), shell dispatch helpers and variable expanders
+are inlined across module boundaries, eliminating interpreter startup latency.
+================================================================================

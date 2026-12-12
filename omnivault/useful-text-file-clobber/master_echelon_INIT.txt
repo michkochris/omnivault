@@ -1,0 +1,177 @@
+================================================================================
+DOCUMENT:       master_echelon_INIT.txt
+SYSTEM:         Omnivault Multi-Call Core & Echelon (/INIT)
+SUBSYSTEMS:     Solarus (C89 PID 1), Titan (C++20 Supervisor), omniash,
+                OMNI-SPEECH (Binary UDS IPC), Process Spawner & Event Loop
+STANDARD:       ISO C89 (Metal Floor / IPC) & C++20 (-fno-exceptions -fno-rtti)
+LICENSE:        GPLv3
+================================================================================
+
+1. WHAT ECHELON IS & WHY IT IS SPLIT IN TWO
+--------------------------------------------------------------------------------
+Echelon is the PID 1 init and service supervision architecture built inside
+Omnivault. Instead of putting service orchestration, dependency graphs, and
+recovery logic inside PID 1's memory space, Echelon splits supervision across
+two tiers:
+
+  - Tier 1 — Solarus (`omni_solaris.c`, ANSI C89):
+    Runs as PID 1. Uses zero dynamic heap allocation (`malloc`-free) and zero
+    `stdio` buffering. Owns virtual filesystems (`/proc`, `/sys`, `/dev`,
+    `/dev/pts`, `/dev/shm`, `/run`), zero-heap `SYS_getdents64` `/sys/devices`
+    coldplug enumeration, `NETLINK_KOBJECT_UEVENT` draining, `/dev/watchdog`
+    keepalives, signal/event dispatch, and process supervision.
+
+  - Tier 2 — Titan (`omni_titan.cc`, C++20):
+    Runs as a supervised child process group (`setpgid`) with `-fno-exceptions`
+    and `-fno-rtti`. Manages higher-level service startup, dependency ordering
+    (DAG), and background daemons while sending a 16-byte CRC32-checked
+    heartbeat (`ECHELON_HB_MAGIC`) back to PID 1 over a `SOCK_SEQPACKET`
+    socketpair.
+
+Why split them:
+  - If a higher-level supervisor or daemon faults or deadlocks, Tier 1
+    isolates and recycles it without taking down PID 1 or triggering a kernel
+    panic.
+  - Keep `omni_solaris.c` small and deterministic; push complex service graph
+    logic up into `omni_titan.cc`.
+
+
+2. HIERARCHICAL FINITE STATE MACHINE (HFSM) & RECOVERY LADDERS
+--------------------------------------------------------------------------------
+Solarus runs an explicit HFSM with three top-level superstates:
+  - `SUPER_ACTIVE_CYCLE`
+  - `SUPER_FALLBACK_LADDER`
+  - `SUPER_SHUTDOWN`
+
+Events (`EV_ENTER`, `EV_EXIT`, `EV_TICK`, `EV_HB_VALID`, `EV_TITAN_FAULT`,
+`EV_GETTY_EXIT`, `EV_RESCUE_EXIT`, `EV_FATAL_SIG`, `EV_SHUTDOWN`) are handled by
+the active substate first, then bubble up to the parent superstate if unhandled.
+
+2.1 Inner 2-Stage Self-Healing Cycle (`SUPER_ACTIVE_CYCLE`)
+  - `SUB_S0_NOMINAL`:
+    Initial active state. Spawns Titan (`recover_mode = 0`) if not running and
+    monitors heartbeats (`5000ms` initial boot window, `3000ms` deadlock window
+    once boot is acked). Clears crash history after `60000ms` of stability.
+  - `SUB_S1_SOFT_QUARANTINE`:
+    Triggered on a Titan fault, socket EOF/error, or heartbeat CRC/timeout
+    failure before the crash circuit breaker trips. Kills Titan's process group,
+    re-verifies VFS mounts, unlinks stale `/run/echelon/titan.sock`, and
+    respawns Titan with `recover_mode = 1`. Promotes back to `SUB_S0_NOMINAL`
+    after `60000ms` with valid boot-acked heartbeats.
+
+Circuit Breaker:
+  - Tracks up to 5 faults in a `30000ms` ring buffer (`T_CRASH_WINDOW_MS`).
+  - If 5 faults occur within `30000ms`, Solarus exits `SUPER_ACTIVE_CYCLE`
+    and drops into `SUPER_FALLBACK_LADDER`.
+
+2.2 Outer 4-Stage Fallback Ladder (`SUPER_FALLBACK_LADDER`)
+  - Stage 2 (`SUB_S2_DEGRADED_FLOOR`):
+    Brings up loopback (`lo`), spawns `/sbin/getty 115200 tty1` via
+    `omni_spawn_exec()`, and respawns `getty` if it exits normally. If the
+    `getty` binary is missing (exit code `127`) or fork fails, escalates to
+    Stage 3.
+  - Stage 3 (`SUB_S3_RESCUE_TRAP`):
+    Resets console termios, exports `ECHELON_FAULT_REASON` and
+    `ECHELON_FAULT_ERRNO`, detaches session with `setsid()`, acquires
+    `/dev/console` (`TIOCSCTTY`), and launches `/bin/omniash` (with `/bin/sh`
+    fallback). `omniash` exits with deterministic control codes:
+      * `0`   : Clear crash ring and re-enter `SUB_S1_SOFT_QUARANTINE`
+      * `10`  : Re-run `/sys/devices` coldplug enumeration, then enter `SUB_S1`
+      * `20`  : Return to `SUB_S2_DEGRADED_FLOOR`
+      * `30`  : Transition to `SUPER_SHUTDOWN` with reboot (`mode = 2`)
+      * `127` : Shell missing -> escalate to Stage 4
+  - Stage 4 (`SUB_S4_SURVIVAL_HALT`):
+    Calls `sync()` and remounts `/` read-only (`MS_REMOUNT | MS_RDONLY`) when
+    running as PID 1, keeping the event loop and watchdog alive until a
+    shutdown signal arrives.
+
+2.3 Shutdown (`SUPER_SHUTDOWN`)
+  - Disconnects OMNI-SPEECH, terminates Titan and event loop descriptors, and—as
+    PID 1—sends `SIGTERM` to all processes, waits 2s, sends `SIGKILL`, calls
+    `sync()`, and invokes `reboot(RB_AUTOBOOT)` or `reboot(RB_POWER_OFF)`.
+
+
+3. OMNI-SPEECH BINARY IPC & DAEMON CHOREOGRAPHY
+--------------------------------------------------------------------------------
+Internal daemons and applets communicate over `AF_UNIX` / `SOCK_SEQPACKET`
+using fixed-size C89 structures and zero dynamic heap allocation:
+
+  - Primary Bus:  Abstract socket "\0omnivault.speech.v1" (available early in boot
+                  without waiting on filesystem paths).
+  - Fallback Bus: `/run/omnivault/speech.sock` (mode `0660`).
+  - Wire Header:  24-byte `omni_msg_hdr_t` (`magic = 0x4F4D4E49` / `"OMNI"`,
+                  `version = 0x0001`, `msg_type`, `src_id`, `dst_id`, `seq_id`,
+                  `payload_len`). Max frame MTU is `4096` bytes (`24B` header +
+                  `4072B` TLV payload).
+  - TLV Payload:  8-byte `omni_tlv_hdr_t` (`type`, `flags`, `length`) with
+                  `OMNI_TLV_ALIGN8()` padding.
+  - Event Mask:   8-byte C89 `omni_mask64_t` (`lo` + `hi` `unsigned int` words
+                  to stay strict C89 without relying on `long long`), with bit 63
+                  (`OMNI_EVT_HI_OVERFLOW`) signaling broker drop backpressure.
+
+Address Ranges (`omni_speech.h`):
+  - `0x00000000`            : Invalid / unassigned
+  - `0x00000001`            : `OMNI_ID_INIT` (Solarus / PID 1)
+  - `0x00000002`            : `OMNI_ID_BROKER` (`omnid` central router)
+  - `0x00000003 - 0x000000FF` : Core system daemons (`udev`, `syslogd`, `mountd`)
+  - `0x00000100 - 0x00000FFF` : Network & service daemons (`dhcpd`, `ntpd`, `sshd`, `httpd`)
+  - `0x00001000 - 0x0000FFFF` : Package & host tools (`runepkg`, `zypherus`)
+  - `0x00010000 - 0x7FFFFFFF` : Ephemeral CLI clients assigned by `omnid`
+  - `0xFFFFFFFF`            : `OMNI_ID_BROADCAST`
+
+Broker & Client Guarantees (`omni_broker.c`, `omni_ipc.c`):
+  - `omnid` maintains a static 256-slot client table (`OMNI_BROKER_MAX_CLIENTS`),
+    verifies peer PID/UID/GID via `SO_PEERCRED`, requires UID 0 for static
+    daemon IDs, stamps `src_id` from the authenticated slot to prevent
+    spoofing, and returns `-ENOTCONN` immediately for offline targets.
+  - Slow subscribers that return `EAGAIN`/`EWOULDBLOCK` increment `drop_count`,
+    set `OMNI_EVT_HI_OVERFLOW`, and are disconnected after `64` consecutive
+    drops (`OMNI_MAX_CONSECUTIVE_DROPS`) so one stalled consumer never blocks
+    the bus.
+  - `omni_hfsm_bridge.h` maps incoming `OMNI_EVT_*` bits via a static `.rodata`
+    table (`g_omni_hfsm_bridge[]`) to VFS re-checks, coldplug sweeps, or HFSM
+    triggers.
+
+
+4. PROCESS SPAWNING, EVENT LOOP & KERNEL EDGE-CASE HYGIENE
+--------------------------------------------------------------------------------
+  - `omni_spawn.c`:
+    Creates `SOCK_SEQPACKET` Tier 0 socketpairs when requested, wires the
+    child's end to fixed FD `3` (clearing `FD_CLOEXEC` only on FD `3`), closes
+    leaked higher FDs via `close_range` (with `/proc/self/fd` fallback), sets
+    `PR_SET_NAME` up to 15 chars, configures `setsid()` / process groups,
+    resets `SIGPIPE` to `SIG_DFL`, and clears the inherited signal mask
+    (`sigprocmask(SIG_SETMASK, &empty_mask, NULL)`) right before `execve()`.
+  - `omni_event_loop.c`:
+    Combines `signalfd` (`SFD_NONBLOCK | SFD_CLOEXEC`) and `epoll_create1`
+    (`EPOLL_CLOEXEC`) to avoid signal-handler / `epoll_wait` races, drains
+    `SIGCHLD` storms with non-blocking `waitpid(-1, &status, WNOHANG)` loops,
+    and sanitizes incoming `SOCK_SEQPACKET` frames with
+    `omni_recv_seqpacket_guarded()` (`MSG_CMSG_CLOEXEC`) so unrequested or
+    excess `SCM_RIGHTS` file descriptors are closed immediately.
+  - `omni_build_columns.sh` & `Makefile`:
+    Compiles C89 and C++20 modules in parallel with Clang (`clang`, `clang++`,
+    `ld.lld`), `-fno-exceptions -fno-rtti`, ThinLTO support, shared library
+    (`libomnivault.so`), multi-call binary (`omnivault`), symlinked applets, and
+    standalone applet executables under `_install/`.
+
+
+5. OPERATIONAL TRADE-OFFS & README NOTES
+--------------------------------------------------------------------------------
+  - Zero-heap / fixed-table limits: Static arrays (`256` broker slots, `16`
+    coldplug depth, `4096`-byte frame MTU) bound worst-case memory use, but
+    mean high-volume bulk data should use `memfd`/pipes or external mechanisms
+    rather than large message frames, and concurrent broker connections are
+    capped at 256.
+  - Non-PID 1 testing: Running `omnivault init` as a normal process (PID != 1)
+    skips privileged kernel mounts, `/sys/devices` coldplug writes, loopback
+    bring-up, and `reboot()` calls, letting you test HFSM transitions and
+    `SIGTERM` shutdown safely in user space.
+  - Static vs. dynamic toolchain modes: `make all` defaults to the system
+    Clang toolchain, while `STATIC=1` targets `musl` and `PGO=generate` /
+    `PGO=use` or `make bolt` add profile-guided and post-link optimizations
+    once baseline behavior is verified.
+
+================================================================================
+END OF DOCUMENT: master_echelon_INIT.txt
+================================================================================

@@ -1,0 +1,45 @@
+================================================================================
+SPLITTING_MAKEFILE_OUTPUT.TXT — Build Log Partitioning & Tiered Compilation Tables
+Architectural Design Notes for Future Makefile Output Formatting
+================================================================================
+
+1. EXECUTIVE OBJECTIVE
+--------------------------------------------------------------------------------
+When Omnivault scales into a massive, deep systems suite with dozens of modules,
+standard interleaved compilation logs become noisy. To maintain aerospace-grade
+visual feedback, the master `Makefile` will be refactored to partition build
+output into explicit, distinct visual blocks/tables grouped by language tier:
+* **[LAYER 1: ANSI C89 KERNEL & SYSTEM CORE]** — All pure C89 corefiles compiled together.
+* **[LAYER 3: C++20 HEAVY LIFTERS]** — All pure C++20 heavy lifters compiled together.
+* **[LINKING & STAGING]** — Master multi-call binary and shared library linking.
+
+---
+
+2. DESIGN CONCEPT & VISUAL LAYOUT
+--------------------------------------------------------------------------------
+
+==> [BUILD PHASE 1/3] Compiling Layer-1 C89 Metal & Kernel Floor...
+  CC       omni_core.c
+  CC       omni_solaris.c
+  CC       omni_orbit.c
+  ...      (All C89 core files grouped contiguously)
+
+==> [BUILD PHASE 2/3] Compiling Layer-3 C++20 Heavy Lifters...
+  CXX      omni_nebula.cc
+  CXX      omni_pulsar.cc
+  CXX      omni_quasar.cc
+  ...      (All C++20 heavy lifters grouped contiguously)
+
+==> [BUILD PHASE 3/3] Linking & Staging Deliverables...
+  LD       omnivault -> _install/bin/
+  LD [SO]  libomnivault.so -> _install/lib/
+
+---
+
+3. IMPLEMENTATION STRATEGY
+--------------------------------------------------------------------------------
+Instead of generic pattern rules (`%.o: %.c`), we will define explicit sequential
+compilation loops or phased target blocks in the `Makefile` that iterate over
+`C_SOURCES` and `CXX_SOURCES` inside clearly separated banner headings, providing
+a clean telemetry-style build log.
+================================================================================

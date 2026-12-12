@@ -1,0 +1,71 @@
+================================================================================
+MORE_DETIALED_OMNIVAULT_MAP.TXT — GPLv3 Clean-Room Architecture & FFI Map
+================================================================================
+
+1. EXECUTIVE SUMMARY & ARCHITECTURAL OBJECTIVE
+--------------------------------------------------------------------------------
+Omnivault is a 100% clean-room, GPLv3 unified multi-scale userspace binary designed
+to supersede legacy monolithic utilities (such as BusyBox) through a rigorous,
+dual-layer language architecture: **Pure C89 for the Metal/Kernel Floor** and
+**Pure C++ (C++20/23) for Heavy Lifters**, unified under an **LLVM/Clang-only
+optimization and LTO pipeline**.
+
+Integrated directly into Omnivault is **Upper Echelon (`/INIT`)**, serving as the
+sovereign root PID 1 initialization and supervision engine.
+
+2. TIERED ARCHITECTURAL BREAKDOWN
+--------------------------------------------------------------------------------
+
+[TIER 0: DISPATCH & FFI BOUNDARY — PURE C89]
+  * `omni_core.c`            -> Perfect-hash / prime-hash argv[0] router
+  * `omni_bridge.h`          -> Flat extern "C" ABI bridge (C89 <-> C++)
+  * Low-level core           -> Zero-bloat syscall wrappers, arena allocators,
+                                  SIMD-ready buffer I/O (linked directly to libc/musl)
+
+[TIER 1: KERNEL, BOOT & CLFS — PURE C89]
+  * Why C89: PID 1 safety, async-signal-safe handlers, direct ioctl/syscall speed,
+    zero heap allocation (`malloc`-free) in the critical supervision path.
+  * `omni_solaris.c`         -> PID 1 init (Upper Echelon), reboot, poweroff, halt, supervisor
+  * `omni_vanguard.c`        -> insmod, rmmod, lsmod, modprobe, depmod
+  * `omni_orbit.c`           -> mount, umount, chroot, pivot_root, mdev/devd,
+                                  losetup, swapon, blkid, dmesg, sysctl
+  * `omni_vector.c`          -> kill, killall, pidof, nice, ionice, chrt
+  * `omni_matrix.c`          -> cat, cp, mv, rm, mkdir, ln, chmod, chown,
+                                  touch, readlink, dd, fsync
+
+[TIER 2: HEAVY LIFTERS — C++ (C++20/23) VIA C89 FFI]
+  * Why C++: Complex state machines, zero-copy views (`std::string_view`/`span`),
+    parallelism, and fast data structures without C macro hell.
+  * `omni_pulsar.cc`         -> tar, ar, cpio, gzip, xz, zstd (multi-threaded
+                                  decompression/streaming core)
+  * `omni_quasar.cc`         -> grep (SIMD/DFA engine), sed, awk, diff, patch,
+                                  find, xargs, sort, uniq, cut, tr
+  * `omni_nebula.cc`         -> omniash (POSIX + fast AST execution, job control)
+  * `omni_horizon.cc`        -> vi / hex viewer / pager (less)
+  * `omni_ion.cc`            -> ip, ping, wget/fetch, nc, httpd, dhcp client,
+                                  tftp/ftp (clean async/epoll C++ state machines)
+  * `omni_vector.cc`         -> ps, top (fast /proc parsing + sorting)
+  * `omni_index.cc`          -> Pre-compiled binary Patricia Trie autocomplete engine
+  * `omni_titan.cc`          -> Service supervision and runlevel manager
+
+[TIER 3: CLANG-ONLY OPTIMIZATION PIPELINE (NO GCC)]
+  * LLVM IR Compilation: Both C89 (`clang -std=c89`) and C++ (`clang++`) lower
+    into the exact same LLVM IR, allowing Clang to inline C89 and C++ functions
+    ACROSS the FFI boundary.
+  * Compiler & Linker Flags:
+    - CC=clang -std=c89 -Wall -Wextra
+    - CXX=clang++ -std=c++20 -fno-exceptions -fno-rtti
+    - LD=lld (-fuse-ld=lld)
+  * Cross-Language LTO: `-flto=thin` (parallel builds) or `-flto=full` (maximum
+    cross-FFI inlining, eliminating FFI overhead at link time).
+  * Aggressive Codegen: `-O3 -DNDEBUG -fno-semantic-interposition -march=native`
+  * Profile-Guided & Bolt Optimization: Instrumentation (`-fprofile-instr-generate`),
+    profiling runs, and LLVM BOLT binary reordering for hot functions/branches.
+
+3. FILESYSTEM TOPOLOGY & /INIT INTEGRATION
+--------------------------------------------------------------------------------
+  * `/INIT`                    -> Hardlink/symlink to `/omnivault` (PID 1 entry point)
+  * `/omnivault`                 -> Master multi-call binary (C89 core + C++ FFI)
+  * `/libomnivault.so`           -> Shared library export with single master header `omnivault.h`
+  * `/etc/echelon/`            -> Deterministic runlevel & stage definitions
+================================================================================

@@ -1,0 +1,126 @@
+================================================================================
+OMNIVAULT OMNIASH & DUAL BINARY AUTOCOMPLETE — SPEC (updated_omniash_spec.txt)
+================================================================================
+License:     GPLv3 (Clean-Room Implementation)
+Toolchain:   Pure C89 + C++20 (-fno-exceptions -fno-rtti) + Clang LTO + Static musl
+Target:      Omnivault Multicall Binary (/bin/sh, /bin/omniash -> omni_nebula_main)
+
+--------------------------------------------------------------------------------
+1. HARD ARCHITECTURAL CONSTRAINTS (DO NOT VIOLATE)
+--------------------------------------------------------------------------------
+  - NO readline, libedit, ncurses, or termcap dependencies.
+  - NO <iostream>, <fstream>, or <sstream> in Tier 2 (use POSIX open/read/write/
+    dprintf, std::string_view, std::array, std::vector).
+  - NO exceptions or RTTI (-fno-exceptions -fno-rtti).
+  - NO malloc/free ownership transfer across the C89 <-> C++20 FFI boundary.
+  - NO std::exit() inside forked children (always use _Exit() to prevent double
+    buffer flushes and unsafe destructor execution).
+  - ALWAYS restore saved termios state before fork()/execvp() and on shell exit.
+
+--------------------------------------------------------------------------------
+2. DUAL-PIPELINE BINARY AUTOCOMPLETE FFI (omni_bridge.h)
+--------------------------------------------------------------------------------
+Candidate Kind Tags:
+  - OMNI_CAND_APPLET (1) : Built-in Omnivault applet (.rodata, omni_index.cc)
+  - OMNI_CAND_BIN    (2) : External host $PATH binary (omni_completion.c)
+  - OMNI_CAND_PATH   (3) : Filesystem path (omni_completion.c)
+
+Zero-Ownership Callback Sink:
+  typedef int (*omni_complete_cb)(const char *candidate,
+                                  unsigned char kind,
+                                  void *ctx);
+  - Return 0 to continue receiving candidates, non-zero to stop early.
+  - Producers pass borrowed pointers (.rodata literals or local stack buffers);
+    the consumer (omni_nebula.cc) deduplicates and copies only kept items.
+
+FFI Entry Points:
+  - int omni_index_complete(const char *prefix, omni_complete_cb cb, void *ctx);
+  - int omni_completion_query_bins(const char *prefix, omni_complete_cb cb, void *ctx);
+  - int omni_completion_query_paths(const char *partial, omni_complete_cb cb, void *ctx);
+  - void omni_completion_set_callback(omni_complete_cb cb, void *ctx, unsigned char kind);
+
+--------------------------------------------------------------------------------
+3. TIER 2 SHELL ENGINE — omni_nebula.cc (omniash)
+--------------------------------------------------------------------------------
+Language:    C++20 (-fno-exceptions -fno-rtti, zero <iostream>)
+Entry Point: extern "C" int omni_nebula_main(int argc, char **argv)
+
+Execution Modes:
+  1. Command String Mode (`omniash -c "<command>"`):
+     - Required for POSIX /bin/sh, make, C system(), and Debian maintainer scripts.
+  2. Batch Script Mode (`omniash <script.sh>`):
+     - Reads file via POSIX open/read, skips blank/comment lines, tracks $?.
+  3. Non-TTY Stdin Pipe Mode (`!isatty(STDIN_FILENO)`):
+     - Reads and executes commands line-by-line from stdin without termios.
+  4. Interactive TTY Mode (`isatty(STDIN_FILENO)`):
+     - Raw non-canonical termios line editor (disables ICANON | ECHO).
+
+POSIX Core & Fixes:
+  - Quote-aware tokenizer & variable expansion:
+      * Single quotes ('...') are strictly literal (no $VAR expansion).
+      * Double quotes ("...") and unquoted tokens expand $VAR and $?.
+  - Internal Applet Fast-Path:
+      * In forked child, call omni_dispatch_call(). If rc >= 0, _Exit(rc)
+        immediately without falling through to execvp().
+  - Built-ins: exit [code], cd [dir], export NAME=VALUE, env.
+  - Pipelines (|) & Output Redirection (>):
+      * Forked pipeline stages terminate via _Exit().
+      * Pipeline returns the exit status of the rightmost command.
+
+Built-in TAB Dropdown (Raw termios + ANSI):
+  - First token (no '/'): calls omni_index_complete() then
+    omni_completion_query_bins() into CandidateCollector (deduped, max 64).
+  - Subsequent tokens or paths containing '/': calls omni_completion_query_paths().
+  - 1 match: auto-fills inline immediately (appends space unless directory '/').
+  - Multiple matches: renders inline ANSI dropdown (\x1b[s\n\x1b[0J ... \x1b[u)
+    with reverse-video highlight (\x1b[7m...\x1b[0m).
+  - TAB / Arrow keys cycle selection; Enter commits; Backspace/typing/Ctrl-C
+    clears dropdown cleanly.
+
+--------------------------------------------------------------------------------
+4. TIER 2 BUILT-IN APPLET ENGINE — omni_index.cc
+--------------------------------------------------------------------------------
+Language:    C++20 (-fno-exceptions -fno-rtti, zero <iostream>, zero malloc)
+Data:        Strictly sorted constexpr std::array<std::string_view, N> in .rodata
+             (zero heap allocation, zero global static constructors).
+Lookup:      O(log N) prefix search via std::lower_bound + C++20 starts_with().
+Emission:    Passes .rodata const char* pointers directly to omni_complete_cb.
+
+--------------------------------------------------------------------------------
+5. TIER 1/C89 EXTERNAL & PATH ENGINE — omni_completion.c / omni_completion.h
+--------------------------------------------------------------------------------
+Language:    ANSI C89 (wrapped with #ifdef __cplusplus extern "C" in header)
+Memory:      Compact 96 KB BSS (g_completion_seen[256][256] +
+             g_already_on_cmdline[128][256], down from 1.5 MB).
+
+Dual-Mode Emission:
+  - print_candidate() routes to g_active_cb when set (in-process omniash mode),
+    or falls back to printf("%s\n", norm) when NULL (external Bash/Zsh hook).
+  - Preserves existing mmap() binary index engines (omni_autocomplete.bin,
+    repo_index.bin, repo_src_index.bin), multi-arch triplet matching
+    (g_multiarch_pairs), and omni_nullmatter applet flag completion.
+  - Matches both "runepkg" and "omnivault" command prefixes.
+  - Adds omni_completion_query_bins() for $PATH scanning (opendir + access X_OK)
+    and omni_completion_query_paths() for filesystem path completion.
+
+--------------------------------------------------------------------------------
+6. BUILD & CLANG-LTO FFI RULES (FOR ANDROID STUDIO / MAKEFILE)
+--------------------------------------------------------------------------------
+  - C89 TU (omni_completion.c):
+      clang -std=c89 -Wall -Wextra -O2 -flto=thin
+  - C++20 TUs (omni_nebula.cc, omni_index.cc):
+      clang++ -std=c++20 -fno-exceptions -fno-rtti -Wall -Wextra -O2 -flto=thin
+  - Link:
+      Static musl libc with -flto=thin across all C89 and C++20 TUs.
+
+--------------------------------------------------------------------------------
+7. VERIFICATION CHECKLIST
+--------------------------------------------------------------------------------
+  1. `omniash -c "echo '$HOME' \"$HOME\""` -> first literal, second expanded.
+  2. `omniash -c "false | true; echo $?"`  -> prints 0; `true | false` -> 1.
+  3. `omniash -c "exit 42"`                -> exits with status 42.
+  4. Interactive TTY: type `m` + TAB       -> shows deduped dropdown of applets
+     (mkdir, modprobe, mount, mv) + host $PATH binaries; TAB cycles; Enter fills.
+  5. Interactive TTY: type `cat /etc/` + TAB -> completes filesystem paths.
+  6. External hook: verify `handle_binary_completion()` still prints to stdout
+     when g_active_cb == NULL.

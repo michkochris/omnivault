@@ -1,0 +1,303 @@
+================================================================================
+
+DOCUMENT:       omni_speech_titian_optimizatiin_plan.txt
+
+SYSTEM:         Omnivault Multi-Call Core & Echelon (/INIT)
+
+SUBSYSTEMS:     OMNI-SPEECH (`omni_speech.h`, `omni_ipc.c`, `omni_broker.c`),
+
+                Upper Echelon Supervisor (`omni_titan.cc`),
+
+                Tier 1 Metal Floor (`omni_solaris.c`)
+
+STANDARD:       ISO C89 (IPC / Broker) & C++20 (-fno-exceptions -fno-rtti)
+
+LICENSE:        GPLv3
+
+================================================================================
+
+
+
+1. ARCHITECTURAL ANSWER: ISOLATION VS. OPTIMIZATION BOUNDARIES
+
+--------------------------------------------------------------------------------
+
+YES — your boundary split is exact:
+
+
+
+  [A] OMNI-SPEECH (`omni_ipc.c` / `omni_broker.c` / `omni_speech.h`) = ISOLATED
+
+      - OMNI-SPEECH is the neutral, zero-heap C89 transport wire (`AF_UNIX` /
+
+        `SOCK_SEQPACKET` over `\0omnivault.speech.v1` with `/run/omnivault/speech.sock`
+
+        fallback).
+
+      - Its ONLY job is deterministic frame transport, `SO_PEERCRED` peer
+
+        authentication, 24-byte header + 8-byte aligned TLV framing, C89
+
+        `omni_mask64_t` routing, offline `-ENOTCONN` synthesis, and bounded
+
+        backpressure (`OMNI_EVT_HI_OVERFLOW` + 64-drop eviction across the
+
+        static 256-slot broker table).
+
+      - Do NOT put policy, CPU affinity logic, scheduler tuning, or service
+
+        heuristics inside `omni_ipc.c` or `omni_broker.c`. Keeping the wire
+
+        protocol dumb, zero-heap, and policy-free guarantees that Solarus
+
+        (PID 1), Titan, and external applets can always talk even when the
+
+        system is degraded.
+
+
+
+  [B] Upper Echelon (`omni_titan.cc`) = THE RIGHT PLACE FOR OPTIMIZATION
+
+      - `omni_titan.cc` (C++20, `-fno-exceptions -fno-rtti`) sits above PID 1,
+
+        owns the service dependency graph, and supervises user-space daemons.
+
+      - Because Titan is isolated behind Solarus's `SUB_S0_NOMINAL` <->
+
+        `SUB_S1_SOFT_QUARANTINE` loop and 5-in-30s circuit breaker, Titan can
+
+        safely apply runtime optimizations (priority tuning, cgroup/CPU
+
+        pinning, load shedding, and profile-guided hot paths) without ever
+
+        risking a PID 1 panic or boot brick.
+
+
+
+
+
+2. WHAT NOT TO DO IN OMNI-SPEECH (KEEPING THE BUS PURE)
+
+--------------------------------------------------------------------------------
+
+  1. NO dynamic heap allocation (`malloc` / `free` / `std::vector`) in the IPC
+
+     or broker layer. Keep the 256-slot peer table and `4096`-byte frame MTU
+
+     strictly static.
+
+  2. NO policy decisions in `omnid`: `omni_broker.c` routes messages by `dst_id`
+
+     and `omni_mask64_t` bitmasks; it must never inspect service priority or
+
+     delay critical control frames to "optimize" throughput.
+
+  3. NO blocking syscalls: Every socket operation stays `SOCK_NONBLOCK |
+
+     SOCK_CLOEXEC` and passes through `omni_recv_seqpacket_guarded()` so
+
+     unexpected `SCM_RIGHTS` FDs are closed immediately.
+
+  4. KEEP wire layouts ABI-frozen: Any new telemetry or optimization hints
+
+     carried over OMNI-SPEECH must use new `OMNI_MSG_*` / `OMNI_TLV_*` types
+
+     without breaking the 24-byte `omni_msg_hdr_t` or 8-byte alignment.
+
+
+
+
+
+3. TITAN (`omni_titan.cc`) RUNTIME OPTIMIZATION STRATEGY
+
+--------------------------------------------------------------------------------
+
+  Once Solarus has mounted VFS, completed coldplug, and validated Titan's initial
+
+  16-byte `ECHELON_HB_MAGIC` heartbeat (`flags & 1u`), Titan can execute four
+
+  layered runtime optimizations:
+
+
+
+  [Pillar 1] Dependency-Aware Parallel Startup & Critical-Path Ordering
+
+      - Topological sort of the service DAG in static/arena-bounded C++20
+
+        structures (`-fno-exceptions -fno-rtti`).
+
+      - Launch independent service branches concurrently via `omni_spawn_exec()`
+
+        instead of serial SysV-style blocking scripts, while keeping PID 1
+
+        heartbeats (`< 3000ms` post-boot interval) top priority.
+
+      - Readiness notification over OMNI-SPEECH (`OMNI_EVT_SVC_STATE_CHANGE`)
+
+        unblocks dependent services immediately rather than using arbitrary
+
+        `sleep()` delays.
+
+
+
+  [Pillar 2] Workload Isolation, Scheduler Priority, & Affinity Control
+
+      - Categorize supervised daemons into explicit service classes:
+
+          * `CLASS_CRITICAL`   : Core system/IPC/hardware daemons (elevated
+
+                                 nice / `SCHED_OTHER` weight, protected memory).
+
+          * `CLASS_FOREGROUND` : Active interactive/user session workloads
+
+                                 (optional CPU affinity / cgroup v2 `cpuset`
+
+                                 isolation so background daemons do not starve
+
+                                 interactive latency).
+
+          * `CLASS_BACKGROUND` : Indexers, telemetry, maintenance tasks
+
+                                 (`SCHED_BATCH` / `SCHED_IDLE`, `ioprio` idle
+
+                                 class, restricted CPU quota).
+
+      - Apply `setpriority()`, `sched_setaffinity()`, `ioprio_set()`, and
+
+        cgroup v2 controllers (`cpu.weight`, `cpuset.cpus`, `io.weight`) from
+
+        Titan *after* fork and *before* `execve()`, keeping PID 1 untouched.
+
+
+
+  [Pillar 3] Event-Driven Load Shedding & Degraded-Mode Throttling
+
+      - Subscribe Titan to Solarus/bus health signals (`OMNI_EVT_HI_OVERFLOW`,
+
+        soft-quarantine recovery flags `recover_mode == 1`, or resource pressure).
+
+      - When `recover_mode == 1` or backpressure spikes:
+
+          * Automatically pause or defer `CLASS_BACKGROUND` services.
+
+          * Rate-limit non-essential daemon restarts with exponential backoff
+
+            so noisy services cannot trip Solarus's 5-crashes-in-30s circuit
+
+            breaker.
+
+          * Keep `CLASS_CRITICAL` services and heartbeat emission deterministic.
+
+
+
+  [Pillar 4] Compiler & Binary Layout Optimization (Clang/LLVM Pipeline)
+
+      - Compile `omni_titan.cc` with `clang++ -std=c++20 -O3 -fno-exceptions
+
+        -fno-rtti -fno-semantic-interposition -fvectorize -flto=thin`.
+
+      - Use two-stage Profile-Guided Optimization (`PGO=generate` / `PGO=use`)
+
+        on real boot + service-churn workloads so hot DAG traversal, heartbeat
+
+        emission, and OMNI-SPEECH dispatch stay in contiguous cache lines.
+
+      - Apply post-link `llvm-bolt` basic-block reordering (`make bolt`) to
+
+        minimize instruction-cache misses during service startup bursts.
+
+
+
+
+
+4. NEW OMNI-SPEECH TELEMETRY TLVs (WIRE-SAFE EXTENSIONS)
+
+--------------------------------------------------------------------------------
+
+  To let Titan coordinate optimization without polluting `omni_ipc.c`:
+
+    - `OMNI_TLV_SVC_CLASS`    (uint8_t)  : `0=CRITICAL`, `1=FOREGROUND`, `2=BACKGROUND`
+
+    - `OMNI_TLV_CPU_MASK`     (uint64_t) : Requested `cpuset` / affinity bitmask
+
+    - `OMNI_TLV_NICE_LEVEL`   (int8_t)   : Target niceness (`-20` to `+19`)
+
+    - `OMNI_TLV_SHED_LEVEL`   (uint8_t)  : Current load-shedding tier (`0=NONE`,
+
+                                           `1=PAUSE_BG`, `2=MINIMAL_CORE`)
+
+
+
+  `omni_broker.c` treats these TLVs as opaque 8-byte-aligned payload bytes;
+
+  only `omni_titan.cc` and opt-in daemons interpret them.
+
+
+
+
+
+5. IMPLEMENTATION ROADMAP FOR `omni_titan.cc`
+
+--------------------------------------------------------------------------------
+
+  [Step 1] Lock Down Heartbeat & Clean Child Launch:
+
+           - Verify Titan emits valid 16-byte `ECHELON_HB_MAGIC` frames with
+
+             `flags & 1u` once critical services reach ready state.
+
+           - Route all service spawns through `omni_spawn_exec()` (FD `3` Tier 0
+
+             `SOCK_SEQPACKET`, `close_range`, clean signal masks).
+
+
+
+  [Step 2] Add Service Class & Resource Policy Table in `omni_titan.cc`:
+
+           - Define static/arena service descriptors holding `service_id`,
+
+             dependency bitmask, `svc_class`, `nice_level`, `cpu_mask`, and
+
+             restart backoff timers.
+
+
+
+  [Step 3] Wire Cgroup v2 / Affinity / Priority Helpers in Titan:
+
+           - Apply CPU/IO priority and optional `cpuset` pinning in the pre-exec
+
+             child setup path (with graceful fallback if a kernel feature or
+
+             cgroup controller is absent).
+
+
+
+  [Step 4] Implement Load-Shedding State Reaction:
+
+           - When Titan launches with `recover_mode == 1` or receives bus
+
+             overflow/pressure events, transition to `SHED_LEVEL = 1`
+
+             (`PAUSE_BG`) and log the transition in `runepkg`-compatible format.
+
+
+
+  [Step 5] Profile & Validate Under Fault Injection:
+
+           - Benchmark cold-boot service convergence and steady-state jitter
+
+             under `PGO` + `BOLT`.
+
+           - Inject daemon crash storms and bus backpressure to prove Titan
+
+             sheds background load without missing Solarus's `3000ms` heartbeat
+
+             deadline or tripping the 5-in-30s breaker unnecessarily.
+
+
+
+================================================================================
+
+END OF DOCUMENT: omni_speech_titian_optimizatiin_plan.txt
+
+================================================================================

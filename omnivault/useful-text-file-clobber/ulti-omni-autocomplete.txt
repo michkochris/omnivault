@@ -1,0 +1,528 @@
+ok i have a goal in mind to ultimatly make omnivault have interleaved commands so you chain applet commands together one after another, but we still have now implemented binary autocomplete and omnivault will be slightly different from runepkg which uses a autocomplete.bin, how do you suggest i continue to avoid head aces later. 
+
+Lock down three architectural boundaries now—a single .rodata registry, a stateless applet contract, and a shared chain parser—and both interleaved commands and binary autocomplete will fall into place without rewrites.
+
+1. Skip autocomplete.bin — Compile Metadata into .rodata
+runepkg needs an external autocomplete.bin because package lists are dynamic and huge. omnivault applets and flags are static and known at compile time. Keeping an external .bin file for static flags creates version drift and breaks tab completion in bare-metal rescue environments where only the binary is present.
+
+Put dispatch and completion in one sorted C89 const table compiled directly into the binary:
+
+C
+typedef enum {
+    OMNI_ARG_NONE = 0,
+    OMNI_ARG_PATH,
+    OMNI_ARG_DIR,
+    OMNI_ARG_APPLET,
+    OMNI_ARG_SERVICE   /* optional hook later for Titan / OMNI-SPEECH */
+} omni_arg_kind_t;
+
+typedef struct {
+    const char *flag;          /* "-p", "--parents", etc. */
+    omni_arg_kind_t takes_arg; /* does this flag consume the next token? */
+} omni_opt_t;
+
+typedef struct {
+    const char *name;
+    int (*main_fn)(int argc, char **argv);
+    const omni_opt_t *opts;
+    unsigned short opt_count;
+    omni_arg_kind_t pos_kind;
+} omni_applet_t;
+Zero drift: Adding an applet or flag updates both execution and completion in one place.
+
+Fast lookup: Keep the array alphabetically sorted so dispatch and prefix matching both use binary search with zero heap allocation.
+
+One shell hook: Expose an internal subcommand (omnivault __complete <cword> <argv...>) so omniash, bash, or zsh just passes the current command line to the binary and prints candidates.
+
+2. Enforce a Re-entrant Applet Contract Before Chaining
+Running multiple applets inside a single process without fork/exec exposes every hidden global shortcut in classic C tools. Enforce these four rules on every applet now:
+
+Ban exit() inside applets: Every main_fn must return an integer status code. Calling exit() aborts the entire chain.
+
+Ban libc getopt(): getopt() mutates global optind, optarg, and opterr. Resetting optind = 1 works on glibc/musl with quirks (GNU vs POSIX permutation), but a tiny 40-line stack-allocated omni_getopt_t struct eliminates global state completely.
+
+Strict resource hygiene: Every opened file descriptor must be closed before returning; do not rely on process exit to reap FDs or flush buffers (fflush(stdout) between chained commands).
+
+Isolate Solarus: Keep PID 1 (omni_solarus.c) completely outside the chained dispatcher so interactive CLI features never touch init code paths.
+
+3. Use an Explicit Shell-Safe Delimiter and a Pre-Pass Slicer
+Never try to "auto-detect" where the next applet starts by checking if argv[i] matches an applet name—omnivault cp tar /tmp will blow up the moment a file is named tar, rm, or ln.
+
+Pick an explicit delimiter that host shells (bash, sh, omniash) will not intercept or require quoting for:
+
+:: — unconditional chain (like ;): omnivault mkdir -p /tmp/a :: cp foo /tmp/a
+
+++ (or ::?) — stop-on-error chain (like &&): only run the next applet if the previous returned 0.
+
+Write one zero-heap slicer (omni_parse_chain) that splits argc/argv into a fixed stack array (omni_cmd_t cmds[32]) before anything runs:
+
+Pre-flight validation: Verify every applet name in the chain exists before executing command 0. A typo in step 3 won't leave you with a half-executed rm or chmod from step 1.
+
+Free chained autocomplete: omnivault __complete calls the exact same omni_parse_chain(), jumps to the slice containing <cword>, inspects that slice's applet in .rodata, and completes its flags or paths—so omnivault mkdir -p /tmp/x :: tar -<TAB> works automatically.
+
+4. Recommended Build Order
+Convert applet dispatch to omni_applet_t + stack omni_getopt_t: Audit existing applets to replace exit() with return and confirm every FD is closed.
+
+Implement omni_parse_chain(): Parse delimiters into a stack array of { argc, argv, op } slices and add pre-flight applet name checks.
+
+Implement omnivault __complete: Reuse omni_parse_chain() and the .rodata table so completion works for both single and chained invocations before you finalize all applets.
+
+Enable the execution loop: Run slices sequentially, flushing stdout/stderr between applets and honoring stop-on-error semantics.
+
+If you want to draft the exact omni_getopt_t and omni_parse_chain() C89 structs next, let me know which delimiter syntax you prefer (:: / ++ or something else).
+
+yes please anything that will help, please draft for me?
+
+Here is a strict C89, zero-heap foundation split into a header (omni_cli.h) and implementation (omni_cli.c). It uses :: for unconditional chaining (;) and ++ for stop-on-error chaining (&&), with a single .rodata applet table driving both execution and tab completion.
+
+1. Header (omni_cli.h)
+C
+#ifndef OMNI_CLI_H
+#define OMNI_CLI_H
+
+#include <stddef.h>
+
+#define OMNI_MAX_CHAIN 32
+
+typedef enum {
+    OMNI_ARG_NONE = 0,
+    OMNI_ARG_PATH,
+    OMNI_ARG_DIR,
+    OMNI_ARG_APPLET,
+    OMNI_ARG_SERVICE
+} omni_arg_kind_t;
+
+typedef struct {
+    const char *flag;          /* e.g. "-p", "-v", "--parents" */
+    omni_arg_kind_t takes_arg; /* OMNI_ARG_NONE if boolean flag */
+} omni_opt_t;
+
+typedef struct {
+    const char *name;
+    int (*main_fn)(int argc, char **argv);
+    const omni_opt_t *opts;
+    unsigned short opt_count;
+    omni_arg_kind_t pos_kind;
+} omni_applet_t;
+
+/* Re-entrant stack option parser (replaces libc getopt) */
+typedef struct {
+    int optind;
+    int optpos;
+    int optopt;
+    const char *optarg;
+} omni_getopt_t;
+
+/* Chained command representation */
+typedef enum {
+    OMNI_OP_END = 0, /* Last command in chain */
+    OMNI_OP_SEQ,     /* "::" -> always run next */
+    OMNI_OP_AND      /* "++" -> run next only if status == 0 */
+} omni_chain_op_t;
+
+typedef struct {
+    int start;                 /* Index into original argv */
+    int argc;                  /* Token count for this slice */
+    omni_chain_op_t next_op;   /* Delimiter following this slice */
+    const omni_applet_t *app;  /* Resolved during pre-flight */
+} omni_cmd_t;
+
+typedef struct {
+    omni_cmd_t cmds[OMNI_MAX_CHAIN];
+    int count;
+} omni_chain_t;
+
+/* Applet registry (must be kept alphabetically sorted in .rodata) */
+extern const omni_applet_t omni_applets[];
+extern const size_t omni_applet_count;
+
+/* API */
+void omni_getopt_init(omni_getopt_t *g);
+int  omni_getopt_next(omni_getopt_t *g, int argc, char **argv, const char *optstring);
+
+const omni_applet_t *omni_find_applet(const char *name);
+int  omni_parse_chain(int argc, char **argv, omni_chain_t *out, int validate_all);
+int  omni_exec_chain(char **argv, const omni_chain_t *chain);
+int  omni_complete(int argc, char **argv);
+
+#endif /* OMNI_CLI_H */
+2. Implementation (omni_cli.c)
+C
+#include "omni_cli.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* =========================================================================
+ * 1. Stack-Allocated Re-entrant Option Parser (Zero Globals)
+ * ========================================================================= */
+
+void omni_getopt_init(omni_getopt_t *g) {
+    g->optind = 1;
+    g->optpos = 0;
+    g->optopt = 0;
+    g->optarg = NULL;
+}
+
+int omni_getopt_next(omni_getopt_t *g, int argc, char **argv, const char *optstring) {
+    const char *arg;
+    const char *spec;
+    int c;
+
+    g->optarg = NULL;
+
+    if (g->optind >= argc || argv[g->optind] == NULL) {
+        return -1;
+    }
+
+    if (g->optpos == 0) {
+        arg = argv[g->optind];
+        if (arg[0] != '-' || arg[1] == '\0') {
+            return -1; /* Positional argument */
+        }
+        if (arg[1] == '-' && arg[2] == '\0') {
+            g->optind++;
+            return -1; /* Explicit "--" end-of-options */
+        }
+        g->optpos = 1;
+    }
+
+    c = (unsigned char)argv[g->optind][g->optpos++];
+    spec = strchr(optstring, c);
+
+    if (spec == NULL || c == ':') {
+        g->optopt = c;
+        if (argv[g->optind][g->optpos] == '\0') {
+            g->optind++;
+            g->optpos = 0;
+        }
+        return '?';
+    }
+
+    if (spec[1] == ':') {
+        if (argv[g->optind][g->optpos] != '\0') {
+            /* Attached argument: -C/tmp */
+            g->optarg = &argv[g->optind][g->optpos];
+            g->optind++;
+            g->optpos = 0;
+        } else if (g->optind + 1 < argc) {
+            /* Separate argument: -C /tmp */
+            g->optarg = argv[g->optind + 1];
+            g->optind += 2;
+            g->optpos = 0;
+        } else {
+            g->optopt = c;
+            g->optind++;
+            g->optpos = 0;
+            return ':'; /* Missing required argument */
+        }
+    } else {
+        if (argv[g->optind][g->optpos] == '\0') {
+            g->optind++;
+            g->optpos = 0;
+        }
+    }
+
+    return c;
+}
+
+/* =========================================================================
+ * 2. Binary Search Over Sorted .rodata Applet Registry
+ * ========================================================================= */
+
+const omni_applet_t *omni_find_applet(const char *name) {
+    size_t lo;
+    size_t hi;
+    size_t mid;
+    int cmp;
+
+    if (name == NULL || omni_applet_count == 0) {
+        return NULL;
+    }
+
+    lo = 0;
+    hi = omni_applet_count;
+
+    while (lo < hi) {
+        mid = lo + (hi - lo) / 2;
+        cmp = strcmp(name, omni_applets[mid].name);
+        if (cmp == 0) {
+            return &omni_applets[mid];
+        }
+        if (cmp < 0) {
+            hi = mid;
+        } else {
+            lo = mid + 1;
+        }
+    }
+
+    return NULL;
+}
+
+/* =========================================================================
+ * 3. Zero-Heap Chain Slicer & Pre-Flight Validator
+ * ========================================================================= */
+
+static omni_chain_op_t parse_delim(const char *tok) {
+    if (strcmp(tok, "::") == 0) {
+        return OMNI_OP_SEQ;
+    }
+    if (strcmp(tok, "++") == 0) {
+        return OMNI_OP_AND;
+    }
+    return OMNI_OP_END;
+}
+
+/*
+ * Splits argv[1..argc-1] into slices on "::" and "++".
+ * Does NOT mutate argv.
+ * If validate_all != 0, rejects the whole chain if any applet is unknown
+ * or any slice is empty.
+ * Returns 0 on success, -1 on syntax/lookup error.
+ */
+int omni_parse_chain(int argc, char **argv, omni_chain_t *out, int validate_all) {
+    int i;
+    int slice_start;
+    omni_chain_op_t op;
+    omni_cmd_t *cmd;
+
+    out->count = 0;
+    slice_start = 1;
+
+    for (i = 1; i <= argc; i++) {
+        op = (i < argc) ? parse_delim(argv[i]) : OMNI_OP_END;
+
+        if (i == argc || op != OMNI_OP_END) {
+            if (i == slice_start) {
+                /* Empty slice (e.g. leading/trailing/double delimiter) */
+                if (validate_all) {
+                    fprintf(stderr, "omnivault: empty command in chain\n");
+                    return -1;
+                }
+                slice_start = i + 1;
+                continue;
+            }
+
+            if (out->count >= OMNI_MAX_CHAIN) {
+                fprintf(stderr, "omnivault: chain exceeds %d commands\n", OMNI_MAX_CHAIN);
+                return -1;
+            }
+
+            cmd = &out->cmds[out->count++];
+            cmd->start = slice_start;
+            cmd->argc = i - slice_start;
+            cmd->next_op = op;
+            cmd->app = omni_find_applet(argv[slice_start]);
+
+            if (validate_all && cmd->app == NULL) {
+                fprintf(stderr, "omnivault: unknown applet '%s'\n", argv[slice_start]);
+                return -1;
+            }
+
+            slice_start = i + 1;
+        }
+    }
+
+    return (out->count > 0 || !validate_all) ? 0 : -1;
+}
+
+/* =========================================================================
+ * 4. Sequential Chain Executor (Temporarily NULL-Terminates Each Slice)
+ * ========================================================================= */
+
+int omni_exec_chain(char **argv, const omni_chain_t *chain) {
+    int i;
+    int status;
+    int end_idx;
+    char *saved;
+    const omni_cmd_t *cmd;
+
+    status = 0;
+
+    for (i = 0; i < chain->count; i++) {
+        cmd = &chain->cmds[i];
+        end_idx = cmd->start + cmd->argc;
+
+        /* Guarantee POSIX argv[argc] == NULL without allocating */
+        saved = argv[end_idx];
+        argv[end_idx] = NULL;
+
+        status = cmd->app->main_fn(cmd->argc, &argv[cmd->start]);
+
+        /* Flush stdio and restore argv before next applet */
+        fflush(stdout);
+        fflush(stderr);
+        argv[end_idx] = saved;
+
+        if (cmd->next_op == OMNI_OP_AND && status != 0) {
+            break;
+        }
+    }
+
+    return status;
+}
+
+/* =========================================================================
+ * 5. Compiled-In Binary Autocomplete (Single + Chained Commands)
+ *    Invocation: omnivault __complete <cword> <tok1> <tok2> ...
+ *    cword is 1-based relative to the omnivault arguments (1 == first applet).
+ *    Return codes:
+ *      0 = printed literal candidates to stdout
+ *      2 = shell should complete file paths
+ *      3 = shell should complete directory paths
+ * ========================================================================= */
+
+static int has_prefix(const char *str, const char *prefix) {
+    size_t len;
+    len = strlen(prefix);
+    return strncmp(str, prefix, len) == 0;
+}
+
+static int emit_kind_hint(omni_arg_kind_t kind, const char *cur) {
+    size_t i;
+
+    if (kind == OMNI_ARG_PATH) {
+        return 2;
+    }
+    if (kind == OMNI_ARG_DIR) {
+        return 3;
+    }
+    if (kind == OMNI_ARG_APPLET) {
+        for (i = 0; i < omni_applet_count; i++) {
+            if (has_prefix(omni_applets[i].name, cur)) {
+                puts(omni_applets[i].name);
+            }
+        }
+        return 0;
+    }
+    return 0;
+}
+
+int omni_complete(int argc, char **argv) {
+    int cword;
+    int i;
+    int slice_start;
+    int tok_argc;
+    char **tok_argv;
+    const char *cur;
+    const char *prev;
+    const omni_applet_t *app;
+    unsigned short j;
+
+    /* argv: [0]="omnivault", [1]="__complete", [2]=<cword>, [3..]=tokens */
+    if (argc < 3) {
+        return 0;
+    }
+
+    cword = atoi(argv[2]);
+    if (cword < 1) {
+        cword = 1;
+    }
+
+    /* Shift view so tok_argv[1] is the first argument after "omnivault" */
+    tok_argc = argc - 2;
+    tok_argv = &argv[2];
+
+    /* Walk up to cword to locate the active chain slice */
+    slice_start = 1;
+    for (i = 1; i < cword && i < tok_argc; i++) {
+        if (parse_delim(tok_argv[i]) != OMNI_OP_END) {
+            slice_start = i + 1;
+        }
+    }
+
+    cur = (cword < tok_argc) ? tok_argv[cword] : "";
+
+    /* Position 0 of the active slice -> complete applet name */
+    if (cword == slice_start) {
+        return emit_kind_hint(OMNI_ARG_APPLET, cur);
+    }
+
+    app = omni_find_applet(tok_argv[slice_start]);
+    if (app == NULL) {
+        return 0;
+    }
+
+    /* Check if the previous token is a flag expecting a specific arg kind */
+    if (cword - 1 > slice_start && (cword - 1) < tok_argc) {
+        prev = tok_argv[cword - 1];
+        for (j = 0; j < app->opt_count; j++) {
+            if (strcmp(prev, app->opts[j].flag) == 0 &&
+                app->opts[j].takes_arg != OMNI_ARG_NONE) {
+                return emit_kind_hint(app->opts[j].takes_arg, cur);
+            }
+        }
+    }
+
+    /* Leading '-' -> complete flags from .rodata */
+    if (cur[0] == '-') {
+        for (j = 0; j < app->opt_count; j++) {
+            if (has_prefix(app->opts[j].flag, cur)) {
+                puts(app->opts[j].flag);
+            }
+        }
+        return 0;
+    }
+
+    /* Otherwise fall back to the applet's default positional argument kind */
+    return emit_kind_hint(app->pos_kind, cur);
+}
+3. Wiring the .rodata Registry & main()
+Keep omni_applets[] strictly alphabetical (you can even add a debug startup assert to catch an out-of-order entry immediately):
+
+C
+static const omni_opt_t mkdir_opts[] = {
+    { "-m", OMNI_ARG_NONE },
+    { "-p", OMNI_ARG_NONE }
+};
+
+static const omni_opt_t tar_opts[] = {
+    { "-C", OMNI_ARG_DIR  },
+    { "-c", OMNI_ARG_NONE },
+    { "-f", OMNI_ARG_PATH },
+    { "-t", OMNI_ARG_NONE },
+    { "-v", OMNI_ARG_NONE },
+    { "-x", OMNI_ARG_NONE }
+};
+
+const omni_applet_t omni_applets[] = {
+    { "mkdir", applet_mkdir_main, mkdir_opts, 2, OMNI_ARG_DIR  },
+    { "tar",   applet_tar_main,   tar_opts,   6, OMNI_ARG_PATH }
+};
+
+const size_t omni_applet_count = sizeof(omni_applets) / sizeof(omni_applets[0]);
+
+int main(int argc, char **argv) {
+    omni_chain_t chain;
+
+    if (argc < 2) {
+        return 1;
+    }
+
+    if (strcmp(argv[1], "__complete") == 0) {
+        return omni_complete(argc, argv);
+    }
+
+    if (omni_parse_chain(argc, argv, &chain, 1) != 0) {
+        return 127;
+    }
+
+    return omni_exec_chain(argv, &chain);
+}
+4. Minimal Bash Completion Hook (Same Logic for omniash)
+Bash
+_omnivault_complete() {
+    local out rc
+    out="$(omnivault __complete "$COMP_CWORD" "${COMP_WORDS[@]:1}")"
+    rc=$?
+    if [ "$rc" -eq 2 ]; then
+        COMPREPLY=( $(compgen -f -- "${COMP_WORDS[COMP_CWORD]}") )
+    elif [ "$rc" -eq 3 ]; then
+        COMPREPLY=( $(compgen -d -- "${COMP_WORDS[COMP_CWORD]}") )
+    else
+        COMPREPLY=( $(compgen -W "$out" -- "${COMP_WORDS[COMP_CWORD]}") )
+    fi
+}
+complete -F _omnivault_complete omnivault
+With this in place, omnivault mkdir -p /tmp/out ++ tar -C <TAB> completes directories for -C, omnivault mkdir -p /tmp/out ++ <TAB> completes applet names, and nothing runs until every applet in the chain passes pre-flight validation.

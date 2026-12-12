@@ -1,0 +1,49 @@
+================================================================================
+SPECIAL_OMNIASH_SPEC.TXT — The Omniash Shell & Execution Specification
+Aerospace-Grade POSIX/Bash Compatibility, Tokenization & Cross-Target Staging
+================================================================================
+
+1. EXECUTIVE OVERVIEW: THE OMNIASH COMMAND CENTER
+--------------------------------------------------------------------------------
+Omniash (`omni_nebula.cc`) is the masterclass POSIX-compliant shell for Omnivault.
+Designed specifically to meet the rigorous demands of Linux From Scratch (LFS)
+and Cross Linux From Scratch (CLFS) hobbyists, Omniash serves as the universal
+execution engine for build scripts, Makefiles, toolchain staging, and interactive
+system management.
+
+---
+
+2. CORE ARCHITECTURAL SPECIFICATIONS
+--------------------------------------------------------------------------------
+
+A. Robust Tokenization & Quoting Engine
+  * Handles single quotes (`'`) and double quotes (`"`) with stateful quote tracking.
+  * Supports zero-copy `std::string_view` slicing to eliminate heap allocation overhead
+    during command parsing.
+
+B. Direct POSIX `environ` Variable Expansion
+  * Bypasses fragile isolated variable tables by interfacing directly with standard
+    `getenv()`, `setenv()`, and `unsetenv()`.
+  * Expands `$VAR` and `${VAR}` expressions instantly, guaranteeing that child
+    processes (`make`, `clang`, `tar`) inherit precise cross-target staging environments.
+
+C. Dual-Mode Execution Dispatch (Zero-Fork vs. External)
+  * **Internal Multi-Call Dispatch:** When executing core Omnivault applets (`cat`, `tar`,
+    `grep`, `mount`), Omniash can dispatch calls directly via internal FFI linkage
+    (`omni_dispatch_call`) to bypass process fork overhead.
+  * **External Binary Execution:** Standard `fork()` + `execvp()` for external
+    system binaries and toolchains.
+
+D. Binary Autocomplete Integration
+  * Intercepts `TAB` completion requests and queries our pre-compiled binary
+    Patricia Trie (`omni_index.cc`) residing in `.rodata.autocomplete` for microsecond,
+    zero-allocation candidate resolution.
+
+---
+
+3. COMPATIBILITY & CLFS STAGING GUARANTEE
+--------------------------------------------------------------------------------
+Omniash targets rigorous POSIX.1 shell compliance, ensuring 100% compatibility with
+standard LFS `configure` scripts, Makefiles, and bootstrap procedures while remaining
+100% clean-room GPLv3 and Clang-optimized.
+================================================================================

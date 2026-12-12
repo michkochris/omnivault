@@ -1,0 +1,58 @@
+================================================================================
+ECHELON_OMNIASH_HANDLE.TXT — Core Truth, Scope Boundaries & Architectural Focus
+================================================================================
+
+1. THE CORE TRUTH & SCOPE REALIGNMENT
+--------------------------------------------------------------------------------
+Implementing and extending individual Omnivault applets (such as `cat`, `mkdir`, `rm`,
+`ls`, `grep`, `tar`, `vi`, `ping`, etc.) is straightforward work. In Omnivault, we reject
+artificial binary size cut-downs—our sole mandate for individual applets is maximum
+performance, zero-copy I/O, SIMD acceleration, and feature completeness that surpasses
+the stripped-down limitations of legacy BusyBox.
+
+The real engineering focus—where we must maintain total architectural mastery—is
+in the dual-tier Init design (`echelon INIT` vs `Upper Echelon init`) and the POSIX/Bash
+cross-system compatibility engine (`omniash`).
+
+================================================================================
+2. DUAL-TIER INIT ARCHITECTURE: LOW-LEVEL VS. UPPER ECHELON
+================================================================================
+
+A. Low-Level `echelon INIT` (The Metal & Kernel Floor)
+   * Tier & Language : Tier 1 (Pure ISO C89 / ANSI C) in `omni_solaris.c`
+   * Target & Role   : Root PID 1 bootstrap, raw kernel syscalls, zero heap (`malloc`-free).
+   * Responsibilities:
+     - Asynchronous, signal-safe `SIGCHLD` zombie reaper (`waitpid(-1, NULL, WNOHANG)`).
+     - Early boot virtual filesystem mounting (`/proc`, `/sys`, `/dev`, `/tmp`).
+     - System power management (`halt`, `poweroff`, `reboot` via direct syscalls).
+     - Panic-proof execution fallback to emergency shell if early boot fails.
+
+B. Upper Echelon (`init` System-Wide Supervisor)
+   * Tier & Language : High-Level Orchestration (C89 Core + C++20 FFI in `omni_titan.cc`)
+   * Target & Role   : Full-featured, system-wide Linux init and service control manager.
+   * Responsibilities:
+     - Runlevel transition manager (`/etc/echelon/rc.boot`, `rc.1`, `rc.multi`, `rc.halt`).
+     - SysV `/etc/init.d/` script runner and Systemd service directive compatibility.
+     - Process supervision, auto-restart policies, health probes, and daemon monitoring.
+     - System-wide process signal broad-casting (`service` command dispatcher).
+
+================================================================================
+3. OMNIASH: CROSS-SYSTEM POSIX & BASH COMPATIBILITY ENGINE
+================================================================================
+  * Objective: Universal execution engine for Linux From Scratch (LFS), Cross Linux
+    From Scratch (CLFS), embedded targets, build systems, and interactive TTYs.
+  * Target Standards:
+    - 100% POSIX.1 Shell (IEEE Std 1003.1) compliance.
+    - Essential Bash compatibility extensions (parameter expansion `${VAR#}`, `${VAR%}`,
+      `${VAR:-}`, extended `[[ ]]` test constructs, process substitution, environment export).
+  * Execution Acceleration:
+    - Sub-fork internal dispatch (`vfork()` + internal function table call) to execute
+      Omnivault applets without disk `execve()` re-parsing.
+
+================================================================================
+4. ARCHITECTURAL CONCLUSION
+================================================================================
+Applet creation is handled. The focus remains locked on securing low-level `echelon INIT`
+safety, scaling Upper Echelon system-wide init capabilities, and ensuring `omniash` runs
+cross-development build toolchains without friction.
+================================================================================

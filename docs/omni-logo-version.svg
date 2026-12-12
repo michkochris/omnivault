@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 148" width="100%" role="img" aria-label="Omnibox &amp; Echelon Banner">
+  <rect width="900" height="148" rx="8" fill="#070b12" />
+  <g transform="translate(18, 22) scale(3.8)" stroke="#00ffff" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M11 5V21H27M11 21L5 27" stroke-opacity="0.35" stroke-width="1.0" />
+    <path d="M5 11H21V27H5ZM11 5H27V21M5 11L11 5M21 11L27 5M21 27L27 21" stroke-width="1.35" />
+  </g>
+  <text x="142" y="34" fill="#00ffff" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="18" letter-spacing="1.5">
+    <tspan x="142" dy="0">OMNIBOX // ECHELON INIT</tspan>
+    <tspan x="142" dy="24" font-size="14" fill="#7df9ff">SOLARUS (C89 PID 1) + TITAN (C++20 SUPERVISOR)</tspan>
+    <tspan x="142" dy="22" font-size="13" fill="#4cc9f0">OMNI-SPEECH (AF_UNIX / SOCK_SEQPACKET) + OMNIASH</tspan>
+    <tspan x="142" dy="22" font-size="13" fill="#4cc9f0">CLANG / LLVM LTO + PGO + BOLT // GPLv3</tspan>
+    <tspan x="142" dy="22" font-size="12" fill="#00b4d8">ZERO-HEAP CORE // DETERMINISTIC RECOVERY</tspan>
+  </text>
+</svg>
