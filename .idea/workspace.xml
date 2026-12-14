@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="AutoImportSettings">
+    <option name="autoReloadType" value="NONE" />
+  </component>
+  <component name="ChangeListManager">
+    <list default="true" id="1db6fa58-577a-43fa-9db9-f835e4519380" name="Changes" comment="">
+      <change beforePath="$PROJECT_DIR$/omnivault/Makefile" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/Makefile" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/clfs_env.sh" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/clfs_env.sh" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/copy_makefile.sh" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/copy_makefile.sh" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/omni_bridge.h" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/omni_bridge.h" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/omni_broker.c" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/omni_broker.c" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/omni_build_columns.sh" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/omni_build_columns.sh" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/omni_completion.c" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/omni_completion.c" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/omni_core.c" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/omni_core.c" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/omni_event_loop.c" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/omni_event_loop.c" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/omni_event_loop.h" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/omni_event_loop.h" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/omni_hfsm_bridge.h" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/omni_hfsm_bridge.h" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/omni_horizon.cc" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/omni_horizon.cc" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/omni_index.cc" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/omni_index.cc" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/omni_ion.cc" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/omni_ion.cc" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/omni_ipc.c" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/omni_ipc.c" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/omni_matrix.c" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/omni_matrix.c" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/omni_nebula.cc" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/omni_nebula.cc" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/omni_orbit.c" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/omni_orbit.c" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/omni_pulsar.cc" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/omni_pulsar.cc" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/omni_quasar.cc" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/omni_quasar.cc" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/omni_solaris.c" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/omni_solaris.c" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/omni_spawn.c" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/omni_spawn.c" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/omni_spawn.h" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/omni_spawn.h" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/omni_speech.h" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/omni_speech.h" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/omni_titan.cc" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/omni_titan.cc" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/omni_tui.cc" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/omni_tui.cc" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/omni_vanguard.c" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/omni_vanguard.c" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/omni_vector.c" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/omni_vector.c" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/omnibox.h" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/omnibox.h" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/test_boot.sh" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/test_boot.sh" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/test_echelon.sh" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/test_echelon.sh" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/text-files/updated_echelon_spec.txt" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/text-files/updated_echelon_spec.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/busyboxmap_omniboxmap.txt" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/busyboxmap_omniboxmap.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/comment-header-master.txt" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/comment-header-master.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/daemon_speach_spec.txt" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/daemon_speach_spec.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/echelon-arch-design-choice.txt" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/echelon-arch-design-choice.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/echelon-omniash-arch-design-choice.txt" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/echelon-omniash-arch-design-choice.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/echelon-upper-echelon-roadmap.txt" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/echelon-upper-echelon-roadmap.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/echelon_omniash_currect_spec.txt" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/echelon_omniash_currect_spec.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/echelon_omniash_handle.txt" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/echelon_omniash_handle.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/echelon_smoke_test.txt" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/echelon_smoke_test.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/four_file_lock.txt" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/four_file_lock.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/gemini_considerations.txt" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/gemini_considerations.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/gemini_thoughts.txt" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/gemini_thoughts.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/grep_sed_busybox_crack.txt" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/grep_sed_busybox_crack.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/import_initial_omnibox_applets_opts.txt" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/import_initial_omnibox_applets_opts.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/massive_deeper_omnibox.txt" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/massive_deeper_omnibox.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/master-omniash-roadmap.txt" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/master-omniash-roadmap.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/master_echelon_INIT.txt" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/master_echelon_INIT.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/master_echelon_INIT_self-healing.txt" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/master_echelon_INIT_self-healing.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/more_detailed_omnibox_map.txt" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/more_detailed_omnibox_map.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/more_detialed_omnibox_map.txt" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/more_detialed_omnibox_map.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/omni-tag-along-meaning.txt" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/omni-tag-along-meaning.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/omniash-arch-design-choice.txt" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/omniash-arch-design-choice.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/omnibox_directive.txt" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/omnibox_directive.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/omnibox_empty_applets.txt" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/omnibox_empty_applets.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/omnibox_flags_spec.txt" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/omnibox_flags_spec.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/omnibox_logic.txt" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/omnibox_logic.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/omnibox_mastermap.txt" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/omnibox_mastermap.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/omnibox_masterplan.txt" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/omnibox_masterplan.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/omnibox_outline.txt" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/omnibox_outline.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/omnibox_rename_confidence.txt" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/omnibox_rename_confidence.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/omniboxmap_init_tied.txt" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/omniboxmap_init_tied.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/output.txt" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/output.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/pure-c89_c++FFI_OPT.txt" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/pure-c89_c++FFI_OPT.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/special_omniash_spec.txt" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/special_omniash_spec.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/splitting_makefile_output.txt" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/splitting_makefile_output.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/updated_echelon_spec.txt" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/updated_echelon_spec.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/updated_omniash_spec.txt" beforeDir="false" afterPath="$PROJECT_DIR$/omnivault/useful-text-file-clobber/updated_omniash_spec.txt" afterDir="false" />
+    </list>
+    <option name="SHOW_DIALOG" value="false" />
+    <option name="HIGHLIGHT_CONFLICTS" value="true" />
+    <option name="HIGHLIGHT_NON_ACTIVE_CHANGELIST" value="false" />
+    <option name="LAST_RESOLUTION" value="IGNORE" />
+  </component>
+  <component name="ClangdSettings">
+    <option name="formatViaClangd" value="false" />
+  </component>
+  <component name="Git.Settings">
+    <option name="RECENT_GIT_ROOT_PATH" value="$PROJECT_DIR$" />
+  </component>
+  <component name="ProjectColorInfo">{
+  &quot;associatedIndex&quot;: 1,
+  &quot;fromUser&quot;: false
+}</component>
+  <component name="ProjectId" id="3NM7tGFEu7VzAjXzrEH4XBHCW5u" />
+  <component name="ProjectViewState">
+    <option name="hideEmptyMiddlePackages" value="true" />
+    <option name="showLibraryContents" value="true" />
+  </component>
+  <component name="PropertiesComponent"><![CDATA[{
+  "keyToString": {
+    "CidrDebugProfileConversion": "true",
+    "ModuleVcsDetector.initialDetectionPerformed": "true",
+    "RunOnceActivity.ShowReadmeOnStart": "true",
+    "RunOnceActivity.cidr.known.project.marker": "true",
+    "RunOnceActivity.git.unshallow": "true",
+    "RunOnceActivity.readMode.enableVisualFormatting": "true",
+    "cf.first.check.clang-format": "false",
+    "cidr.known.project.marker": "true",
+    "git-widget-placeholder": "master",
+    "kotlin-language-version-configured": "true",
+    "last_opened_file_path": "//wsl.localhost/kali-linux/home/michko/omnivault"
+  }
+}]]></component>
+  <component name="TaskManager">
+    <task active="true" id="Default" summary="Default task">
+      <changelist id="1db6fa58-577a-43fa-9db9-f835e4519380" name="Changes" comment="" />
+      <created>1797045300060</created>
+      <option name="number" value="Default" />
+      <option name="presentableId" value="Default" />
+      <updated>1797045300060</updated>
+    </task>
+    <servers />
+  </component>
+  <component name="TrajectoryHostState">
+    <option name="hosts">
+      <list>
+        <HostState>
+          <option name="agentId" value="android-studio-agent-v2" />
+          <option name="conversationId" value="d7fc9a30-9673-47aa-a25b-e6fe5e40f908" />
+          <option name="hostId" value="TOOL_WINDOW" />
+          <option name="wasEmpty" value="true" />
+        </HostState>
+      </list>
+    </option>
+  </component>
+</project>

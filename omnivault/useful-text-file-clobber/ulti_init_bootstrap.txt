@@ -1,0 +1,113 @@
+================================================================================
+SPECIFICATION: ECHELON /INIT — DETERMINISTIC PID 1 BOOTSTRAP & ENUMERATION
+FILE:          ulti_init_bootstrap.txt
+ARCHITECTURE:  Tier-0 Bare-Metal Floor (ANSI C89 / POSIX.1-2001 / Clang LTO)
+SCOPE:         Kernel-to-Userspace Handoff, VFS Priming, Coldplug Synthesis,
+               and Upper Echelon Supervisor Launch
+================================================================================
+
+1. ARCHITECTURAL PHILOSOPHY & MISSION PROFILE
+--------------------------------------------------------------------------------
+Echelon (/INIT) operates as the immutable PID 1 metal floor of the operating
+system. Designed for zero-bloat Cross Linux From Scratch (CLFS) builds and
+high-reliability/aerospace environments, /INIT makes zero assumptions about
+pre-existing userspace state, dynamic linkers, or external daemons.
+
+/INIT executes strictly in ANSI C89 with static linkage, zero dynamic heap
+allocation (no malloc/free), and deterministic stack bounds. Once /INIT brings
+the hardware and virtual filesystem interfaces online, it hands high-level
+orchestration upward across a quarantined FFI/process boundary to the C++
+Upper Echelon layer.
+
+2. CORE BOOTSTRAP INVARIANTS (NON-NEGOTIABLE)
+--------------------------------------------------------------------------------
+[INV-01] THE SURVIVAL INVARIANT:
+         PID 1 MUST NEVER exit, return from main(), or trigger an unhandled
+         fatal signal. Any unrecoverable forward error immediately transfers
+         control to the fault state machine defined in ulti_init_recovery.txt.
+
+[INV-02] THE ZERO-HEAP INVARIANT:
+         All buffers, path strings, netlink frames, and process tables in /INIT
+         MUST reside in fixed-size static BSS/data segments or bounded stack
+         frames. Heap fragmentation or OOM cannot compromise PID 1.
+
+[INV-03] THE STRICT ORDER INVARIANT:
+         Virtual filesystems MUST be mounted and verified in exact dependency
+         order before any hardware enumeration or child execution occurs.
+
+[INV-04] THE DETERMINISTIC ENUMERATION INVARIANT:
+         Device node creation and driver binding MUST NOT rely on external
+         udev daemons. /INIT synthesizes coldplug events directly via sysfs
+         and AF_NETLINK.
+
+3. FIVE-PHASE FORWARD BOOTSTRAP LIFECYCLE
+--------------------------------------------------------------------------------
+
+PHASE I: KERNEL HANDOFF & SIGNAL SANITIZATION
+  1.1 Verify getpid() == 1. If != 1, abort immediately (prevent accidental run).
+  1.2 Close inherited file descriptors > 2; bind stdin(0), stdout(1), stderr(2)
+      to /dev/console (falling back to emergency console creation if absent).
+  1.3 Establish a new session via setsid() and acquire controlling terminal
+      via ioctl(0, TIOCSCTTY, 1).
+  1.4 Mask and configure deterministic signal dispositions via sigaction():
+      - SIGCHLD: Custom handler / synchronous signalfd/waitpid reaping.
+      - SIGTERM / SIGINT: Controlled system reboot/halt sequence.
+      - SIGUSR1 / SIGUSR2: Explicit poweroff / kexec / recovery triggers.
+      - SIGSEGV / SIGILL / SIGFPE / SIGBUS: Trap to emergency fault handler
+        (never allow default core-dump termination of PID 1).
+  1.5 Clear umask(0022) and sanitize environment variables (PATH, HOME, TERM).
+
+PHASE II: VIRTUAL FILESYSTEM (VFS) PRIMING
+  Mount core kernel interfaces sequentially using mount(2). Verify errno on
+  every call (ignore EBUSY only if pre-mounted by initramfs; verify fstype):
+  2.1 Mount "proc"     -> /proc (MS_NOSUID | MS_NOEXEC | MS_NODEV)
+  2.2 Mount "sysfs"    -> /sys  (MS_NOSUID | MS_NOEXEC | MS_NODEV)
+  2.3 Mount "devtmpfs" -> /dev  (MS_NOSUID, mode=0755)
+      * Note: Modern kernels populate baseline device nodes automatically here.
+  2.4 Create /dev/pts and /dev/shm directories (mkdir 0755 / 1777) and mount:
+      - "devpts" -> /dev/pts (gid=5, mode=0620)
+      - "tmpfs"  -> /dev/shm (MS_NOSUID | MS_NODEV)
+  2.5 Mount "tmpfs"    -> /run  (MS_NOSUID | MS_NODEV, mode=0755)
+      * Create /run/echelon state directory for floor-to-upper telemetry.
+  2.6 Verify root filesystem (/) integrity and remount read-write (MS_REMOUNT)
+      once baseline fsck/verification passes.
+
+PHASE III: DETERMINISTIC COLDPLUG & KOBJECT UEVENT SYNTHESIS
+  Replace external udev overhead with a direct C89 kernel event pipeline:
+  3.1 Open a raw netlink socket:
+      socket(PF_NETLINK, SOCK_DGRAM | SOCK_CLOEXEC, NETLINK_KOBJECT_UEVENT)
+      Bind to group 1 (kernel uevents) with an explicit SO_RCVBUF ceiling.
+  3.2 Coldplug Replay Sweep:
+      Recursively traverse /sys/devices (bounded recursion depth <= 16, static
+      path buffer of 4096 bytes—no dynamic allocation).
+      - Locate every "uevent" file and write "add\n" (4 bytes) to force the
+        kernel to re-broadcast kobject events for pre-boot hardware.
+      - Locate every "modalias" file, read the module alias string, and invoke
+        module loading (via finit_module(2) or bounded modprobe helper) to bind
+        storage, bus, and console drivers deterministically.
+  3.3 Drain initial netlink queue, enforce baseline device permissions
+      (e.g., /dev/null, /dev/zero, /dev/tty*, /dev/console), and construct
+      essential /dev/disk/by-uuid or /dev/fd symlinks.
+
+PHASE IV: UPPER ECHELON HANDOFF & QUARANTINE LAUNCH
+  4.1 Verify presence and integrity of the Upper Echelon C++ supervisor binary
+      (e.g., /sbin/upper_echelon) and its C89 FFI bridge shared/static state.
+  4.2 Spawn Upper Echelon as a supervised child process (PID 2) via fork()/execve()
+      with an open IPC pipe/socketpair for heartbeat telemetry.
+  4.3 If Upper Echelon binary is missing, corrupt, or fails immediate startup
+      handshake within T_BOOT_TIMEOUT (default: 5000ms), immediately transition
+      to ulti_init_recovery.txt (Stage 2 Degraded C89 Mode).
+
+PHASE V: CONTINUOUS SUPERVISION & ORPHAN REAPING LOOP
+  /INIT enters an infinite, non-spinning event loop multiplexing:
+  5.1 Reaping all reparented orphaned zombies via non-blocking:
+      while ((pid = waitpid(-1, &status, WNOHANG)) > 0) { ... }
+  5.2 Monitoring Upper Echelon PID health and heartbeat frames.
+  5.3 Servicing ongoing hotplug netlink uevents on NETLINK_KOBJECT_UEVENT.
+  5.4 Handling clean shutdown signals:
+      SIGTERM -> graceful Upper Echelon stop -> kill(-1, SIGTERM) -> sleep ->
+      kill(-1, SIGKILL) -> sync() -> umount2() all VFS -> reboot(2).
+
+================================================================================
+END OF SPECIFICATION: ulti_init_bootstrap.txt
+================================================================================

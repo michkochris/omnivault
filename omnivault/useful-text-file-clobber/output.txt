@@ -1,0 +1,205 @@
+[ zenith ~/omnivault/omnivault ]$ make clean-all
+==> Deep cleaning all intermediates and staging directory (_install/)...
+[ zenith ~/omnivault/omnivault ]$ ls
+bashrc                         omni_core.c         omni_index.cc                omni_portable.h     omni_submatter.c
+build_qemu                     omni_cpp_ffi.h      omni-initial-init-c89.txt    omni_protomatter.c  omni_submatter.h
+careful-omni-optimization.txt  omni_darkmatter.c   omni-init-rules-history.txt  omni_protomatter.h  omni_titan.cc
+clang-depends.sh               omni_darkmatter.h   omni_ion.cc                  omni_psychic.c      omni_truematter.c
+clfs_env.sh                    omni_defensive.c    omni_ipc.c                   omni_psychic.h      omni_truematter.h
+copy_makefile.sh               omni_defensive.h    omni_matrix.c                omni_pulsar.cc      omni_tui.cc
+grep_sed_busybox_crack.sh      omni_digest.c       omni_matter.h                omni_quasar.cc      omni_util.c
+Makefile                       omni_digest.h       omni_md5sums.c               omni_rawmatter.c    omni_util.h
+omni_antimatter.c              omni_event_loop.c   omni_md5sums.h               omni_rawmatter.h    omni_vanguard.c
+omni_antimatter.h              omni_event_loop.h   omni_mirrormatter.c          omni_redmatter.c    omnivault.h
+omni_archive_contracts.h       omni_exomatter.c    omni_mirrormatter.h          omni_redmatter.h    omni_vector.c
+omni_archive.h                 omni_exomatter.h    omni_nebula.cc               omni_sigil.h        omni_voidmatter.c
+omnivault.h                      omni_fluxmatter.c   omni_neomatter.c             omni_solaris.c      omni_voidmatter.h
+omni_bridge.h                  omni_fluxmatter.h   omni_neomatter.h             omni_spawn.c        qemu-depends.sh
+omni_broker.c                  omni_graymatter.c   omni_nullmatter.c            omni_spawn.h        test_boot.sh
+omni_build_columns.sh          omni_graymatter.h   omni_nullmatter.h            omni_speech.h       test_echelon.sh
+omni_cli.c                     omni_hash.c         omni_oddmatter.c             omni_spinmatter.c   test_omniash.sh
+omni_cli.h                     omni_hash.h         omni_oddmatter.h             omni_spinmatter.h   test_qemu_boot.sh
+omni_completion.c              omni_hfsm_bridge.h  omni-optimization.txt        omni_state.h        text-files
+omni_completion.h              omni_horizon.cc     omni_orbit.c                 omni_storage.c      useful-text-file-clobber
+omni_config.c                  omni_host.c         omni_pack.c                  omni_storage.h
+omni_config.h                  omni_host.h         omni_pack.h                  omni_strata.h
+[ zenith ~/omnivault/omnivault ]$ make all
+==> [Sci-Fi Sovereign] Perfectly Symmetrical Two-Column Build Dashboard
+  [COLUMN A (23 modules)]                  [COLUMN B (22 modules)]
+---------------------------------------------------------------------------
+CC   omni_core.c                       CC   omni_graymatter.c
+CC   omni_cli.c                        CC   omni_nullmatter.c
+CC   omni_solaris.c                    CC   omni_psychic.c
+CC   omni_orbit.c                      CC   omni_antimatter.c
+CC   omni_vanguard.c                   CC   omni_defensive.c
+CC   omni_vector.c                     CC   omni_util.c
+CC   omni_matrix.c                     CC   omni_config.c
+CC   omni_truematter.c                 CC   omni_host.c
+CC   omni_rawmatter.c                  CC   omni_storage.c
+CC   omni_neomatter.c                  CC   omni_hash.c
+CC   omni_voidmatter.c                 CC   omni_pack.c
+CC   omni_mirrormatter.c               CXX  omni_nebula.cc
+CC   omni_spinmatter.c                 CXX  omni_pulsar.cc
+CC   omni_darkmatter.c                 CXX  omni_quasar.cc
+CC   omni_fluxmatter.c                 CXX  omni_horizon.cc
+CC   omni_oddmatter.c                  CXX  omni_ion.cc
+CC   omni_submatter.c                  CXX  omni_titan.cc
+CC   omni_exomatter.c                  CXX  omni_index.cc
+CC   omni_digest.c                     CXX  omni_tui.cc
+CC   omni_redmatter.c                  CC   omni_completion.c
+CC   omni_protomatter.c                CC   omni_broker.c
+CC   omni_ipc.c                        CC   omni_spawn.c
+CC   omni_event_loop.c
+==> Perfectly symmetrical two-column parallel compilation completed successfully!
+==> Linking master multi-call binary (omnivault)...
+==> Linking shared systems library (libomnivault.so)...
+==> Generating standalone applet symlinks inside _install/bin/...
+==> Standalone applet symlinks created successfully in _install/bin/.
+==> Compiling individual standalone applet executables into _install/standalone/...
+  BUILD  standalone binary -> init
+  BUILD  standalone binary -> omnid
+  BUILD  standalone binary -> mount
+  BUILD  standalone binary -> umount
+  BUILD  standalone binary -> insmod
+  BUILD  standalone binary -> rmmod
+  BUILD  standalone binary -> modprobe
+  BUILD  standalone binary -> kill
+  BUILD  standalone binary -> nice
+  BUILD  standalone binary -> cat
+  BUILD  standalone binary -> cp
+  BUILD  standalone binary -> mv
+  BUILD  standalone binary -> rm
+  BUILD  standalone binary -> mkdir
+  BUILD  standalone binary -> touch
+  BUILD  standalone binary -> ls
+  BUILD  standalone binary -> dd
+  BUILD  standalone binary -> sanitize
+  BUILD  standalone binary -> ln
+  BUILD  standalone binary -> chmod
+  BUILD  standalone binary -> chown
+  BUILD  standalone binary -> readlink
+  BUILD  standalone binary -> md5sum
+  BUILD  standalone binary -> sha256sum
+  BUILD  standalone binary -> tar
+  BUILD  standalone binary -> ar
+  BUILD  standalone binary -> gzip
+  BUILD  standalone binary -> gunzip
+  BUILD  standalone binary -> zcat
+  BUILD  standalone binary -> xz
+  BUILD  standalone binary -> unxz
+  BUILD  standalone binary -> xzcat
+  BUILD  standalone binary -> zstd
+  BUILD  standalone binary -> unzstd
+  BUILD  standalone binary -> zstdcat
+  BUILD  standalone binary -> sh
+  BUILD  standalone binary -> omniash
+  BUILD  standalone binary -> grep
+  BUILD  standalone binary -> egrep
+  BUILD  standalone binary -> fgrep
+  BUILD  standalone binary -> sed
+  BUILD  standalone binary -> vi
+  BUILD  standalone binary -> less
+  BUILD  standalone binary -> more
+  BUILD  standalone binary -> ping
+  BUILD  standalone binary -> wget
+  BUILD  standalone binary -> httpd
+  BUILD  standalone binary -> service
+  BUILD  standalone binary -> tui
+  BUILD  standalone binary -> tictactoe
+==> Standalone applet executables staged successfully in _install/standalone/.
+==> [Sci-Fi Sovereign] Full Omnivault Suite Built & Staged Successfully in _install/!
+[ zenith ~/omnivault/omnivault ]$ ./_install/bin/omnivault --version
+  ┌─────┐   omnivault v1.0.0-NOS (multi-call binary)
+ /│    /│   Solarus (C89 PID 1) + Titan (C++20)
+┌─────┐ │   OMNI-SPEECH (AF_UNIX) // GPLv3
+│     │/    Clang LTO / PGO / BOLT
+└─────┘
+[ zenith ~/omnivault/omnivault ]$ sudo ./test_echelon.sh
+name=oneshot_test
+type=oneshot
+exec=/bin/echo "Oneshot is complete"
+name=longrun_test
+type=longrun
+exec=/bin/sleep 1000
+after=oneshot_test
+==> Starting Tier 1 solaris in background...
+  ┌─────┐   omnivault v1.0.0-NOS /INIT
+ /│    /│   Solarus (C89 PID 1) + Titan (C++20)
+┌─────┐ │   OMNI-SPEECH (AF_UNIX) // GPLv3
+│     │/    Clang LTO / PGO / BOLT
+└─────┘
+[Echelon /INIT] Pure C89 Metal Floor HFSM online.
+  --> Mounting /proc .................. [MOUNTED]
+  --> Mounting /sys ................... [MOUNTED]
+  --> Mounting /dev ................... [MOUNTED]
+  --> Mounting /dev/pts ............... [  OK  ]
+  --> Mounting /dev/shm ............... [MOUNTED]
+  --> Mounting /run ................... [MOUNTED]
+  --> Mounting /run/echelon ........... [MOUNTED]
+[Echelon /INIT] Running in non-PID 1 test mode.
+[HFSM] -> SUPER_ACTIVE_CYCLE :: SUB_S0_NOMINAL
+"Oneshot is complete"
+==> Checking socket...
+srwxr-xr-x 1 root root 0 Dec 12 01:21 /run/echelon/titan.sock
+==> Service List:
+  [READY   ] oneshot_test (oneshot)
+  [READY   ] longrun_test (longrun)
+==> Service Status (oneshot):
+oneshot_test: READY (pid=-1)
+==> Service Status (longrun):
+longrun_test: READY (pid=52115)
+==> Shutting down Tier 1 via SIGTERM...
+[Echelon /INIT] Shutdown requested. Stopping services...
+==> Check if socket was cleaned up:
+✅ Socket successfully cleaned up!
+[ zenith ~/omnivault/omnivault ]$ ./test_qemu_boot.sh
+==> [Stage 1/4] Building Omnivault Multi-Call Binary...
+make: Nothing to be done for 'binary'.
+==> [Stage 2/4] Locating Host Linux Kernel...
+    Found Kernel: /boot/vmlinuz-7.2.15+kali-amd64
+==> [Stage 3/4] Assembling Zero-Heap Echelon Initramfs Rootfs...
+    Packed initramfs.cpio.gz successfully.
+==> [Stage 4/4] Booting Linux Kernel + Omnivault /INIT in QEMU...
+---------------------------------------------------------------------------
+[    0.000000] Linux version 7.2.15+kali-amd64 (devel@kali.org) (x86_64-linux-gnu-gcc-16 (Debian 16.2.0-3) 16.2.0, GNU ld (GNU Binutils for Debian) 2.47.50.20261021) #1 SMP PREEMPT_DYNAMIC Kali 7.2.15-1kali1 (2026-11-03)
+[    0.000000] Command line: console=ttyS0,115200 earlyprintk=ttyS0 panic=1 quiet
+[    0.000000] BIOS-provided physical RAM map:
+[    0.000000] BIOS-e820: [mem 0x0000000000000000-0x000000000009fbff]  System RAM
+[    0.000000] BIOS-e820: [mem 0x000000000009fc00-0x000000000009ffff]  device reserved
+[    0.000000] BIOS-e820: [gap 0x00000000000a0000-0x00000000000effff]
+[    0.000000] BIOS-e820: [mem 0x00000000000f0000-0x00000000000fffff]  device reserved
+[    0.000000] BIOS-e820: [mem 0x0000000000100000-0x000000000ffdffff]  System RAM
+[    0.000000] BIOS-e820: [mem 0x000000000ffe0000-0x000000000fffffff]  device reserved
+[    0.000000] BIOS-e820: [gap 0x0000000010000000-0x00000000fffbffff]
+[    0.000000] BIOS-e820: [mem 0x00000000fffc0000-0x00000000ffffffff]  device reserved
+[    0.000000] BIOS-e820: [gap 0x0000000100000000-0x000000fcffffffff]
+[    0.000000] BIOS-e820: [mem 0x000000fd00000000-0x000000ffffffffff]  device reserved
+[    0.000000] printk: legacy bootconsole [earlyser0] enabled
+Memory KASLR using RDTSC...
+Poking KASLR using RDTSC...
+  ┌─────┐   omnivault v1.0.0-NOS /INIT
+ /│    /│   Solarus (C89 PID 1) + Titan (C++20)
+┌─────┐ │   OMNI-SPEECH (AF_UNIX) // GPLv3
+│     │/    Clang LTO / PGO / BOLT
+└─────┘
+[Echelon /INIT] Pure C89 Metal Floor HFSM online.
+  --> Mounting /proc .................. [  OK  ]
+  --> Mounting /sys ................... [  OK  ]
+  --> Mounting /dev ................... [MOUNTED]
+  --> Mounting /dev/pts ............... [  OK  ]
+  --> Mounting /dev/shm ............... [MOUNTED]
+  --> Mounting /run ................... [MOUNTED]
+  --> Mounting /run/echelon ........... [  OK  ]
+[HFSM] -> SUPER_ACTIVE_CYCLE :: SUB_S0_NOMINAL
+"Oneshot QEMU service completed successfully"
+---------------------------------------------------------------------------
+==> Verifying QEMU Boot Output Assertions...
+  ✅ ASSERT PASSED: Solarus C89 cyan cube banner detected.
+  ✅ ASSERT PASSED: Colored VFS mount progress output verified.
+  ✅ ASSERT PASSED: Echelon HFSM reached SUB_S0_NOMINAL active state.
+  ✅ ASSERT PASSED: Zero Kernel Panics - Pure C89 Metal Floor stable as PID 1!
+
+===========================================================================
+ 🎉 QEMU BARE-METAL PID 1 VERIFICATION COMPLETED SUCCESSFULLY!
+===========================================================================
+[ zenith ~/omnivault/omnivault ]$

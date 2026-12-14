@@ -1,0 +1,77 @@
+================================================================================
+OMNIVAULT_DIRECTIVE.TXT — The "Nitrous Oxide (NOS)" Performance Manifesto
+The Ultimate Clean-Room GPLv3 Systems Engineering & Clang Optimization Directive
+================================================================================
+
+1. THE CORE DIRECTIVE: THE "NITROUS OXIDE (NOS)" OF LINUX USERSPACE
+--------------------------------------------------------------------------------
+Omnivault is not just another embedded multi-call binary. It is the **Nitrous Oxide
+(NOS)** injection for Linux userspace—engineered to incinerate the performance
+bottlenecks, macro-heavy spaghetti, and architectural bloat of legacy alternatives
+(such as BusyBox) through ruthless scientific engineering and uncompromising
+compiler synergy.
+
+To blow all competition completely out of the water, Omnivault adheres strictly to
+four inviolable architectural pillars:
+
+---
+
+2. PILLAR I: THE PURE C89 / ISO C90 METAL FLOOR
+--------------------------------------------------------------------------------
+* **Absolute Compliance:** The low-level core (`omni_core.c`, `omni_solaris.c` PID 1,
+  `omni_orbit.c`, `omni_vanguard.c`, `omni_vector.c`, `omni_matrix.c`) is written
+  strictly in **ISO C90 / ANSI C89**.
+* **Zero Bloat, Zero Exceptions:** No modern compiler extensions, no hidden runtime
+  allocations, and zero heap overhead (`malloc`-free execution) in the critical PID 1
+  and syscall supervision paths.
+* **Universal Portability:** C89 guarantees that our core can compile on any standards-compliant
+  C compiler in existence, serving as the infallible foundational root of the OS.
+
+---
+
+3. PILLAR II: THE C++20 FFI HEAVY LIFTERS
+--------------------------------------------------------------------------------
+* **No Macro Hell for Complex Logic:** Attempting to write parsers, regex engines,
+  archive streaming, and binary autocomplete tries in pure C89 results in unmaintainable
+  preprocessor nightmares.
+* **Zero-Cost Abstractions:** High-level subsystems (`omni_nebula.cc`, `omni_pulsar.cc`,
+  `omni_quasar.cc`, `omni_horizon.cc`, `omni_ion.cc`, `omni_index.cc`, `omni_titan.cc`)
+  harness modern C++20 (`std::string_view`, `std::span`, RAII) compiled with
+  `-fno-exceptions -fno-rtti`.
+* **Clean FFI Boundary:** Exposed to the C89 dispatcher strictly through a flat
+  `extern "C"` ABI bridge (`omni_bridge.h`) and unified shared library (`libomnivault.so`
+  via master header `omnivault.h`).
+
+---
+
+4. PILLAR III: THE CLANG-ONLY IMMORTAL OPTIMIZATION ENGINE
+--------------------------------------------------------------------------------
+GCC is banned. Omnivault standardizes exclusively on **LLVM/Clang + LLD** to forge
+a closed-loop optimization pipeline:
+1. **Unified LLVM IR Bitcode:** Both C89 and C++ lower into identical LLVM IR.
+2. **Cross-Language ThinLTO / Full LTO:** At link time, LLD dissolves the FFI boundary,
+   completely inlining C89 syscall wrappers and C++ heavy lifters into single machine-code sequences.
+3. **Aggressive Codegen:** `-O3 -DNDEBUG -fno-semantic-interposition -march=native`.
+4. **Profile-Guided Optimization (PGO) & LLVM BOLT:** Real-world profiling instrumentation
+   and binary reordering to place hot code paths contiguously in instruction cache.
+
+---
+
+5. PILLAR IV: HYBRID, LIGHTNING-FAST BINARY AUTOCOMPLETE (`omni_index.cc`)
+--------------------------------------------------------------------------------
+* **The `runepkg` Architectural Lineage:** Modeled after the sophisticated hybrid
+  binary autocomplete engine of `runepkg`, Omnivault replaces sluggish runtime string
+  probing and script generation with a lightning-fast, pre-compiled **Binary Patricia Trie**.
+* **Embedded Read-Only Index (`.rodata.autocomplete`):** Applet commands, subcommands,
+  flags, and expected type signatures are compiled directly into the binary image.
+* **Zero-Allocation Microsecond Traversal:** When the user hits `TAB` in the shell
+  (`omni_nebula.cc`), traversal occurs in memory without heap allocation (`malloc`-free),
+  inlining directly via Clang LTO for sub-millisecond candidate resolution.
+
+---
+
+6. CONCLUSION
+--------------------------------------------------------------------------------
+"Pure C89 metal, C++20 heavy lifters, Clang LTO + BOLT optimization, and hybrid
+ binary autocomplete: Omnivault runs faster, lighter, and smarter than anything before it."
+================================================================================

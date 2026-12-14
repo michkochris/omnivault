@@ -1,0 +1,3 @@
+
+
+just a small note sayying we need nice initial output from omnivault /INIT metal floor c89, showing the nice version output with colored cube followed by formatted colored output of directories being mounted, very profession, using key charactors that might well represent omnivault better i dont know ==> or --> or anything really that keeps it simple considering the nice tiny cyan cube from version....

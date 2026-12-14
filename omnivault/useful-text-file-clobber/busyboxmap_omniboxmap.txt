@@ -1,0 +1,31 @@
+========================================================================
+busyboxmap_omnivaultmap.txt — GPLv2 Size-First Multi-Call Binary Layout
+========================================================================
+[INFRASTRUCTURE]
+  applets/          -> Single multi-call dispatcher (argv[0] lookup)
+  libbb/            -> Shared C helpers (optimized for smallest byte count)
+  scripts/kconfig/  -> Kbuild / menuconfig compile-time feature toggles
+
+[CORE & FILESYSTEM]
+  coreutils/        -> cat, cp, dd, ls, mkdir, mv, rm, chmod, chown, md5sum, sha256sum
+  archival/         -> ar, tar, gzip, bzip2, xz, cpio, unzip, dpkg, rpm
+  findutils/        -> find, grep, xargs
+  e2fsprogs/        -> chattr, lsattr, fsck
+
+[SYSTEM, BOOT & CLFS]
+  init/             -> init, halt, poweroff, reboot, linuxrc
+  modutils/         -> insmod, rmmod, lsmod, modprobe, depmod
+  util-linux/       -> mount, umount, fdisk, blkid, dmesg, losetup, swapon, mdev
+  procps/           -> ps, top, kill, killall, free, uptime, sysctl, pidof
+  loginutils/       -> login, su, passwd, adduser, addgroup, getty
+
+[SHELL & TEXT PROCESSING]
+  shell/            -> ash, hush (POSIX shells)
+  editors/          -> vi, sed, awk, diff, patch, cmp
+
+[NETWORKING & MISC]
+  networking/       -> ip, ifconfig, route, ping, wget, nc, httpd, udhcpc, ftpd
+  console-tools/    -> clear, loadfont, chvt, openvt
+  miscutils/        -> crond, crontab, less, strings, time, watchdog
+  runit/            -> runsv, sv, chpst
+  sysklogd/         -> syslogd, klogd, logger
