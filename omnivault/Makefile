@@ -72,13 +72,15 @@ INC_DIR        = $(INSTALL_DIR)/include
 
 # --- SOURCE FILE INVENTORY (100% FLAT SCI-FI OUTER SPACE NAMING) ---
 C_SOURCES   = omni_core.c omni_cli.c omni_solaris.c omni_orbit.c omni_vanguard.c omni_vector.c omni_matrix.c \
-              runepkg_truematter.c runepkg_rawmatter.c runepkg_neomatter.c runepkg_voidmatter.c \
-              runepkg_mirrormatter.c runepkg_spinmatter.c runepkg_darkmatter.c runepkg_fluxmatter.c \
-              runepkg_oddmatter.c runepkg_submatter.c runepkg_exomatter.c runepkg_digest.c \
-              runepkg_redmatter.c runepkg_protomatter.c runepkg_graymatter.c runepkg_nullmatter.c \
-              runepkg_psychic.c runepkg_antimatter.c runepkg_defensive.c runepkg_util.c \
-              runepkg_config.c runepkg_host.c runepkg_storage.c runepkg_hash.c runepkg_pack.c \
-              runepkg_completion.c omni_ipc.c omni_broker.c omni_spawn.c omni_event_loop.c
+              utility_truematter.c utility_rawmatter.c utility_neomatter.c utility_voidmatter.c \
+              utility_mirrormatter.c utility_spinmatter.c utility_darkmatter.c utility_fluxmatter.c \
+              utility_oddmatter.c utility_submatter.c utility_exomatter.c utility_digestion.c \
+              utility_redmatter.c utility_protomatter.c utility_graymatter.c utility_nullmatter.c \
+              utility_psychic.c utility_antimatter.c utility_defensive.c utility_utilities.c \
+              omni_config.c utility_host.c omni_storage.c utility_hashtable.c utility_package.c \
+              omni_completion.c omni_state.c runepkg_handle.c runepkg_crypto.c runepkg_install.c runepkg_cli.c \
+              util_dvf_cli.c util_dvf_auto.c util_dvf_config.c util_dvf_db.c util_dvf_fsm.c util_dvf_rpm.c \
+              omni_ipc.c omni_broker.c omni_spawn.c omni_event_loop.c
 
 CXX_SOURCES = omni_nebula.cc omni_pulsar.cc omni_quasar.cc omni_horizon.cc \
               omni_ion.cc omni_titan.cc omni_index.cc omni_tui.cc
@@ -92,7 +94,8 @@ SO_CXX_OBJS = $(CXX_SOURCES:.cc=.so.o)
 APPLETS     = init omnid mount umount insmod rmmod modprobe kill nice \
               cat cp mv rm mkdir touch ls dd sanitize ln chmod chown readlink \
               md5sum sha256sum tar ar gzip gunzip zcat xz unxz xzcat zstd unzstd zstdcat \
-              sh omniash grep egrep fgrep sed vi less more ping wget httpd service tui tictactoe
+              sh omniash grep egrep fgrep sed vi less more ping wget httpd service tui tictactoe \
+              runepkg util_dvf arch_utils
 
 TARGET_BIN  = omnivault
 TARGET_SO   = libomnivault.so

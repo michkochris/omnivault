@@ -14,7 +14,7 @@
 #ifndef OMNI_SIGIL_H
 #define OMNI_SIGIL_H
 
-#include "runepkg_digest.h"
+#include "utility_digestion.h"
 
 #ifdef __cplusplus
 extern "C" {

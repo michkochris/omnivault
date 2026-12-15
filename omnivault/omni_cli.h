@@ -11,7 +11,7 @@
 #ifndef OMNI_CLI_H
 #define OMNI_CLI_H
 
-#include "runepkg_portable.h"
+#include "utility_portable.h"
 #include "omni_bridge.h"
 #include <stddef.h>
 

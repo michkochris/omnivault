@@ -6,67 +6,110 @@
 [![FFI: C++](https://img.shields.io/badge/FFI-C%2B%2B-blue.svg)](https://isocpp.org/)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
 
-> [!CAUTION]
-> `BUILD STATE:` `SLOW STABLE`  
-> `STATUS:` `[█████░░░░░░░░░░░] 30%` `PRGRESS: SLOW STABLE`
+> [!TIP]
+> `BUILD STATE:` `SLOW STEADY DELIBERATE STABLE`  
+> `STATUS:` `[████████░░░░░░░░] 50%` `PROGRESS: SLOW STEADY DELIBERATE STABLE`
 > ```text
-> [!] Long-term architectural design choices to make.
+> [!] 5-Layer Multi-Repository Architecture Synchronized & Decoupled.
 > ```
-> ⚡ Long-haul, deliberate build. Expect deep structural additions until `v1.0` breaks...
+> 🍃 Solid core foundation established. Deliberate, long-haul expansion of extended applet features and musl-libc toolchain hardening...
 
 ---
 
-🧊 **Omnivault is truly a high octane, high performance pure c89 low level core, extended high-level c++ FFI architecture with Clang optimizations using LTO (ThinLTO / Full LTO)**
+🧊 **Omnivault is truly a high octane, high performance pure C89 low-level core, extended high-level C++ FFI architecture with Clang optimizations using LTO (ThinLTO / Full LTO).**
 
-💻 **Full-featured: Unlike size-constrained multi-call tools, **omnivault** does not optimize for tiny applet footprints and builds extended clean-room implementations of full-featured desktop utility suites.**
+💻 **Full-featured:** Unlike size-constrained multi-call tools, **omnivault** does not optimize for tiny applet footprints and builds extended clean-room implementations of full-featured desktop utility suites.
 
 ---
 
 🛡️ **GPLv3:** is the platinum shield of open source software and freedom—turning code into a permanent public asset that protects builders and users from patent warfare and locked-down hardware.
 
-💎 **Gemini AI Architect:** Designed and architected with **Gemini** as the primary AI coding agent, Omnivault introduces a pristine 3-layer architecture, human-understandable sci-fi outer space module naming, and a Clang-only Link-Time Optimization (LTO) pipeline with zero nested directory bloat.
+💎 **Gemini AI Architect:** Designed and architected with **Gemini** as the primary AI coding agent, Omnivault introduces a pristine 5-layer multi-repository hierarchy (with 3 internal engine tiers), human-understandable sci-fi outer space module naming, and a Clang-only Link-Time Optimization (LTO) pipeline with zero nested directory bloat.
 
 ---
 
 🪐 **Echelon /INIT upper echelon init**
 
-   **Two-tier split:** Solarus (low-level pure C89, zero-heap PID 1) and Titan (high-level C++20 FFI supervisor)...
+**Two-tier split:** Solarus (low-level pure C89, zero-heap PID 1) and Titan (high-level C++20 FFI supervisor)...
 
-   **Echelon** is a two-tier, self-healing Linux init and supervision architecture built inside omnivault: first a zero-heap pure C89 PID 1 core (omni_solarus.c, /INIT) handles early mounts, coldplug, and fault recovery ladders, while a full-featured C++20 FFI supervisor (omni_titan.cc, Upper Echelon) provides service lifecycle supervision, dependency ordering, daemon orchestration, and OMNI-SPEECH IPC coordination.
+**Echelon** is a two-tier, self-healing Linux init and supervision architecture built inside omnivault: first a zero-heap pure C89 PID 1 core (`omni_solarus.c`, `/INIT`) handles early mounts, coldplug, and fault recovery ladders, while a full-featured C++20 FFI supervisor (`omni_titan.cc`, Upper Echelon) provides service lifecycle supervision, dependency ordering, daemon orchestration, and `OMNI-SPEECH` IPC coordination.
 
 ---
 
-☯︎ **The (omni-science) of omniash**, the **omnivault** shell, is that it is ("**everywhere, with-in, built-in**")—silently sitting inside **omnivault,** all around, all knowing of things that concern a **basic Linux system.** At first glance, it looks like some tiny insignificant **sh** just sitting there, Zero-noise / Zero-day, asking for nothing. Until you actually use it. Beneath that silent surface is **high-grade, computer-science-level engineering in pure C89, bridged by a C++ FFI, and fused together with Clang-only optimizations.**
+☯︎ **The (omni-science) of `omniash`**, the **omnivault** shell, is that it is (**"everywhere, with-in, built-in"**)—silently sitting inside **omnivault**, all around, all knowing of things that concern a **basic Linux system.** At first glance, it looks like some tiny insignificant **sh** just sitting there, Zero-noise / Zero-day, asking for nothing. Until you actually use it. Beneath that silent surface is **high-grade, computer-science-level engineering in pure C89, bridged by a C++ FFI, and fused together with Clang-only optimizations.**
 
 <small>☯︎ **"So that when you use it, you realize it isn't just tagging-along, it's taking over..."**</small>
 
 <small>☯︎ **"omniash is a surprisingly superior, strictly POSIX-compliant powerhouse shell that rivals Bash by somehow eliminating everything Bash got wrong through precise, systematic design choices."**</small>
 
-<small>🔍 **"This is the truth:** what this is turning into is nothing like I’ve ever seen in **systems development.** The word **omni** isn’t just a prefix anymore—it’s the **entire reality of the architecture."** <sub> [Christopher Michko](#) </sub></small>
+<small>🔍 **"This is the truth:** what this is turning into is nothing like I’ve ever seen in **systems development.** The word **omni** isn’t just a prefix anymore—it’s the **entire reality of the architecture."** <sub>[Christopher Michko](https://github.com/michkochris)</sub></small>
 
 ---
 
 🔥 **Omnivault** is engineered to incinerate the performance bottlenecks, macro-heavy spaghetti code, and architectural bloat of legacy multi-call binaries (**BusyBox**) through rigorous scientific engineering and uncompromising compiler synergy.
 
-💩 **Unlike Busybox:** which remains trapped in a decades-old obsession with shaving off kilobytes at the expense of crippling every utility it touches, handing users stripped-down, feature-starved applets that break the moment you expect real Linux behavior, a rigid shell that chokes on modern scripts, and an archaic init system still clinging to brittle, sequential relics—all locked behind an outdated GPLv2-only license that leaves the door wide open for corporate Tivoization and locked-down hardware. Worse than the stagnant code itself is the dead-end culture maintaining it: a closed-off, unresponsive clique of sad, lonely developers who couldn't even muster the basic decency to reply to an multiple emails i sent to the official BusyBox mailing list, or acknowledge my genuine community work such as my GPLv2 github repo's **busybox_apt** and **busybox_pacman**. For me this is personal and pure BEEF 🥩
+💩 **Unlike BusyBox:** which remains trapped in a decades-old obsession with shaving off kilobytes at the expense of crippling every utility it touches, handing users stripped-down, feature-starved applets that break the moment you expect real Linux behavior, a rigid shell that chokes on modern scripts, and an archaic init system still clinging to brittle, sequential relics—all locked behind an outdated GPLv2-only license that leaves the door wide open for corporate Tivoization and locked-down hardware. Worse than the stagnant code itself is the dead-end culture maintaining it: a closed-off, unresponsive clique of sad, lonely developers who couldn't even muster the basic decency to reply to multiple emails I sent to the official BusyBox mailing list, or acknowledge my genuine community work such as my GPLv2 GitHub repos **busybox_apt** and **busybox_pacman**. For me this is personal and pure BEEF 🥩
 
 ---
 
-## 🏛️ The 3-Layer Architectural Stack
+## 🏛️ Global Multi-Repository Architecture (The 5-Layer, 5-Repo Hierarchy)
 
-All implementation files sit **completely flat** inside the root `omnivault/` directory, while all build outputs and binaries are cleanly staged into the `_install/` directory:
+`omnivault` acts as **Layer 1** (the central stateful engine and master source of truth) sitting directly above **Layer 0 (`arch-utils`)**:
 
-| Layer | Language | Modules | Core Responsibility |
+```text
+                  +-----------------------------------+
+                  |      arch-utils (Layer 0)         |
+                  | Pure C89 Bare-Metal Rescue Engine |
+                  +-----------------+-----------------+
+                                    |
+                                    v
++-----------------------+ +--------------------+ +-----------------------+
+|  THE LINUX TRIFECTA   | |                    | |  EXPORT PIPELINE &    |
+| (Package Fuel Drive)  | |     OMNIVAULT      | |  OMNIVAULT APPLET     |
+|                       | |      (Layer 1)     | |     CAPABILITIES      |
+| [1] runepkg (Debian)  | |                    | |                       |
+|     .deb Payloads     |---> Master Stateful  |---> export_>_arch-utils |
+|                       | |  Package Engine &  | |  export_>_runepkg     |
+| [2] util_dvf (RPM)    | | Multicall Applet   | |  export_>_util_dvf    |
+|     .rpm Payloads     |--->   Dispatcher     |---> export_>_echelon    |
+|                       | |                    | |                       |
+| [3] pacfiend (Arch)   | |                    | |  * omniash POSIX Sh   |
+|     .pkg.tar.zst      | |                    | |  * SIMD grep / vi     |
++-----------------------+ +---------+----------+ +-----------------------+
+                                    |
+                                    v
+                  +-----------------------------------+
+                  |        Echelon (Layer 4)          |
+                  | Dedicated Init & Supervisor System|
+                  | Solarus PID 1 & Titan Supervisor  |
+                  +-----------------------------------+
+```
+
+| Global Layer | Repository / Component | Primary Role & Modules | Precise Architecture & Design Purpose |
 | :--- | :--- | :--- | :--- |
-| **Layer 1: Metal & Kernel Floor** | **Pure C89** | `omni_core.c`<br>`omni_solaris.c`<br>`omni_orbit.c`<br>`omni_vanguard.c`<br>`omni_vector.c`<br>`omni_matrix.c`<br>`omni_*matter.c` | **PID 1 & Syscalls:** Direct Linux syscall wrappers, Upper Echelon PID 1 root initialization (`omni_solaris.c`), signal reaping (`SIGCHLD`), mounts (`omni_orbit.c`), module loading (`omni_vanguard.c`), signaling (`omni_vector.c`), and core file primitives (`omni_matrix.c`). Zero heap allocation (`malloc`-free) in PID 1. The `omni_*matter.c` modules provide base atomic capabilities. |
-| **Layer 2: Core Subsystems & FFI** | **C89 / C++** | `omni_pack.c`<br>`omni_storage.c`<br>`omni_psychic.c`<br>`omni_defensive.c`<br>`omni_completion.c`<br>`omni_bridge.h`<br>`omnivault.h` | **State & Interoperability:** Core C89 subsystems handling storage, predictive path logic (`psychic`), path jailing (`defensive`), CLI autocompletion, and package payloads (`pack`), alongside the flat `extern "C"` ABI bridge connecting the C89 dispatcher to C++ subsystems, and the master header (`omnivault.h`). |
-| **Layer 3: Heavy Lifters** | **Pure C++20** | `omni_nebula.cc`<br>`omni_pulsar.cc`<br>`omni_quasar.cc`<br>`omni_horizon.cc`<br>`omni_ion.cc`<br>`omni_titan.cc`<br>`omni_index.cc`<br>`omni_tui.cc` | **Complex Logic:** POSIX shell (`omniash`), multi-threaded archive streaming (`tar`), SIMD text pattern matching (`grep`), text editor (`vi`), network stack (`ping`/`httpd`/`wget`), hybrid binary autocomplete Patricia Trie, daemon supervisor (`titan`), and Terminal UI (`tui`). |
+| **Layer 0: Bare-Metal Rescue Bedrock** | **`arch-utils`** | Pure ANSI C89 Rescue Suite (`utility_psychic`, `utility_*matter`, `utility_pack`, `utility_hash`, `utility_defensive`, `utility_util`). | **The Bare-Metal Foundation:** Zero external library dependencies, zero state/DB requirements, strict C89 purity (`make check-purity`). Holds all low-level filesystem primitives, archive unpacking, `usrmerge` alignment, and memory safety. Runs in standalone emergency recovery mode or initramfs. |
+| **Layer 1: Multicall Applet Engine & Stateful Floor** | **`omnivault`** | **1. C89 Applet Floor:** `init`, `mount`, `cp`, `mv`, `rm`, `mkdir`, `tar`, `ar`, `gzip`, `xz`, `zstd`, `grep`, `vi`, `omni_solaris`.<br>**2. Stateful Engine:** `omni_state`, `omni_storage`, `omni_config`, `omni_completion`.<br>**3. Export Pipeline:** `export_>_arch-utils.sh`, `export_>_runepkg.sh`, `export_>_util_dvf.sh`, `export_>_echelon.sh`. | **Master Multicall Engine & Directional Sync Source:** Powers 50+ full-featured desktop applets, zero-heap PID 1 init floor, 8-state transactional FSM engine, and multi-format package database. Houses the automated `export_>_*` directional pipeline that syncs updated code downstream. |
+| **Layer 2: Downstream Package Managers & Source Forges** | **`runepkg`**, **`util_dvf`**, **`pacfiend`** | **1. Debian:** `runepkg` (binary CLI) + **`runas`** (Debian Source Mana Fiend for CLFS builds).<br>**2. RPM:** `dvf` (manager) + **`util_dvf`** (RPM/CPIO builder).<br>**3. Arch:** `pacfiend` (ALPM manager) + **`crackpkg`** (Arch `makepkg` source builder). | **Indefinitely Separated Distro Package Managers & Toolchain Forges:** Independent distribution-specific package managers and source package build engines. Consumes Layer 0 (`arch-utils`) and Layer 1 (`omnivault`) via compatibility shims without dragging in unused distribution tools, fueling `omnivault`'s engine growth. |
+| **Layer 3: Extended C++20 FFI Performance Engines** | **`omnivault`** / **`runepkg`** | `omniash` POSIX shell, `omni_nebula.cc` (multi-threaded streaming), SIMD `grep`, `omni_index.cc` (Patricia Trie), `omni_titan.cc` (supervisor), `omni_tui.cc`, parallel HTTP downloader (`libcurl` on host builds). | **High-Level Performance Weaved via C ABI:** High-level C++20 engines weaved back into Layer 1 (`omnivault`) and Layer 2 (`runepkg` / `runas`) across the flat `extern "C"` ABI bridge (`omni_bridge.h`). Provides multi-threading, SIMD pattern matching, parallel downloads, and Patricia Trie lookup while preserving pure C89 minimal mode (`WITH_CPP=0`). |
+| **Layer 4: Dedicated Init System & Supervisor** | **`Echelon`** | Solarus zero-heap ANSI C89 PID 1 floor (`omni_solarus.c`) + Titan C++20 DAG supervisor (`omni_titan.cc`). | **The Apex Dedicated Init System:** Fully isolated, self-healing init system and daemon supervisor (`_install/sbin/init`), completely decoupled from package managers (`-DECHELON_STANDALONE_INIT`), growing independently into the ultimate system boot architecture. |
+
+---
+
+## ⚙️ `omnivault` Internal Engine Tiers (Flat File Architecture)
+
+All implementation files sit **completely flat** inside `omnivault/omnivault/`, while all build outputs and binaries are cleanly staged into `_install/`:
+
+| Engine Tier | Language | Modules | Core Responsibility |
+| :--- | :--- | :--- | :--- |
+| **Tier 1: Metal & Kernel Floor** | **Pure C89** | `omni_core.c`<br>`omni_solaris.c`<br>`omni_orbit.c`<br>`omni_vanguard.c`<br>`omni_vector.c`<br>`omni_matrix.c`<br>`utility_*matter.c` | **PID 1 & Syscalls:** Direct Linux syscall wrappers, Upper Echelon PID 1 root initialization (`omni_solaris.c`), signal reaping (`SIGCHLD`), mounts (`omni_orbit.c`), module loading (`omni_vanguard.c`), signaling (`omni_vector.c`), and core file primitives (`omni_matrix.c`). Zero heap allocation (`malloc`-free) in PID 1. The `utility_*matter.c` modules provide base atomic rescue capabilities. |
+| **Tier 2: Stateful Subsystems & FFI Bridge** | **C89 / C++** | `omni_state.c`<br>`omni_storage.c`<br>`omni_config.c`<br>`omni_completion.c`<br>`utility_pack.c`<br>`utility_psychic.c`<br>`utility_defensive.c`<br>`omni_bridge.h`<br>`omnivault.h` | **State & Interoperability:** Core C89 subsystems handling stateful database storage, 8-state FSM transactions, cascading config, and CLI autocompletion alongside Layer 0 predictive path logic (`utility_psychic.c`), path jailing (`utility_defensive.c`), and package payloads (`utility_pack.c`), plus the flat `extern "C"` ABI bridge connecting the C89 dispatcher to C++ subsystems, and the master header (`omnivault.h`). |
+| **Tier 3: Heavy Lifter Engines** | **Pure C++20** | `omni_nebula.cc`<br>`omni_pulsar.cc`<br>`omni_quasar.cc`<br>`omni_horizon.cc`<br>`omni_ion.cc`<br>`omni_titan.cc`<br>`omni_index.cc`<br>`omni_tui.cc` | **Complex Logic:** POSIX shell (`omniash`), multi-threaded archive streaming (`tar`), SIMD text pattern matching (`grep`), text editor (`vi`), network stack (`ping`/`httpd`/`wget`), hybrid binary autocomplete Patricia Trie, daemon supervisor (`titan`), and Terminal UI (`tui`). |
 
 ---
 
 ## 🛠️ Build & Compilation Instructions (Clang-Only Contract)
 
-Omnivault enforces a strict **Clang-Only** build system utilizing LLVM IR unification, ThinLTO (`-flto=thin`), `-fno-semantic-interposition`, and `lld`. 
+Omnivault enforces a strict **Clang-Only** build system utilizing LLVM IR unification, ThinLTO (`-flto=thin`), `-fno-semantic-interposition`, and `lld`.
 
 ### Prerequisites
 Ensure `clang`, `clang++`, and `lld` are installed on your system:
@@ -76,10 +119,10 @@ sudo apt-get install -y clang lld llvm
 ```
 
 ### Build & Staging Commands
-Navigate into the `omnivault/` directory and use the colorized master Makefile:
+Navigate into `omnivault/omnivault/` and use the colorized master Makefile:
 
 ```bash
-cd omnivault/
+cd omnivault/omnivault/
 
 # 1. Build and stage binaries, shared library, and export headers into _install/
 CC=clang CXX=clang++ make all
@@ -101,11 +144,11 @@ make clean-all
 ```
 
 ### Staged Artifact Layout (`_install/`):
-* `_install/bin/omnivault` — Master multi-call binary
-* `_install/bin/init`, `mount`, `sh`, `tar`, `ar`, `gzip`, `xz`, `zstd`, `grep`, `vi`, `ping`, `service` — Multi-call applet symlinks
-* `_install/standalone/` — Standalone applet executables (`init`, `mount`, `sh`, `tar`, `grep`, etc.)
-* `_install/lib/libomnivault.so` — Reusable shared systems library
-* `_install/include/omnivault.h` — Single master export header
+- `_install/bin/omnivault` — Master multi-call binary
+- `_install/bin/init`, `mount`, `sh`, `tar`, `ar`, `gzip`, `xz`, `zstd`, `grep`, `vi`, `ping`, `service` — Multi-call applet symlinks
+- `_install/standalone/` — Standalone applet executables (`init`, `mount`, `sh`, `tar`, `grep`, etc.)
+- `_install/lib/libomnivault.so` — Reusable shared systems library
+- `_install/include/omnivault.h` — Single master export header
 
 ---
 
@@ -145,9 +188,12 @@ Include `omnivault.h`, initialize the engine, and execute applets programmatical
 #include "omnivault.h"
 
 int main(void) {
-    int status;
+    int grep_status;
+    int tar_status;
+    char *grep_args[] = { "grep", "-i", "echelon", "README.md", NULL };
+    char *tar_args[] = { "tar", "-czf", "archive.tar.gz", "README.md", NULL };
 
-    // 1. Initialize libomnivault subsystem state
+    /* 1. Initialize libomnivault subsystem state */
     if (omni_library_init() != 0) {
         fprintf(stderr, "Failed to initialize libomnivault\n");
         return EXIT_FAILURE;
@@ -155,17 +201,15 @@ int main(void) {
 
     printf("Running on: %s\n\n", omni_get_version());
 
-    // 2. Dispatch 'grep' programmatically in-memory
-    char *grep_args[] = { "grep", "-i", "echelon", "README.md", NULL };
-    status = omni_dispatch_call("grep", 4, grep_args);
-    printf("Grep execution finished with return code: %d\n\n", status);
+    /* 2. Dispatch 'grep' programmatically in-memory */
+    grep_status = omni_dispatch_call("grep", 4, grep_args);
+    printf("Grep execution finished with return code: %d\n\n", grep_status);
 
-    // 3. Dispatch 'tar' programmatically
-    char *tar_args[] = { "tar", "-czf", "archive.tar.gz", "README.md", NULL };
-    status = omni_dispatch_call("tar", 4, tar_args);
-    printf("Tar execution finished with return code: %d\n", status);
+    /* 3. Dispatch 'tar' programmatically */
+    tar_status = omni_dispatch_call("tar", 4, tar_args);
+    printf("Tar execution finished with return code: %d\n", tar_status);
 
-    return (status == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+    return (tar_status == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 ```
 

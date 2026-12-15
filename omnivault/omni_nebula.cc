@@ -37,7 +37,9 @@
 
 extern "C" {
 #include "omnivault.h"
-#include "runepkg_completion.h"
+#ifndef ECHELON_STANDALONE_INIT
+#include "omni_completion.h"
+#endif
 }
 
 namespace {
@@ -478,7 +480,9 @@ bool read_interactive_line(std::string &out_line) {
 
             if (is_first_token && prefix.find('/') == std::string::npos) {
                 omni_index_complete(prefix.c_str(), collect_candidate_cb, &menu);
-                runepkg_completion_query_bins(prefix.c_str(), collect_candidate_cb, &menu);
+#ifndef ECHELON_STANDALONE_INIT
+                omni_completion_query_bins(prefix.c_str(), collect_candidate_cb, &menu);
+#endif
             } else {
                 omni_cli_query_line(out_line.c_str(), collect_candidate_cb, &menu);
             }

@@ -14,11 +14,11 @@
 #ifndef OMNI_ARCHIVE_H
 #define OMNI_ARCHIVE_H
 
-#include "runepkg_darkmatter.h"
-#include "runepkg_exomatter.h"
-#include "runepkg_fluxmatter.h"
-#include "runepkg_oddmatter.h"
-#include "runepkg_submatter.h"
+#include "utility_darkmatter.h"
+#include "utility_exomatter.h"
+#include "utility_fluxmatter.h"
+#include "utility_oddmatter.h"
+#include "utility_submatter.h"
 
 #ifdef __cplusplus
 extern "C" {

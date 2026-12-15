@@ -10,7 +10,9 @@
 
 #include "omni_cli.h"
 #include "omni_bridge.h"
-#include "runepkg_completion.h"
+#ifndef ECHELON_STANDALONE_INIT
+#include "omni_completion.h"
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -369,6 +371,15 @@ int omni_complete(int argc, char **argv) {
     return emit_kind_hint(app->pos_kind, cur);
 }
 
+static int omni_cli_query_paths(const char *cur, omni_complete_cb cb, void *ctx) {
+#ifndef ECHELON_STANDALONE_INIT
+    return omni_completion_query_paths(cur, cb, ctx);
+#else
+    (void)cur; (void)cb; (void)ctx;
+    return 0;
+#endif
+}
+
 /* In-process completion candidate generator for omniash TAB dropdown */
 int omni_cli_query_line(const char *cmdline, omni_complete_cb cb, void *ctx) {
     char buf[1024];
@@ -429,14 +440,14 @@ int omni_cli_query_line(const char *cmdline, omni_complete_cb cb, void *ctx) {
 
     app = omni_find_applet(tokens[slice_start]);
     if (app == NULL) {
-        return runepkg_completion_query_paths(cur, cb, ctx);
+        return omni_cli_query_paths(cur, cb, ctx);
     }
 
     if (tok_count - 2 >= slice_start) {
         prev = tokens[tok_count - 2];
         for (j = 0; j < app->opt_count; j++) {
             if (strcmp(prev, app->opts[j].flag) == 0 && app->opts[j].takes_arg != OMNI_ARG_NONE) {
-                return runepkg_completion_query_paths(cur, cb, ctx);
+                return omni_cli_query_paths(cur, cb, ctx);
             }
         }
     }
@@ -481,5 +492,5 @@ int omni_cli_query_line(const char *cmdline, omni_complete_cb cb, void *ctx) {
         return 0;
     }
 
-    return runepkg_completion_query_paths(cur, cb, ctx);
+    return omni_cli_query_paths(cur, cb, ctx);
 }

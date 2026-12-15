@@ -28,12 +28,12 @@
 #include <dirent.h>
 #include <errno.h>
 
-#include "runepkg_matter.h"
-#include "runepkg_neomatter.h"
-#include "runepkg_voidmatter.h"
-#include "runepkg_spinmatter.h"
-#include "runepkg_antimatter.h"
-#include "runepkg_nullmatter.h"
+#include "utility_matter.h"
+#include "utility_neomatter.h"
+#include "utility_voidmatter.h"
+#include "utility_spinmatter.h"
+#include "utility_antimatter.h"
+#include "utility_nullmatter.h"
 
 static int applet_cat(int argc, char **argv) {
     int i;
@@ -77,7 +77,7 @@ static int applet_mv(int argc, char **argv) {
     }
     /* Fallback for cross-device move */
     if (runepkg_nullmatter_dispatch(NULL, "cp", argc, argv) == 0) {
-        return (runepkg_voidmatter_remove(NULL, argv[1]) == RUNEPKG_MATTER_OK) ? 0 : 1;
+        return (utility_voidmatter_remove(NULL, argv[1]) == UTILITY_MATTER_OK) ? 0 : 1;
     }
     return 1;
 }
@@ -137,7 +137,7 @@ static int applet_mkdir(int argc, char **argv) {
         return 1;
     }
     for (i = 1; i < argc; i++) {
-        if (runepkg_neomatter_mkdir(NULL, argv[i]) != RUNEPKG_MATTER_OK) {
+        if (utility_neomatter_mkdir(NULL, argv[i]) != UTILITY_MATTER_OK) {
             fprintf(stderr, "omnivault mkdir: cannot create directory '%s': %s\n", argv[i], strerror(errno));
             return 1;
         }
@@ -152,7 +152,7 @@ static int applet_rm(int argc, char **argv) {
         return 1;
     }
     for (i = 1; i < argc; i++) {
-        if (runepkg_voidmatter_remove(NULL, argv[i]) != RUNEPKG_MATTER_OK) {
+        if (utility_voidmatter_remove(NULL, argv[i]) != UTILITY_MATTER_OK) {
             fprintf(stderr, "omnivault rm: cannot remove '%s': %s\n", argv[i], strerror(errno));
             return 1;
         }
@@ -167,7 +167,7 @@ static int applet_touch(int argc, char **argv) {
         return 1;
     }
     for (i = 1; i < argc; i++) {
-        if (runepkg_spinmatter_touch(NULL, argv[i]) != RUNEPKG_MATTER_OK) {
+        if (utility_spinmatter_touch(NULL, argv[i]) != UTILITY_MATTER_OK) {
             fprintf(stderr, "omnivault touch: cannot touch '%s': %s\n", argv[i], strerror(errno));
             return 1;
         }
@@ -196,8 +196,8 @@ static int applet_ls(int argc, char **argv) {
 static int applet_sanitize(int argc, char **argv) {
     (void)argc; (void)argv;
     printf("[Antimatter] Initializing decontamination chamber & purging cross-target residue...\n");
-    runepkg_antimatter_plunger(1);
-    runepkg_antimatter_purge();
+    utility_antimatter_plunger(1);
+    utility_antimatter_purge();
     printf("[Antimatter] ✅ Build environment sterilized and restored to pure baseline.\n");
     return 0;
 }

@@ -14,13 +14,13 @@
 #ifndef OMNI_STRATA_H
 #define OMNI_STRATA_H
 
-#include "runepkg_mirrormatter.h"
-#include "runepkg_neomatter.h"
-#include "runepkg_protomatter.h"
-#include "runepkg_redmatter.h"
-#include "runepkg_spinmatter.h"
-#include "runepkg_truematter.h"
-#include "runepkg_voidmatter.h"
+#include "utility_mirrormatter.h"
+#include "utility_neomatter.h"
+#include "utility_protomatter.h"
+#include "utility_redmatter.h"
+#include "utility_spinmatter.h"
+#include "utility_truematter.h"
+#include "utility_voidmatter.h"
 
 #ifdef __cplusplus
 extern "C" {

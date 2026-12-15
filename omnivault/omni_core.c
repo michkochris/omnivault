@@ -18,7 +18,7 @@
 #include "omnivault.h"
 #include "omni_cli.h"
 #include "omni_bridge.h"
-#include "runepkg_nullmatter.h"
+#include "utility_nullmatter.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>

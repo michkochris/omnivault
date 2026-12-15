@@ -162,6 +162,12 @@ int util_dvf_dispatch_args(int argc, char **argv) {
     return 0;
 }
 
-int main(int argc, char **argv) {
+int util_dvf_main(int argc, char **argv) {
     return util_dvf_dispatch_args(argc, argv);
 }
+
+#ifdef UTIL_DVF_STANDALONE_BUILD
+int main(int argc, char **argv) {
+    return util_dvf_main(argc, argv);
+}
+#endif

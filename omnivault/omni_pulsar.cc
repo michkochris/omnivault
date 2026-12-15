@@ -25,10 +25,10 @@
 #include "omni_bridge.h"
 
 extern "C" {
-#include "runepkg_archive_contracts.h"
-#include "runepkg_submatter.h"
-#include "runepkg_matter.h"
-#include "runepkg_rawmatter.h"
+#include "utility_archive_contracts.h"
+#include "utility_submatter.h"
+#include "utility_matter.h"
+#include "utility_rawmatter.h"
 }
 
 extern "C" int omni_pulsar_main(int argc, char **argv) {
@@ -53,7 +53,7 @@ extern "C" int omni_pulsar_main(int argc, char **argv) {
 
         runepkg_raw_fd_ctx_t fd_ctx;
         runepkg_stream_t file_stream;
-        runepkg_rawmatter_init_fd_stream(&file_stream, &fd_ctx, fd, 1, 0);
+        utility_rawmatter_init_fd_stream(&file_stream, &fd_ctx, fd, 1, 0);
 
         runepkg_tar_opts_t opts;
         std::memset(&opts, 0, sizeof(opts));
@@ -61,10 +61,10 @@ extern "C" int omni_pulsar_main(int argc, char **argv) {
         opts.max_total_bytes = 1024ULL * 1024ULL * 2048ULL; /* 2GB cumulative cap */
         opts.strip_leading_dot = 1;
 
-        runepkg_matter_status_t st = runepkg_submatter_extract_to_dir(&file_stream, target_dir, &opts, 0);
-        runepkg_rawmatter_close(&file_stream);
+        utility_matter_status_t st = utility_submatter_extract_to_dir(&file_stream, target_dir, &opts, 0);
+        utility_rawmatter_close(&file_stream);
 
-        if (st != RUNEPKG_MATTER_OK) {
+        if (st != UTILITY_MATTER_OK) {
             std::cerr << "[Pulsar] error: archive extraction failed with status code " << static_cast<int>(st) << "\n";
             return 1;
         }
@@ -88,13 +88,13 @@ extern "C" int omni_pulsar_main(int argc, char **argv) {
 
         runepkg_raw_fd_ctx_t fd_ctx;
         runepkg_stream_t file_stream;
-        runepkg_rawmatter_init_fd_stream(&file_stream, &fd_ctx, fd, 1, 0);
+        utility_rawmatter_init_fd_stream(&file_stream, &fd_ctx, fd, 1, 0);
 
         runepkg_tar_opts_t opts;
         std::memset(&opts, 0, sizeof(opts));
 
-        runepkg_matter_status_t st = runepkg_submatter_create_tar(src_dir, &file_stream, &opts);
-        runepkg_rawmatter_close(&file_stream);
+        utility_matter_status_t st = utility_submatter_create_tar(src_dir, &file_stream, &opts);
+        utility_rawmatter_close(&file_stream);
 
         if (st != RUNEPKG_MATTER_OK) {
             std::cerr << "[Pulsar] error: archive creation failed with status code " << static_cast<int>(st) << "\n";

@@ -1,0 +1,106 @@
+================================================================================
+OMNIVAULT ARCHITECTURAL SPECIFICATION: STATIC ZERO-DEPENDENCY NETWORK PRIMITIVE
+File:    omnivault/omnivault/static_zero_depends_horizon.txt
+Related: omnivault/omnivault/static_enhanced_zero_depends.txt
+License: GPLv3
+================================================================================
+
+1. EXECUTIVE PRINCIPLE: WHY "PRIMITIVE" IS THE EXACT RIGHT TERM
+--------------------------------------------------------------------------------
+In the Omnivault 5-layer architecture, networking is treated as a Self-Contained
+Fundamental Engine ("Primitive") rather than an external third-party dependency.
+
+  * Ownership Over Delegation:
+    Linking against libcurl surrenders connection lifecycle, buffer ownership,
+    timeout behavior, and build-system portability to a sprawling external tree
+    with transitive TLS, DNS, and compression dependencies. By eliminating
+    libcurl from both host builds and forge_musl/, Omnivault owns its network
+    stack end-to-end.
+
+  * Dual-Tier Execution Model:
+    - Layer 0 / Layer 1 Floor (WITH_CPP=0):
+      A pure ANSI C89 POSIX socket primitive built directly on getaddrinfo(),
+      socket(), connect(), send(), recv(), and poll(). Provides deterministic,
+      single-stream HTTP retrieval and basic socket I/O with zero C++ runtime
+      and zero heap bloat for bare-metal rescue and minimal initramfs targets.
+    - Layer 3 Heavy-Lifter Engine (WITH_CPP=1):
+      Expands behind the flat C ABI into omni_horizon.cc—a clean-room C++20,
+      RAII-driven, zero-copy epoll networking engine speaking HTTP/1.1 natively
+      and driving parallel multi-transfer repository streaming.
+
+2. THE CLEAN C89 / C++20 FFI BOUNDARY (omni_bridge.h & omnivault.h)
+--------------------------------------------------------------------------------
+Implementing full HTTP/1.1 keep-alive connection pooling, chunked transfer-encoding
+decoders, redirect chains, retry/backoff policy, and concurrent multi-stream
+multiplexing in pure C89 forces manual goto-cleanup ladders and fragile state
+machines. Conversely, exposing C++ types directly breaks C89 callers, standalone
+minimal builds, and foreign-language consumers.
+
+Omnivault resolves both constraints at the Tier 2 / Tier 3 boundary:
+
+  * Inside omni_horizon.cc (Tier 3 Pure C++20, -fno-exceptions -fno-rtti):
+    - RAII File Descriptor Guards: Every socket, epoll fd, and disk sink is
+      owned by deterministic scope-bound destructors, preventing descriptor
+      leaks across aborted transfers or partial reads.
+    - Zero-Copy Framing (std::span): HTTP response headers, status lines, and
+      chunked payload boundaries are parsed in-place over ring/slab buffers
+      without intermediate string copies.
+    - epoll Event Multiplexing & Worker Pool: Handles concurrent package
+      downloads, non-blocking timeouts, and keep-alive connection reuse across
+      repository mirrors.
+
+  * Across omni_bridge.h & omnivault.h (Tier 2 Flat extern "C" ABI):
+    - Pure C89 signatures, POD configuration structs, and integer status codes.
+    - Zero C++ exceptions or RTTI symbols cross the FFI seam; all internal errors
+      map cleanly to deterministic C89 error codes.
+    - Compatible with C89, C++20, Python (ctypes/cffi), and Rust (extern "C")
+      via libomnivault.so or static libomnivault.a.
+    - Compiler LTO Synergy: Clang ThinLTO (-flto=thin) and GCC LTO
+      (-flto=auto -fipa-pta -fdevirtualize-at-ltrans) inline and optimize across
+      the C89/C++20 boundary as a single whole-program unit.
+
+3. UNIFIED CONSUMERS ACROSS APPLETS & THE LINUX TRIFECTA
+--------------------------------------------------------------------------------
+One networking primitive powers both userland applets and all three downstream
+package managers without duplicating HTTP or socket logic:
+
+  * Omnivault Multicall & Standalone Applets:
+    - wget:   Single-file and batch HTTP retrieval using omni_horizon.cc (or
+              C89 socket fallback under WITH_CPP=0).
+    - httpd:  Lightweight embedded HTTP server backed by epoll multiplexing.
+    - ping:   Raw/ICMP and socket reachability diagnostics.
+
+  * Layer 2 Package Managers (The Linux Trifecta):
+    - runepkg / runas:      Parallel .deb payload and Release/Packages fetches.
+    - dvf / util_dvf:       Concurrent .rpm metadata and package streaming.
+    - pacfiend / crackpkg:  Parallel .pkg.tar.zst sync and mirror fetches.
+
+4. COMPACT HTTPS / TLS 1.3 ENCAPSULATION CONTRACT
+--------------------------------------------------------------------------------
+Plain POSIX sockets handle local CLFS build mirrors, LAN repositories, and
+plain HTTP endpoints with zero external libraries. When public HTTPS mirror
+support is required:
+
+  * Private Encapsulation Inside omni_horizon.cc:
+    A compact, static-friendly TLS 1.3 / X.509 library (such as BearSSL or
+    mbedTLS) is linked privately behind omni_horizon.cc.
+  * Zero Upstream ABI Churn:
+    Neither omni_bridge.h, omnivault.h, nor any C89 caller changes a single
+    function signature. Scheme dispatch (http:// vs https://) stays entirely
+    inside Tier 3, while WITH_CPP=0 remains strictly pure C89 POSIX sockets.
+
+5. TOOLCHAIN & STATIC MUSL HARDENING ALIGNMENT (forge_musl/)
+--------------------------------------------------------------------------------
+  * forge-musl.sh Scope:
+    Builds only x86_64-linux-musl-gcc/g++ and base decompression primitives
+    (zlib, xz, zstd). No libcurl tarball, headers, or libcurl.a exist anywhere
+    in forge_musl/.
+  * Compiler Hardening:
+    - C89 floor: -std=c89 -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Wpedantic
+                 -Werror -Wshadow -Wformat=2 -Wundef -Wstrict-aliasing=2
+    - C++20 FFI: -std=c++20 -fno-exceptions -fno-rtti -Wall -Wextra -Wpedantic
+                 -Werror -Wshadow -Wformat=2 -Wundef -Wstrict-aliasing=2
+  * Static Link Verification:
+    Both make musl-all (WITH_CPP=1) and make musl-all WITH_CPP=0 produce 100%
+    statically linked musl binaries with zero shared library dependencies.
+================================================================================
