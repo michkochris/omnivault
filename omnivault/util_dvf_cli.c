@@ -62,15 +62,15 @@ int util_dvf_dispatch_args(int argc, char **argv) {
 
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "-v") == 0 || strcmp(argv[i], "--verbose") == 0) {
-            g_dvf_verbose_mode = true;
+            g_dvf_verbose_mode = 1;
             fprintf(stderr, "[DVF-TRACE] Early verbose mode enabled\n");
         } else if (strcmp(argv[i], "-d") == 0 || strcmp(argv[i], "--debug") == 0) {
-            g_dvf_verbose_mode = true;
+            g_dvf_verbose_mode = 1;
             fprintf(stderr, "[DVF-DEBUG] Early debug mode enabled\n");
         } else if ((strcmp(argv[i], "-c") == 0 || strcmp(argv[i], "--config") == 0) && i + 1 < argc) {
             config_path = argv[++i];
         } else if (strcmp(argv[i], "--dry-run") == 0) {
-            g_dvf_dry_run = true;
+            g_dvf_dry_run = 1;
         } else if (strcmp(argv[i], "--print-config") == 0) {
             /* Handled early or in dispatch */
         } else if (strcmp(argv[i], "--print-config-file") == 0) {

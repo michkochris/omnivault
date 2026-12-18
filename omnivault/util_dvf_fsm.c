@@ -80,7 +80,7 @@ DvfState util_dvf_execute_transaction(DvfTransactionContext *ctx) {
     }
 
     util_dvf_fsm_transition(ctx, DVF_STATE_COMMITTED);
-    ctx->committed = true;
+    ctx->committed = 1;
     if (g_dvf_verbose_mode) {
         fprintf(stderr, "[DVF-COMMIT] Transaction successfully committed for %s.\n", ctx->package_name);
     }

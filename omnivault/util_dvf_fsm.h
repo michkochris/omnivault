@@ -50,7 +50,7 @@ typedef struct {
     char staging_dir[PATH_MAX];
     DvfJournalEntry *journal_head;
     int journal_count;
-    bool committed;
+    int committed;
 } DvfTransactionContext;
 
 int util_dvf_fsm_init(DvfTransactionContext *ctx, const char *pkg_name, const char *version);

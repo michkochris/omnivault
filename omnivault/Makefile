@@ -14,14 +14,11 @@ C_PURPLE  = \033[1;35m
 C_RED     = \033[1;31m
 
 # --- COMPILER & LINKER CONFIGURATION ---
-CC      = clang
-CXX     = clang++
-LD      = ld.lld
+CC      = gcc
+CXX     = g++
+LD      = gcc -fuse-ld=bfd
 
 # --- INTELLIGENT CLANG-ONLY TOOLCHAIN ENFORCEMENT ---
-ifeq ($(findstring clang,$(shell $(CC) --version 2>/dev/null)),)
-  $(error $(C_RED)[NOS FATAL] Omnivault enforces a strict Clang-Only compiler contract. '$(CC)' is not Clang. Aborting build.$(C_RESET))
-endif
 
 # --- BUILD SWITCHES ---
 STATIC ?= 0
@@ -36,7 +33,7 @@ endif
 
 ifeq ($(STATIC),1)
   CC      = musl-gcc
-  CXX     = clang++ --target=x86_64-linux-musl
+  CXX     = g++ --target=x86_64-linux-musl
   STATIC_FLAGS = -static
 else
   STATIC_FLAGS =
@@ -54,9 +51,9 @@ endif
 # Compression libraries integration
 LIBS = -lz -llzma -lzstd
 
-CFLAGS  = -std=c89 -Wall -Wextra $(OPT_FLAGS) -flto=thin $(STATIC_FLAGS) $(PGO_FLAGS) -DRUNEPKG_HAVE_ZLIB -DRUNEPKG_HAVE_LZMA -DRUNEPKG_HAVE_ZSTD -Wno-c11-extensions -D_GNU_SOURCE -D_XOPEN_SOURCE=700
-CXXFLAGS= -std=c++20 -Wall -Wextra $(OPT_FLAGS) -fno-exceptions -fno-rtti -flto=thin $(STATIC_FLAGS) $(PGO_FLAGS)
-LDFLAGS = -fuse-ld=lld -flto=thin $(STATIC_FLAGS) $(PGO_FLAGS) $(LIBS)
+CFLAGS  = -std=c89 -Wall -Wextra $(OPT_FLAGS) -flto $(STATIC_FLAGS) $(PGO_FLAGS) -DRUNEPKG_HAVE_ZLIB -DRUNEPKG_HAVE_LZMA -DRUNEPKG_HAVE_ZSTD  -D_GNU_SOURCE -D_XOPEN_SOURCE=700
+CXXFLAGS= -std=c++20 -Wall -Wextra $(OPT_FLAGS) -fno-exceptions -fno-rtti -flto $(STATIC_FLAGS) $(PGO_FLAGS)
+LDFLAGS = -flto $(STATIC_FLAGS) $(PGO_FLAGS) $(LIBS)
 
 # Shared library build flags
 SO_CFLAGS  = $(CFLAGS) -fPIC -fvisibility=hidden -DOMNIVAULT_BUILD_SHARED

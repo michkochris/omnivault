@@ -25,8 +25,8 @@ char *g_dvf_rpm_db_path = NULL;
 char *g_dvf_cache_dir = NULL;
 char *g_dvf_log_dir = NULL;
 char *g_dvf_repo_base_url = NULL;
-bool g_dvf_verbose_mode = false;
-bool g_dvf_dry_run = false;
+int g_dvf_verbose_mode = 0;
+int g_dvf_dry_run = 0;
 
 static char *trim_whitespace(char *str) {
     char *end;

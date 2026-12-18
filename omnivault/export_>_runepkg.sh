@@ -27,7 +27,7 @@ if command -v git >/dev/null 2>&1 && [ -d "$TARGET_DIR/../.git" ]; then
 fi
 
 # Clean obsolete utility_* state/storage/config/completion files from target
-rm -f "$TARGET_DIR"/utility_state.* "$TARGET_DIR"/utility_storage.* "$TARGET_DIR"/utility_config.* "$TARGET_DIR"/utility_completion.* "$TARGET_DIR"/utility_digest.* "$TARGET_DIR"/utility_util.* "$TARGET_DIR"/utility_pack.* "$TARGET_DIR"/utility_hash.* 2>/dev/null || true
+rm -f "$TARGET_DIR"/utility_state.* "$TARGET_DIR"/utility_storage.* "$TARGET_DIR"/utility_config.* "$TARGET_DIR"/utility_completion.* "$TARGET_DIR"/utility_digest.* "$TARGET_DIR"/runepkg_util.* "$TARGET_DIR"/runepkg_pack.* "$TARGET_DIR"/utility_hashtable.* 2>/dev/null || true
 
 copied_count=0
 for src in "$SCRIPT_DIR"/runepkg_*.c "$SCRIPT_DIR"/runepkg_*.h "$SCRIPT_DIR"/utility_*.c "$SCRIPT_DIR"/utility_*.h "$SCRIPT_DIR"/omni_state.* "$SCRIPT_DIR"/omni_storage.* "$SCRIPT_DIR"/omni_config.* "$SCRIPT_DIR"/omni_completion.*; do

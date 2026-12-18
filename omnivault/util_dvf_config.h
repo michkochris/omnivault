@@ -26,8 +26,8 @@ extern char *g_dvf_rpm_db_path;
 extern char *g_dvf_cache_dir;
 extern char *g_dvf_log_dir;
 extern char *g_dvf_repo_base_url;
-extern bool g_dvf_verbose_mode;
-extern bool g_dvf_dry_run;
+extern int g_dvf_verbose_mode;
+extern int g_dvf_dry_run;
 
 int util_dvf_config_init(const char *custom_config_path);
 void util_dvf_config_cleanup(void);
