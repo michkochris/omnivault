@@ -77,7 +77,8 @@ C_SOURCES   = omni_core.c omni_cli.c omni_solaris.c omni_orbit.c omni_vanguard.c
               omni_config.c utility_host.c omni_storage.c utility_hashtable.c utility_package.c \
               omni_completion.c omni_state.c runepkg_handle.c runepkg_crypto.c runepkg_install.c runepkg_cli.c \
               util_dvf_cli.c util_dvf_auto.c util_dvf_config.c util_dvf_db.c util_dvf_fsm.c util_dvf_rpm.c \
-              omni_ipc.c omni_broker.c omni_spawn.c omni_event_loop.c
+              omni_ipc.c omni_broker.c omni_spawn.c omni_event_loop.c \
+              omni_beacon.c omni_http_fsm.c omni_stream.c
 
 CXX_SOURCES = omni_nebula.cc omni_pulsar.cc omni_quasar.cc omni_horizon.cc \
               omni_ion.cc omni_titan.cc omni_index.cc omni_tui.cc
@@ -108,14 +109,14 @@ compile: .compile.stamp
 $(BIN_DIR)/$(TARGET_BIN): .compile.stamp
 	@mkdir -p $(BIN_DIR)
 	@printf "$(C_CYAN)$(C_BOLD)==> Linking master multi-call binary ($(TARGET_BIN))...$(C_RESET)\n"
-	@$(CXX) $(LDFLAGS) $(C_OBJS) $(CXX_OBJS) -o $(BIN_DIR)/$(TARGET_BIN)
+	@$(CXX) $(LDFLAGS) $(C_OBJS) $(CXX_OBJS) -o $(BIN_DIR)/$(TARGET_BIN) $(LIBS)
 
 binary: $(BIN_DIR)/$(TARGET_BIN)
 
 $(LIB_DIR)/$(TARGET_SO): .compile.stamp
 	@mkdir -p $(LIB_DIR) $(INC_DIR)
 	@printf "$(C_CYAN)$(C_BOLD)==> Linking shared systems library ($(TARGET_SO))...$(C_RESET)\n"
-	@$(CXX) $(SO_LDFLAGS) $(SO_C_OBJS) $(SO_CXX_OBJS) -o $(LIB_DIR)/$(TARGET_SO)
+	@$(CXX) $(SO_LDFLAGS) $(SO_C_OBJS) $(SO_CXX_OBJS) -o $(LIB_DIR)/$(TARGET_SO) $(LIBS)
 	@cp -f omnivault.h $(INC_DIR)/omnivault.h
 
 shared: $(LIB_DIR)/$(TARGET_SO)
@@ -137,7 +138,7 @@ standalone-execs: .compile.stamp applets-links
 	@printf "$(C_CYAN)$(C_BOLD)==> Compiling individual standalone applet executables into $(STANDALONE_DIR)/...$(C_RESET)\n"
 	@for applet in $(APPLETS); do \
 		printf "$(C_BLUE)  BUILD  standalone binary -> $$applet$(C_RESET)\n"; \
-		$(CXX) $(CXXFLAGS) $(LDFLAGS) $(C_OBJS) $(CXX_OBJS) -o $(STANDALONE_DIR)/$$applet; \
+		$(CXX) $(CXXFLAGS) $(LDFLAGS) $(C_OBJS) $(CXX_OBJS) -o $(STANDALONE_DIR)/$$applet $(LIBS); \
 	done
 	@printf "$(C_GREEN)==> Standalone applet executables staged successfully in $(STANDALONE_DIR)/.$(C_RESET)\n"
 
@@ -200,11 +201,21 @@ clean-all:
 	@printf "$(C_RED)==> Deep cleaning all intermediates, build_qemu/, and staging directory ($(INSTALL_DIR)/)...$(C_RESET)\n"
 	@rm -rf $(INSTALL_DIR) build_qemu *.o *.so.o *.a *.d *.profdata .compile.stamp omnivault libomnivault.so omni.profdata $(BIN_DIR)/default.profraw
 
+PREFIX ?= /usr
+
+install: all
+	@printf "$(C_BLUE)==> Installing Omnivault binaries and libraries to $(PREFIX)...$(C_RESET)\n"
+	@mkdir -p $(PREFIX)/bin $(PREFIX)/lib $(PREFIX)/include
+	@if [ -f $(BIN_DIR)/omnivault ]; then cp -f $(BIN_DIR)/omnivault $(PREFIX)/bin/omnivault && chmod 755 $(PREFIX)/bin/omnivault; fi
+	@if [ -f $(LIB_DIR)/libomnivault.so ]; then cp -f $(LIB_DIR)/libomnivault.so $(PREFIX)/lib/libomnivault.so && chmod 755 $(PREFIX)/lib/libomnivault.so; fi
+	@if [ -f omni_bridge.h ]; then cp -f omni_bridge.h $(PREFIX)/include/omni_bridge.h && chmod 644 $(PREFIX)/include/omni_bridge.h; fi
+	@printf "$(C_GREEN)==> Omnivault installation complete!$(C_RESET)\n"
+
 uninstall:
 	@printf "$(C_RED)==> Removing installed Omnivault binaries and libraries from $(PREFIX)...$(C_RESET)\n"
 	@rm -f $(PREFIX)/bin/omnivault
 	@rm -f $(PREFIX)/lib/libomnivault.so
-	@rm -f $(PREFIX)/include/omnivault.h
+	@rm -f $(PREFIX)/include/omni_bridge.h
 	@printf "$(C_GREEN)==> Uninstallation complete.$(C_RESET)\n"
 
-.PHONY: all compile binary shared applets applets-links standalone standalone-execs pgo bolt analyze clean clean-all uninstall
+.PHONY: all compile binary shared applets applets-links standalone standalone-execs pgo bolt analyze clean clean-all install uninstall

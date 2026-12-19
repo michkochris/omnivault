@@ -30,7 +30,7 @@ fi
 rm -f "$TARGET_DIR"/utility_state.* "$TARGET_DIR"/utility_storage.* "$TARGET_DIR"/utility_config.* "$TARGET_DIR"/utility_completion.* "$TARGET_DIR"/utility_digest.* "$TARGET_DIR"/runepkg_util.* "$TARGET_DIR"/runepkg_pack.* "$TARGET_DIR"/utility_hashtable.* 2>/dev/null || true
 
 copied_count=0
-for src in "$SCRIPT_DIR"/runepkg_*.c "$SCRIPT_DIR"/runepkg_*.h "$SCRIPT_DIR"/utility_*.c "$SCRIPT_DIR"/utility_*.h "$SCRIPT_DIR"/omni_state.* "$SCRIPT_DIR"/omni_storage.* "$SCRIPT_DIR"/omni_config.* "$SCRIPT_DIR"/omni_completion.*; do
+for src in "$SCRIPT_DIR"/runepkg_*.c "$SCRIPT_DIR"/runepkg_*.h "$SCRIPT_DIR"/utility_*.c "$SCRIPT_DIR"/utility_*.h "$SCRIPT_DIR"/omni_state.* "$SCRIPT_DIR"/omni_storage.* "$SCRIPT_DIR"/omni_config.* "$SCRIPT_DIR"/omni_completion.* "$SCRIPT_DIR"/omni_bridge.h "$SCRIPT_DIR"/omni_beacon.c "$SCRIPT_DIR"/omni_http_fsm.c "$SCRIPT_DIR"/omni_stream.c "$SCRIPT_DIR"/omni_horizon.cc; do
     if [ -f "$src" ]; then
         filename="$(basename "$src")"
         case "$filename" in

@@ -44,6 +44,9 @@ left_sources=(
     "utility_graymatter.c:0"
     "utility_nullmatter.c:0"
     "utility_psychic.c:0"
+    "omni_beacon.c:0"
+    "omni_http_fsm.c:0"
+    "omni_stream.c:0"
 )
 
 right_sources=(
