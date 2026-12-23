@@ -1,0 +1,430 @@
+================================================================================
+  OMNIVAULT / ARCH-UTILS — ZERO-DEPENDENCY GPLv3 LAYER 0 REWORK & REMASTER TRACE
+  File:      omnivault/omni_arch-utils-rework-remaster.txt
+  Date:      2026-12-19
+  License:   GPLv3 (Clean-Room ANSI C89, Static musl Ready, Zero External Libs)
+================================================================================
+
+0. EXECUTIVE SUMMARY (WHAT JUST HAPPENED)
+--------------------------------------------------------------------------------
+Layer 0 `arch-utils` inside `omnivault/` is now 100% ZERO-DEPENDENCY GPLv3 ANSI
+C89. Every single external compression dependency (-lz, -llzma, -lzstd) and
+every hidden `extern` global symbol leak has been permanently burned out of
+Layer 0.
+
+  * ZERO `#include <zlib.h>`, `<lzma.h>`, `<zstd.h>`
+  * ZERO `UTILITY_HAVE_ZLIB`, `UTILITY_HAVE_LZMA`, `UTILITY_HAVE_ZSTD`
+  * ZERO `RUNEPKG_HAVE_ZLIB`, `RUNEPKG_HAVE_LZMA`, `RUNEPKG_HAVE_ZSTD`
+  * ZERO `-lz`, `-llzma`, `-lzstd` in `Makefile` (`LIBS =`)
+  * ZERO `extern` global leaks (`g_target_*`, `g_system_install_root`,
+    `g_install_dir_internal`, `g_verbose_mode`)
+  * ZERO `fork()`/`execvp()` host-shell wrappers inside `libarchutils.a`
+  * ZERO `ULL`/`LL` non-C89 64-bit integer literals (uses `UTILITY_U64_C(hi, lo)`)
+  * 100% Stream-First: ONE clean-room incremental state-machine core per codec
+    feeds BOTH:
+      - Push pipeline: `utility_stream.c` (`utility_decomp_sink_t` -> HTTP /
+        `utility_net.c` / `utility_tri_pkg_deb.c` index sync & streaming)
+      - Pull pipeline: `utility_fluxmatter.c` (`utility_exomatter.c` `.deb`
+        installs, `tar`, `gzip`/`gunzip`/`zcat`, `xz`/`unxz`/`xzcat`,
+        `zstd`/`unzstd`/`zstdcat` via `utility_nullmatter.c`)
+
+Mandatory Compiler Gate Passed Across All 28 Layer 0 Units:
+  -std=c89 -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Wpedantic -Werror \
+  -Wshadow -Wundef -pthread
+
+
+================================================================================
+1. COMPLETE FILE CHANGE MANIFEST (PHASE 1 -> PHASE 5)
+================================================================================
+
+[NEW FILES CREATED IN omnivault/]
+  1. utility_deflate.h / utility_deflate.c
+     - Shared IEEE 802.3 CRC32 (`utility_crc32_update`)
+     - Streaming RFC 1951 & RFC 1952 GZIP/DEFLATE inflater (`utility_inflate_step`)
+       * Stored (BTYPE=00), Fixed Huffman (BTYPE=01), Dynamic Huffman (BTYPE=10)
+       * 32 KB sliding LZ77 window, zero over-read into GZIP trailer
+       * Full GZIP flags (FEXTRA, FNAME, FCOMMENT, FHCRC) + concatenated members
+       * Mandatory CRC32 + ISIZE verification on EOF flush
+     - Streaming LZ77 hash-chain + Fixed Huffman GZIP/DEFLATE encoder
+       (`utility_deflate_step`)
+     - Verified byte-for-byte against real GNU `/usr/bin/gzip -1/-6/-9`, multi-
+       member `cat a.gz b.gz`, and `gzip -t` / `gzip -dc` on our encoder output.
+
+  2. utility_xz.h / utility_xz.c
+     - Pure C89 CRC-64-ECMA (`utility_crc64_ecma_update`) using `UTILITY_U64_C`
+     - Streaming XZ 1.0.4 container + LZMA2 + LZMA range decoder
+       (`utility_xz_dec_init/step/destroy`)
+       * Hard 64 MB dictionary OOM cap (`UTILITY_XZ_MAX_DICT_SIZE`)
+       * Block checks: NONE (0x00), CRC32 (0x01), CRC64-ECMA (0x04),
+         SHA-256 (0x0A, reusing `utility_digestion.h`)
+       * Constant-memory SHA-256 Index record verification
+       * Concatenated `.xz` streams + 4-byte stream padding
+       * x86 (0x04) & ARM64 (0x0A) BCJ branch filter decoders (1-byte output
+         safe via `bcj_ready` tracking); unsupported filters return
+         `UTILITY_XZ_ERR_UNSUPPORTED` -> `UTILITY_ERR_PROTOCOL`
+     - Streaming spec-valid `.xz` packer (`utility_xz_enc_init/step`): LZMA2
+       uncompressed chunks + CRC64-ECMA + valid Index + Footer
+     - Verified byte-for-byte against 32 real `python3 lzma` vectors (presets
+       0/3/6/9, NONE/CRC32/CRC64/SHA256, x86 BCJ on `/bin/sh` ELF with 1-byte
+       input and 7-byte output buffers, concatenated streams, and official
+       `lzma.decompress()` verifying our `.xz` packer output).
+
+  3. utility_zstd.h / utility_zstd.c  (REWRITTEN FROM SCRATCH, ZERO libzstd)
+     - Pure C89 streaming `xxHash64` (`utility_xxh64_init/update/final`) using
+       `UTILITY_U64_C` (zero `ULL` literals)
+     - Streaming RFC 8878 ZSTD decoder (`utility_zstd_dec_init/step/destroy`)
+       * Hard 64 MB window OOM cap (`UTILITY_ZSTD_MAX_WINDOW`)
+       * Skippable frames (`0x184D2A50..0x184D2A5F`) + multi-frame streams
+       * Frame Header Descriptor, Window Descriptor, FCS (0/1/2+256/4/8 bytes)
+       * Rejects non-zero external `Dictionary_ID` cleanly (`UTILITY_ERR_PROTOCOL`)
+       * Raw, RLE, and Compressed blocks (128 KB max block size)
+       * Literals: Raw, RLE, 1-stream & 4-stream Huffman (both direct 4-bit
+         weights and 2-state interleaved FSE-compressed weights), Treeless
+       * Sequences: Predefined, RLE, custom FSE (`FSE_readNCount` w/ zero-skip
+         & -1 prob), and Repeat modes; exact RFC 8878 repeat-offset state
+         machine including `ll == 0` rules (`rep[1]`, `rep[2]`, `rep[0] - 1`)
+       * Mandatory low-32-bit `xxHash64` content checksum verification on EOF
+     - Streaming spec-valid ZSTD packer (`utility_zstd_enc_init/step`): auto
+       RLE/Raw block framing + `xxHash64` content checksum
+     - FD-to-FD convenience wrappers `utility_zstd_decompress_fd()` and
+       `utility_zstd_compress_fd()` implemented strictly on the clean-room core
+
+  4. utility_exec.c  (SPLIT OUT OF Layer 0 -> Upper-Layer Only!)
+     - Holds the 5 host-shell `fork()`/`execvp()` command-runner functions
+       (`utility_util_execute_command*`) + telemetry progress bar moved out of
+       `utility_utilities.c`.
+     - Compiled into `omnivault` (`C_SOURCES`), EXCLUDED from `libarchutils.a`
+       (`LAYER0_SOURCES`) and EXCLUDED by `export_>_arch-utils.sh`.
+
+[MODIFIED FILES IN omnivault/]
+  - utility_portable.h
+      Added pure ISO C89 `UTILITY_U64_C(hi, lo)` and `UTILITY_I64_C(hi, lo)`.
+  - utility_stream.h / utility_stream.c
+      Purged external headers; wired `UTILITY_CODEC_GZIP`, `UTILITY_CODEC_XZ`,
+      and `UTILITY_CODEC_ZSTD` using heap-allocated `codec_state` (safe for
+      musl's 128 KB pthread stacks). `utility_decomp_codec_available()` now
+      returns `1` for RAW, GZIP, XZ, and ZSTD.
+  - utility_fluxmatter.h / utility_fluxmatter.c
+      Purged external headers; wired GZIP, XZ, and ZSTD into both
+      `utility_fluxmatter_open_decompress()` and `utility_fluxmatter_compress_stream()`.
+      `utility_fluxmatter_has_codec()` now returns `1` for RAW, GZIP, XZ, ZSTD.
+  - utility_antimatter.h / utility_antimatter.c
+      Removed ALL 6 `extern char *g_target_*` / `g_system_install_root` /
+      `g_install_dir_internal` globals. Added explicit cfg/env/state APIs:
+        * utility_antimatter_purge_env()
+        * utility_antimatter_purge_cfg()
+        * utility_antimatter_plunger_cfg()
+        * utility_antimatter_purge_state()
+        * utility_antimatter_plunger_state()
+        * utility_antimatter_validate_payload_arch()
+      Kept backward-compatible `utility_antimatter_purge()` / `plunger()`.
+  - utility_package.c
+      Removed unused `extern int g_verbose_mode;`.
+  - utility_defensive.c
+      Replaced external `utility_util_error`/`utility_util_security_blocked`
+      calls with local static `stderr` helpers (zero undefined internal symbols).
+  - utility_utilities.h / utility_utilities.c
+      Removed block-scope `extern char *g_system_install_root`, moved `fork()`/
+      `execvp()` wrappers into `utility_exec.c`, added `utility_util_set_verbose()`,
+      `utility_util_get_verbose()`, `utility_log_init_ex()`.
+  - utility_nullmatter.c
+      Upgraded `gzip`/`xz`/`zstd` applets to support BOTH streaming compress
+      (`gzip -c`, `xz -c`, `zstd -c`) AND decompress (`-d`/`-dc`, `gunzip`,
+      `zcat`, `unxz`, `xzcat`, `unzstd`, `zstdcat`), plus `tar --zstd`.
+  - Makefile
+      * `LIBS =` (empty — zero `-lz`, `-llzma`, `-lzstd`)
+      * Added `utility_deflate.c`, `utility_xz.c`, `utility_exec.c` to `C_SOURCES`
+      * Upgraded `LAYER0_CFLAGS` with `-Wshadow -Wundef`
+      * Expanded `LAYER0_SOURCES` to all 28 pure C89 Layer 0 modules
+      * Added targets:
+          - `make libarchutils.a`
+          - `make arch-utils`        (standalone multi-call Layer 0 binary)
+          - `make STATIC=1 arch-utils` (static musl-gcc build!)
+          - `make audit-layer0`      (`nm -u` forbidden-symbol audit gate)
+          - `make test-layer0`       (Tests 1-12 standalone suite)
+          - `make test-zstd-real`    (cross-checks against host `zstd -1/-3/-19`)
+  - omni_build_columns.sh
+      Added `utility_exec.c`, `utility_deflate.c`, `utility_xz.c` to `right_sources`.
+  - export_>_arch-utils.sh
+      Added `utility_exec.*` to the exclusion/cleanup list so host-shell
+      wrappers never leak into standalone `arch-utils`.
+  - test_layer0.c
+      Expanded to Tests 1-12 covering GZIP/DEFLATE, XZ/LZMA2+BCJ, ZSTD RFC 8878
+      + xxHash64, 1-byte chunk splits, truncation/checksum/window-cap/dict-id
+      rejection, and end-to-end `.deb` installs with `.tar.xz` and `.tar.zst`.
+
+
+================================================================================
+2. THE CANONICAL 28 LAYER 0 SOURCE UNITS (libarchutils.a)
+================================================================================
+Any downstream repo linking Layer 0 `libarchutils.a` needs ONLY these 28 `.c`
+files (+ their matching `.h` headers, `utility_portable.h`, `utility_matter.h`,
+`utility_archive_contracts.h`, `utility_tri_pkg_internal.h`):
+
+  [Core Config, State, Streaming & Net]
+    1. utility_config.c
+    2. utility_state.c
+    3. utility_stream.c
+    4. utility_http_fsm.c
+    5. utility_net.c
+  [Tri-Distro Package Engine]
+    6. utility_tri_pkg.c
+    7. utility_tri_pkg_deb.c
+    8. utility_tri_pkg_rpm.c
+    9. utility_tri_pkg_alpm.c
+  [Crypto, Defense, Host & Antimatter]
+   10. utility_digestion.c
+   11. utility_defensive.c
+   12. utility_host.c
+   13. utility_antimatter.c
+  [Zero-Dep Clean-Room GPLv3 Codecs]
+   14. utility_deflate.c
+   15. utility_xz.c
+   16. utility_zstd.c
+  [Clean-Room Matter Filesystem / Archive / Multi-Call Engine]
+   17. utility_truematter.c
+   18. utility_rawmatter.c
+   19. utility_neomatter.c
+   20. utility_voidmatter.c
+   21. utility_mirrormatter.c
+   22. utility_spinmatter.c
+   23. utility_darkmatter.c
+   24. utility_fluxmatter.c
+   25. utility_oddmatter.c
+   26. utility_submatter.c
+   27. utility_exomatter.c
+   28. utility_nullmatter.c
+
+Standalone CLI Entrypoints linking `libarchutils.a`:
+  - `arch_utils_main.c`  -> produces standalone `arch-utils` binary
+  - `test_layer0.c`      -> produces standalone `test_layer0` verifier
+
+
+================================================================================
+3. KALI WSL STEP-BY-STEP REPO SYNC, BUILD, AUDIT & GIT PUSH RUNBOOK
+================================================================================
+
+Assume your local multi-repo root in Kali WSL is e.g. `~/repos/` with:
+  ~/repos/omnivault/omnivault/
+  ~/repos/arch-utils/arch-utils/
+  ~/repos/runepkg/runepkg/
+  ~/repos/util_dvf/util_dvf/
+  ~/repos/Echelon/echelon_init/
+
+(If your folder paths differ, override via env vars:
+  ARCH_UTILS_DIR=... RUNEPKG_DIR=... UTIL_DVF_DIR=... ECHELON_DIR=...)
+
+--------------------------------------------------------------------------------
+STEP A: COPY DOWNLOADED omnivault/ INTO YOUR KALI WSL omnivault REPO
+--------------------------------------------------------------------------------
+  1. Unzip the downloaded workspace ZIP from Chrome.
+  2. Sync ONLY the `omnivault/` folder into your Kali WSL omnivault repo:
+       rsync -av --delete /path/to/unzipped/omnivault/ ~/repos/omnivault/omnivault/
+       (Drop `--delete` if you have local untracked scratch files you want to keep!)
+  3. Verify `omnivault/` Layer 0 build, audit, and real ZSTD cross-test FIRST:
+       cd ~/repos/omnivault/omnivault
+       make clean
+       make libarchutils.a arch-utils audit-layer0 test-layer0
+       make test-zstd-real
+  4. Verify STATIC MUSL build (zero dynamic libs, bare-metal initramfs proof):
+       make clean
+       make STATIC=1 arch-utils audit-layer0 test-layer0 test-zstd-real
+       ldd ./arch-utils    # MUST print: "not a dynamic executable" / "statically linked"!
+       file ./arch-utils   # MUST show: "statically linked"
+  5. Verify full `omnivault` suite build (if clang/clang++ installed):
+       make clean-all
+       make all            # Zero -lz, -llzma, -lzstd needed!
+
+--------------------------------------------------------------------------------
+STEP B: EXPORT & VERIFY REPO #1 — `arch-utils` (LAYER 0 MASTER)
+--------------------------------------------------------------------------------
+  cd ~/repos/omnivault/omnivault
+  bash ./export_\>_arch-utils.sh --force
+
+  NOW INSPECT `~/repos/arch-utils/Makefile` (or `arch-utils/arch-utils/Makefile`)!
+  MANUAL CHECKLIST FOR `arch-utils` REPO'S MAKEFILE:
+    [ ] Remove `-lz`, `-llzma`, `-lzstd` from `LIBS` / `LDFLAGS`
+    [ ] Remove `-DUTILITY_HAVE_ZLIB`, `-DUTILITY_HAVE_LZMA`, `-DUTILITY_HAVE_ZSTD`
+    [ ] Add `utility_deflate.c` and `utility_xz.c` to `SRCS` (keep `utility_zstd.c`)
+    [ ] Make sure `utility_exec.c` is NOT in `arch-utils` (exporter excludes it)
+    [ ] Ensure `CFLAGS` includes:
+          -std=c89 -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Wpedantic -Werror -Wshadow -Wundef -pthread
+    [ ] Optional: copy the `libarchutils.a`, `arch-utils`, `audit-layer0`,
+        `test-layer0`, and `test-zstd-real` rules from `omnivault/Makefile`!
+
+  TEST `arch-utils` REPO BEFORE PUSH:
+    cd ~/repos/arch-utils/arch-utils
+    make clean
+    make STATIC=1 arch-utils audit-layer0 test-layer0 test-zstd-real
+    ldd ./arch-utils
+
+--------------------------------------------------------------------------------
+STEP C: EXPORT & VERIFY REPO #2 — `runepkg`
+--------------------------------------------------------------------------------
+  cd ~/repos/omnivault/omnivault
+  bash ./export_\>_runepkg.sh --force
+
+  MANUAL CHECKLIST FOR `runepkg` REPO'S MAKEFILE / BUILD:
+    [ ] Add `utility_deflate.c`, `utility_xz.c`, `utility_zstd.c`, AND
+        `utility_exec.c` (if runepkg calls `utility_util_execute_command*`) to
+        `runepkg`'s `C_SOURCES`!
+    [ ] Remove `-lz`, `-llzma`, `-lzstd` and `RUNEPKG_HAVE_*` / `UTILITY_HAVE_*`
+        from `runepkg/Makefile` (runepkg now inherits clean-room codecs!).
+    [ ] Check for any old `utility_antimatter.c` callers in `runepkg`:
+        - Old `utility_antimatter_purge()` and `utility_antimatter_plunger()`
+          still work (backward-compatible wrappers remain), OR you can migrate
+          to `utility_antimatter_purge_cfg(&cfg, ...)` for cleaner zero-global
+          calls.
+    [ ] Build & smoke test:
+        cd ~/repos/runepkg/runepkg
+        make clean && make
+        ldd ./runepkg   # Confirm NO libz.so, NO liblzma.so, NO libzstd.so!
+
+--------------------------------------------------------------------------------
+STEP D: EXPORT & VERIFY REPO #3 — `util_dvf`
+--------------------------------------------------------------------------------
+  *** IMPORTANT HEADS-UP ON `export_>_util_dvf.sh` ***
+  `export_>_util_dvf.sh` currently excludes `utility_config.*` and
+  `utility_state.*` (lines 30 & 37) from older days before Layer 0 unified on
+  `utility_config.h` and `utility_state.h`.
+  Because `utility_stream.c`, `utility_net.c`, and `utility_antimatter.c` now
+  `#include "utility_config.h"` / `"utility_state.h"`, if `util_dvf` compiles
+  any of those Layer 0 modules:
+    - Either copy `utility_config.c/.h` and `utility_state.c/.h` into `util_dvf`
+      (and remove them from the `rm -f` / `case` skip in `export_>_util_dvf.sh`),
+    - OR keep `util_dvf`'s `Makefile` compiling only the `utility_*` files it
+      actually links (plus `utility_deflate.c`, `utility_xz.c`, `utility_zstd.c`,
+      and `utility_exec.c` if it calls `utility_util_execute_command*`).
+
+  RUN EXPORT & CHECKLIST FOR `util_dvf`:
+    cd ~/repos/omnivault/omnivault
+    bash ./export_\>_util_dvf.sh --force
+
+    [ ] Add `utility_deflate.c`, `utility_xz.c`, `utility_zstd.c` (+ `utility_exec.c`
+        if needed) to `util_dvf/Makefile`
+    [ ] Remove `-lz`, `-llzma`, `-lzstd` and `UTILITY_HAVE_*` flags from `util_dvf/Makefile`
+    [ ] Build & verify:
+        cd ~/repos/util_dvf/util_dvf
+        make clean && make
+        ldd ./util_dvf  # Confirm NO libz.so, NO liblzma.so, NO libzstd.so!
+
+--------------------------------------------------------------------------------
+STEP E: EXPORT & VERIFY REPO #4 — `Echelon` (INITRAMFS / PID 1)
+--------------------------------------------------------------------------------
+  cd ~/repos/omnivault/omnivault
+  bash ./export_\>_echelon.sh --force
+
+  MANUAL CHECKLIST FOR `Echelon` REPO'S MAKEFILE:
+    [ ] Add `utility_deflate.c`, `utility_xz.c`, `utility_zstd.c`, and
+        `utility_exec.c` (if `omni_core`/`omni_cli` calls `utility_util_execute_command*`)
+        to `Echelon`'s `Makefile` / build script
+    [ ] Remove `-lz`, `-llzma`, `-lzstd` and `UTILITY_HAVE_*` flags
+    [ ] Note: `export_>_echelon.sh` cleans `utility_config.*` and `utility_state.*`
+        on line 27, then re-copies `utility_*.c` and `utility_*.h` on line 30 —
+        so `utility_config.*`, `utility_state.*`, `utility_deflate.*`,
+        `utility_xz.*`, `utility_zstd.*`, and `utility_exec.*` WILL be present
+        in `Echelon/echelon_init/`!
+    [ ] Build Echelon (especially static musl initramfs target) and verify:
+        cd ~/repos/Echelon
+        make clean && make STATIC=1
+        ldd <echelon_binary>   # MUST be statically linked with ZERO external libs!
+
+--------------------------------------------------------------------------------
+STEP F: GIT COMMIT & PUSH ORDER (RECOMMENDED BOTTOM-UP)
+--------------------------------------------------------------------------------
+Always verify `git status` and `git diff --stat` in each repo before pushing:
+
+  1. arch-utils  (Layer 0 foundation)
+       cd ~/repos/arch-utils
+       git status
+       git add -A
+       git commit -m "Layer 0 zero-depends GPLv3 remaster: clean-room C89 GZIP/XZ+BCJ/ZSTD codecs, purge extern globals"
+       git push
+
+  2. omnivault   (Master unified workspace)
+       cd ~/repos/omnivault
+       git status
+       git add -A
+       git commit -m "Zero-depends GPLv3 Layer 0 remaster: internal GZIP/XZ+BCJ/ZSTD, utility_exec split, static musl arch-utils"
+       git push
+
+  3. runepkg     (Downstream Debian/tri-distro pkg manager)
+       cd ~/repos/runepkg
+       git status
+       git add -A
+       git commit -m "Sync zero-depends Layer 0 arch-utils codecs (drop -lz/-llzma/-lzstd)"
+       git push
+
+  4. util_dvf    (Downstream Fedora/RPM manager)
+       cd ~/repos/util_dvf
+       git status
+       git add -A
+       git commit -m "Sync zero-depends Layer 0 arch-utils codecs (drop -lz/-llzma/-lzstd)"
+       git push
+
+  5. Echelon     (Bare-metal initramfs / PID 1)
+       cd ~/repos/Echelon
+       git status
+       git add -A
+       git commit -m "Sync zero-depends static musl Layer 0 codecs into echelon_init"
+       git push
+
+
+================================================================================
+4. QUICK TROUBLESHOOTING CHEAT SHEET (IF ANY DOWNSTREAM REPO FAILS TO LINK)
+================================================================================
+
+SYMPTOM 1: `undefined reference to utility_inflate_init / utility_deflate_init / utility_crc32_update`
+  FIX: Add `utility_deflate.c` to that repo's Makefile `C_SOURCES`!
+       (Note: `utility_xz.c` also calls `utility_crc32_update` from `utility_deflate.c`.)
+
+SYMPTOM 2: `undefined reference to utility_xz_dec_init / utility_xz_enc_init`
+  FIX: Add `utility_xz.c` to that repo's Makefile `C_SOURCES`!
+
+SYMPTOM 3: `undefined reference to utility_zstd_dec_init / utility_zstd_enc_init`
+  FIX: Add `utility_zstd.c` to that repo's Makefile `C_SOURCES`!
+
+SYMPTOM 4: `undefined reference to utility_util_execute_command` (or `_capture`, `_in_dir`, `_with_progress`, `_update_progress_bar`)
+  FIX: Add `utility_exec.c` to that upper-layer repo's `C_SOURCES`!
+       (These 5 host-shell `fork()/execvp()` helpers were intentionally split
+       out of `utility_utilities.c` so Layer 0 `libarchutils.a` stays 100% pure.)
+
+SYMPTOM 5: `undefined reference to utility_tri_cfg_init` or missing `utility_config.h` / `utility_state.h`
+  FIX: Ensure `utility_config.c/.h` and `utility_state.c/.h` are copied and
+       listed in that repo's `C_SOURCES` (check `export_>_util_dvf.sh` note above).
+
+SYMPTOM 6: `musl-gcc: command not found` when running `make STATIC=1 ...`
+  FIX on Kali/Debian WSL:
+       sudo apt update && sudo apt install -y musl-tools zstd xz-utils
+
+SYMPTOM 7: Testing `arch-utils` against real Debian/Ubuntu/Arch packages on Kali
+  Quick one-liner real-world torture tests once built:
+    # 1. Host zstd levels -1, -3, -19 + our packer verified by host zstd:
+    make test-zstd-real
+
+    # 2. Real Debian .deb from /var/cache/apt/archives/ (data.tar.xz or data.tar.zst):
+    ./arch-utils ar t /var/cache/apt/archives/*.deb | head -n 5
+    ./arch-utils tar -tJf /path/to/real_data.tar.xz | head -n 10
+    ./arch-utils tar -tf  /path/to/real_data.tar.zst | head -n 10
+
+    # 3. Verify zero dynamic external library links:
+    readelf -d ./arch-utils | grep NEEDED || echo "100% STATIC ZERO-DEPENDS!"
+
+
+================================================================================
+5. ARCHITECTURAL INVARIANTS TO PRESERVE GOING FORWARD
+================================================================================
+  1. Never add `#include <zlib.h>`, `<lzma.h>`, or `<zstd.h>` back to Layer 0.
+  2. Never add `extern` mutable globals to any `utility_*.c` in `LAYER0_SOURCES`;
+     pass explicit `const utility_tri_cfg_t *cfg` or context structs instead.
+  3. Never use `ULL`/`LL` integer suffixes in C89 files; always use
+     `UTILITY_U64_C(hi, lo)` from `utility_portable.h`.
+  4. Always heap-allocate large codec structs (`utility_inflate_t`,
+     `utility_deflate_t`, `utility_xz_dec_t`, `utility_xz_enc_t`,
+     `utility_zstd_dec_t`, `utility_zstd_enc_t`) so `musl`'s 128 KB pthread
+     stacks never overflow.
+  5. Keep `make audit-layer0 && make test-layer0` green before every `git push`.
+
+================================================================================
+  END OF TRACE — GPLv3 IS THE PLATINUM SHIELD. SHIP IT CLEAN.
+================================================================================

@@ -1,0 +1,230 @@
+================================================================================
+  PICKUP CHECKPOINT & DEVELOPMENT SPEC — PACFIEND (MANAGER) + CRACKPKG (BUILDER)
+  File:      omnivault/pacfiend_development.txt
+  Date:      2026-12-21
+  Author:    Chris Michko <michkochris@gmail.com>
+  Layer:     Layer 2 (built strictly atop Layer 0 `arch-utils` / `libarchutils.a`)
+  License:   GNU General Public License v3.0 (GPLv3)
+================================================================================
+
+0. CANONICAL IDENTITY & MISSION (READ FIRST ON PICKUP)
+--------------------------------------------------------------------------------
+`pacfiend` + `crackpkg` form the Arch Linux / ALPM third pillar of the
+Omnivault Tri-Distro ecosystem, sharing the exact same zero-dependency Layer 0
+(`arch-utils` / `libarchutils.a`) substrate as `runepkg`+`runas` (Debian) and
+`dvf`+`util_dvf` (Fedora/RPM):
+
+  +-----------+------------------+---------------------------------------------+
+  | Pillar    | Binary Manager   | Companion Source Builder                    |
+  +-----------+------------------+---------------------------------------------+
+  | Debian    | `runepkg`        | `runas` (Debian .dsc / debhelper forge)     |
+  | Fedora/RPM| `dvf`            | `util_dvf` (RPM / SRPM / .spec builder)     |
+  | Arch/ALPM | `pacfiend`       | `crackpkg` (ROOT-capable GPLv3 makepkg)     |
+  +-----------+------------------+---------------------------------------------+
+
+  * `pacfiend` (ALPM Binary Package Manager):
+      Zero-external-dependency, high-speed Arch Linux package manager built on
+      Layer 0 `arch-utils`. Reads/syncs Arch `.db` tarballs (`core.db`,
+      `extra.db`, `multilib.db`), syncs host `/var/lib/pacman/local/` into
+      binary `pkginfo.bin` + `autocomplete.bin`, resolves dependencies, enforces
+      the 4-gate pre-write shield, and installs/removes/upgrades `.pkg.tar.{zst,xz,gz}`
+      packages atomically with LIFO rollback.
+
+  * `crackpkg` (ROOT-Capable GPLv3 `makepkg` / `PKGBUILD` Source Builder):
+      Clean-room GPLv3 replacement for Arch's `makepkg` (analogous to `runas`
+      and `util_dvf`), specifically engineered to be **ROOT-capable by design**:
+      - Upstream `makepkg` hard-refuses to execute when `geteuid() == 0`,
+        breaking automated root builds in CLFS/Runar bootstrap chroots,
+        containerized toolchains, cross-arch sysroots, and Echelon `/INIT`
+        recovery environments.
+      - `crackpkg` allows controlled root execution (with explicit policy/config
+        flags, sysroot isolation, and optional privilege drop when a build user
+        IS desired), parses `PKGBUILD` recipes, fetches & checksum-verifies
+        `source=()` arrays via Layer 0 `utility_net` + `utility_digestion`,
+        resolves `makedepends`/`depends`, runs `prepare()`/`build()`/`check()`/
+        `package()` (including split packages `package_<subpkg>()`), generates
+        `.PKGINFO` + `.BUILDINFO` + `.MTREE`, and packs standards-compliant
+        `.pkg.tar.zst` / `.pkg.tar.xz` archives directly consumable by both
+        `pacfiend` and upstream `pacman`.
+
+IMPORTANT DESIGN DISCIPLINE (ZERO LEGACY BAGGAGE):
+  Because `pacfiend` and `crackpkg` start from a completely clean slate AFTER
+  the 2026-12-21 Master Cleanup:
+    - ZERO `omni_*` naming leakage inside `pacfiend_*` or `crackpkg_*`.
+    - ZERO `*_matter.h` forwarding shims or inverted Layer 0 -> Layer 2 headers.
+    - Layer 0 (`arch-utils`) stays cleanly isolated in `layer0/` on export.
+    - Config cascades cleanly from Layer 0 `/etc/arch-utils/arch-utils-config`
+      -> `/etc/pacfiend/pacfiendconfig` (and `/etc/crackpkg/crackpkg.conf`).
+    - Transaction & build states are driven by Layer 0 `utility_sm_t`.
+
+
+1. CURRENT STATUS REPORT (EXACT SNAPSHOT AS OF 2026-12-21)
+--------------------------------------------------------------------------------
+  * Layer 2 Code (`pacfiend_*`, `crackpkg_*`):
+      0 source files created yet in `omnivault/` — clean slate ready for Phase 1.
+      GitHub repository name & GPLv3 README claimed and committed upstream.
+
+  * Layer 0 (`arch-utils`) Substrate ALREADY BUILT & READY:
+      1. `utility_config.h`:
+         - `UTILITY_DISTRO_ARCH` (= 2) already defined.
+         - `UTILITY_DEFAULT_ARCH_DIR` = `"/srv/lib/pacfiend_dir/pacfiend_db"`
+           already wired into `utility_tri_cfg_resolve_paths()` ->
+           `pkginfo.bin`, `autocomplete.bin`, `installed/`, `cache/`.
+         - `utility_tri_cfg_load_stack()` ready for cascading config overlay.
+         - `utility_tri_cfg_check_live_root()` ready for Gate 1 live-root latch.
+      2. `utility_tri_pkg_alpm.c`:
+         - Priority 3 Arch ALPM backend (`g_utility_tri_alpm_ops`, `"arch-alpm"`)
+           already registered under `utility_tri_pkg_get_ops(UTILITY_DISTRO_ARCH)`
+           and cleanly stubbed (`UTILITY_ERR_NOT_IMPLEMENTED`).
+         - Entrypoints already declared in `utility_tri_pkg.h`:
+           `UTILITY_PKG_FORMAT_ALPM`, `utility_tri_pkg_alpm_inspect()`,
+           `utility_tri_pkg_alpm_extract()`, `utility_tri_pkg_alpm_vercmp()`.
+      3. Zero-Dependency Codecs & Transport (100% of Arch's modern formats!):
+         - `utility_zstd.{c,h}`: Pure C89 Zstandard (`.pkg.tar.zst`, `.db.tar.zst`)!
+         - `utility_xz.{c,h}`: Pure C89 XZ/LZMA2 (`.pkg.tar.xz`, `.db.tar.xz`)!
+         - `utility_deflate.{c,h}`: Pure C89 Gzip/Deflate (`.pkg.tar.gz`, `.db.tar.gz`)!
+         - `utility_stream.{c,h}`: 16 KB constant-memory push-sink pipeline +
+           `utility_sha256_sink_t` + `utility_line_sink_t`.
+         - `utility_net.{c,h}` + `utility_h2.{c,h}` + `utility_h3.{c,h}`:
+           Parallel Arch mirror downloader with `.part` resume & SHA-256 check.
+         - `utility_state.{c,h}`: Zero-heap table-driven `utility_sm_t` FSM engine.
+         - `utility_tri_pkg_check_elf_arch()`: Pre-write ELF `e_machine` shield
+           (extendable for Arch arch names: `x86_64`, `aarch64`, `riscv64`, `any`).
+
+
+2. ARCHITECTURAL BLUEPRINT — LAYER 0 + LAYER 2 MODULE LAYOUT
+--------------------------------------------------------------------------------
+A. LAYER 0 COMPLETION (`omnivault/utility_tri_pkg_alpm.c`):
+  1. ALPM Archive Support (`.pkg.tar.{zst,xz,gz}`):
+     - Probe magic bytes -> select `utility_decomp_codec_t` (ZSTD / XZ / GZIP).
+     - Stream decompressed bytes through Layer 0 POSIX USTAR/PAX tar reader:
+       * Parse `.PKGINFO` (`pkgname`, `pkgver`, `pkgdesc`, `arch`, `size`,
+         `depend`, `optdepend`, `conflict`, `provides`, `replaces`, `backup`).
+       * Verify `.MTREE` (optional gzipped mtree entry metadata).
+       * Skip metadata dotfiles (`.PKGINFO`, `.MTREE`, `.BUILDINFO`, `.INSTALL`)
+         when extracting payload files to `dest_dir`.
+       * Apply Gate 4 pre-write ELF `e_machine` check before touching disk.
+  2. ALPM Repository Sync DB Parser (`core.db`, `extra.db`, `multilib.db`):
+     - Arch `.db` files are compressed tarballs containing `<pkg>-<ver>/desc`
+       (and optional `files`) entries in `%SECTION%\nvalue\n\n` format:
+       `%FILENAME%`, `%NAME%`, `%BASE%`, `%VERSION%`, `%DESC%`, `%CSIZE%`,
+       `%ISIZE%`, `%SHA256SUM%`, `%PGPSIG%`, `%ARCH%`, `%DEPENDS%`, `%PROVIDES%`,
+       `%CONFLICTS%`, `%REPLACES%`.
+     - Stream-parse `%SECTION%` entries directly into Layer 0's sorted
+       `pkginfo.bin` + `autocomplete.bin` binary indexes (`alpm_sync_index` &
+       `alpm_index_from_file`).
+  3. True `alpm_pkg_vercmp()` in `utility_tri_pkg_alpm_vercmp()`:
+     - Implement exact `libalpm` epoch:pkgver-pkgrel comparison semantics
+       (identical to upstream `vercmp`, separate from Debian `dpkg` tilde rules).
+  4. Add ALPM unit tests to `omnivault/test_layer0.c`.
+
+B. `pacfiend` — LAYER 2 ALPM BINARY PACKAGE MANAGER (PURE C89 CORE):
+  Planned clean module layout inside `omnivault/`:
+    - `pacfiend_config.{c,h}`:
+        Cascades `/etc/arch-utils/arch-utils-config` -> `/etc/pacfiend/pacfiendconfig`
+        (plus optional `pacman.conf` mirrorlist reader `/etc/pacman.d/mirrorlist`)
+        using `utility_tri_cfg_load_stack()`.
+    - `pacfiend_storage.{c,h}`:
+        Host sync from `/var/lib/pacman/local/<pkg>-<ver>/{desc,files}` into
+        `/srv/lib/pacfiend_dir/pacfiend_db/`, plus installed ownership ledger &
+        hook/scriptlet records (`.INSTALL` `pre_install`/`post_install`/etc.).
+    - `pacfiend_state.{c,h}`:
+        Transactional install/remove/upgrade FSM powered directly by Layer 0
+        `utility_sm_t` + `utility_sm_rule_t`, with `flock()` DB lock, staging
+        directory, `.pacnew`/`.pacsave` backup-file preservation, and LIFO
+        rollback journal on error/SIGINT.
+    - `pacfiend_completion.{c,h}`:
+        Thin wrapper over Layer 0 `utility_autocomplete_prefix()` + installed
+        package prefix lookup.
+    - `pacfiend_cli.{c,h}`:
+        Supports both familiar Arch short flags (`-S`, `-Sy`, `-Syu`, `-Ss`,
+        `-R`, `-Rs`, `-Q`, `-Qi`, `-Ql`, `-Qo`, `-U`) AND clean long subcommands
+        (`sync`, `update`, `install`, `remove`, `upgrade`, `search`, `query`,
+        `inspect`, `print-config`).
+    - Optional Tier 2 C++20 extensions (`pacfiend_ext_resolver.cc`,
+      `pacfiend_ext_security.cc`) linked via a clean `pacfiend_ffi.h` — ONLY
+      for heavy dependency/conflict SAT/DAG solving & GPG/PGP keyring checks.
+
+C. `crackpkg` — ROOT-CAPABLE GPLv3 `makepkg` SOURCE BUILDER (SIBLING TO `runas`):
+  Planned clean module layout inside `omnivault/`:
+    - `crackpkg_engine.hpp` / `crackpkg_main.cc` (or pure C89 core + C++20 forge
+      matching `runas_main.cc` + `runepkg_ext_building.cc`).
+  Core capabilities required for v1.0:
+    1. **ROOT-Capable Execution Model (Key Differentiator)**:
+       - Never aborts on `geteuid() == 0`.
+       - Explicit execution modes controlled by config / CLI:
+           * `--as-root` (default when invoked as root in chroot/CLFS/container)
+           * `--drop-user <user>` (optional privilege drop for multi-user hosts)
+           * `--sysroot <path>` / `--target=<triplet>` (cross-arch staging)
+       - Normalizes `pkgdir` file ownership (`root:root` unless preserved) so
+         packaged `.pkg.tar.zst` archives have clean reproducible tar metadata
+         without requiring `fakeroot` when already running as root!
+    2. **PKGBUILD Parser & Controlled Executor**:
+       - Evaluates `PKGBUILD` metadata (`pkgname` single or array for split
+         packages, `pkgbase`, `pkgver`, `pkgrel`, `epoch`, `arch`, `url`,
+         `license`, `depends`, `makedepends`, `checkdepends`, `optdepends`,
+         `provides`, `conflicts`, `replaces`, `backup`, `options`, `install`,
+         `source`, `sha256sums` / `b2sums` / `md5sums`).
+       - Uses `omniash` / POSIX `/bin/sh` or `bash` in a controlled build
+         environment (`srcdir`, `pkgdir`, `CARCH`, `CHOST`, `CFLAGS`,
+         `CXXFLAGS`, `LDFLAGS`, `MAKEFLAGS`, `CPPFLAGS`, `PKGDEST`, `SRCDEST`).
+    3. **Zero-Depends Source Fetch & Integrity Pipeline**:
+       - Downloads HTTP/HTTPS/FTP `source=()` entries via Layer 0 `utility_net`
+         (`utility_repo_download_multiple()`) with parallel fetch & resume.
+       - Verifies `sha256sums=()` via Layer 0 `utility_sha256_sink_t` (`SKIP`
+         honored cleanly).
+       - Unpacks `.tar.{zst,xz,gz}` sources via Layer 0 internal codecs (zero
+         external `bsdtar`/`curl` mandatory dependency for standard tarballs!).
+    4. **Dependency & Build Pipeline (`runas`-parity commands)**:
+       - `crackpkg sync` / `update` (delegates to `pacfiend` DB).
+       - `crackpkg fetch [PKGBUILD]` (download & verify `source=()`).
+       - `crackpkg prepare [PKGBUILD]` (extract + run `prepare()` + `pkgver()`).
+       - `crackpkg deps [PKGBUILD]` (inspect / auto-install `makedepends` +
+         `depends` via `pacfiend`, guarded by cross-arch host-protection check).
+       - `crackpkg build [PKGBUILD]` (full pipeline: fetch -> verify -> prepare
+         -> `build()` -> optional `check()` -> `package()` / `package_<split>()`
+         -> strip/compress docs per `options=()` -> generate `.PKGINFO` +
+         `.BUILDINFO` + `.MTREE` -> emit `.pkg.tar.zst`).
+       - `crackpkg install [PKGBUILD]` (build + hand off `.pkg.tar.zst` directly
+         to `pacfiend -U` / `pacfiend install`).
+       - `crackpkg printsrcinfo` (emit `.SRCINFO` for AUR compatibility).
+
+
+3. STANDALONE EXPORT & BUILD CONTRACT (MATCHING `runepkg` + `runas`)
+--------------------------------------------------------------------------------
+When ready to export out of `omnivault/` into the standalone GitHub repository:
+  1. Create `omnivault/Makefile.pacfiend` (modeled directly on `Makefile.runepkg`):
+     - `TOOLCHAIN ?= auto` (GCC/Clang auto-detection).
+     - `LAYER0_DIR := $(if $(wildcard layer0/utility_config.c),layer0,.)`.
+     - Build order:
+         1) `[layer0] libarchutils.a` (strict ANSI C89, zero external deps)
+         2) `[pacfiend]` binary manager (`pacfiend_*.c` + optional Tier 2 ext)
+         3) `[crackpkg]` ROOT-capable source builder (`crackpkg_main.cc` + ext)
+  2. Create canonical exporter `omnivault/export_>_pacfiend.sh`:
+     - Exports `utility_*.{c,h}` -> `$TARGET_DIR/layer0/`.
+     - Exports `pacfiend_*.{c,cc,h,hpp}` + `crackpkg_*.{c,cc,h,hpp}` -> `$TARGET_DIR/`.
+     - Copies `Makefile.pacfiend` -> `$TARGET_DIR/Makefile`.
+     - Purges any `omni_*`, `runepkg_*`, `util_dvf_*`, or flat `utility_*` files.
+  3. Register `pacfiend` (and `crackpkg`) in `omnivault/Makefile`,
+     `omnivault/omni_core.c`, `omnivault/omni_build_columns.sh`, and
+     `omnivault/ztestsuite/run_full_verification.sh`.
+
+
+4. RECOMMENDED PICKUP SEQUENCE (FIRST SESSION BACK)
+--------------------------------------------------------------------------------
+  Step 1: Implement `utility_tri_pkg_alpm.c` in Layer 0 (`.PKGINFO` + `.db`
+          tarball parser + `alpm_pkg_vercmp` + Zstd/XZ/Gzip tar extract + tests
+          in `test_layer0.c`). Verify with `make audit-layer0 test-layer0`.
+  Step 2: Build pure C89 `pacfiend` core (`config`, `storage`, `state` via
+          `utility_sm_t`, `completion`, `cli`) and test host sync against
+          `/var/lib/pacman/local/` + `.pkg.tar.zst` install into a safe
+          `/tmp/arch-utils-sysroot` target root.
+  Step 3: Build `crackpkg` ROOT-capable `PKGBUILD` forge, verify building a
+          real minimal C `PKGBUILD` as `UID 0` into a valid `.pkg.tar.zst`, and
+          install it with `pacfiend` into the sysroot.
+  Step 4: Wire `Makefile.pacfiend` + `export_>_pacfiend.sh` and run a clean
+          staging export + `ldd` zero-bloat audit before pushing to GitHub.
+
+================================================================================
+  END OF PICKUP SPEC — pacfiend_development.txt
+================================================================================

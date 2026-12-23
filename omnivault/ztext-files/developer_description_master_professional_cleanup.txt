@@ -1,0 +1,85 @@
+================================================================================
+  DEVELOPER DESCRIPTION — MASTER ARCHITECTURE & PROFESSIONAL CLEANUP
+  File:      developer_description_master_professional_cleanup.txt
+  Date:      2026-12-21
+  Scope:     Layer 0 (`arch-utils`) -> Upper Layers (`omnivault`, `Echelon`,
+             `runepkg`, `util_dvf`, `pacfiend`)
+  Rule:      INSPECT ACTUAL CODE FIRST. ZERO BEHAVIOR REGRESSIONS.
+  License:   GNU General Public License v3.0 (GPLv3)
+================================================================================
+
+0. ARCHITECTURAL TRUTH (READ BEFORE TOUCHING ANY FILE)
+--------------------------------------------------------------------------------
+1. `arch-utils` (`libarchutils.a`) IS PERMANENT LAYER 0:
+   - `arch-utils` is no longer a helper owned by `runepkg`. It is the shared,
+     zero-dependency ANSI C89 substrate ("spider web") feeding upward into
+     `omnivault`, `Echelon`, `runepkg`, `util_dvf`, and `pacfiend`.
+   - `utility_config` and `utility_state` inside `arch-utils` are the master,
+     interwoven config and state engines for the entire ecosystem.
+
+2. CONFIG INHERITANCE & OVERRIDING IS INTENTIONAL:
+   - `/etc/arch-utils/arch-utils-config` holds Layer 0 master defaults and
+     arch-utils-specific key-value pairs.
+   - Upper layers are expected to override Layer 0 defaults with their own
+     domain configs (`echelon-config`, `omnivault-config`, `runepkgconfig`).
+   - It is completely acceptable for `Echelon` or `omnivault` to have their own
+     domain config/state modules (`echelon_config.c`, `omni_config.c`, etc.)
+     inside their own layers.
+
+3. THE ACTUAL PROBLEM TO FIX (EXPORT LEAKAGE & HISTORICAL REMNANTS):
+   - Because `arch-utils` was originally born inside `runepkg`, the current
+     `runepkg` tree and export pipeline are polluted with:
+       (a) Leaked `omni_*` files exported out of `omnivault` that do not belong
+           in a standalone `runepkg` repository (e.g., `omni_horizon.cc`,
+           `omni_beacon.c`, `omni_http_fsm.c`, `omni_state.*`, `omni_stream.c`,
+           and `runepkg`-specific files still wearing `omni_` names).
+       (b) ~30 redundant `runepkg_*matter.h` compatibility shims left over from
+           the migration to `utility_*matter.h`.
+       (c) Loose, unorganized `utility_*` files dumped flat alongside
+           `runepkg_*` files, making it look like repeated implementations
+           instead of a clean Layer 0 dependency.
+
+
+================================================================================
+1. WHAT `runepkg` MUST LOOK LIKE WHEN INSPECTED & COMPILED
+================================================================================
+
+When a developer runs `ls` or `make` inside standalone `runepkg`:
+
+  1. CLEAR BUILD ORDER:
+     - Step 1: `arch-utils` (`libarchutils.a`) builds (or links) cleanly first
+       as a self-contained Layer 0 unit (isolated in its own `layer0/`
+       directory, never mixed flat into `runepkg`'s root).
+     - Step 2: Clean, readable, domain-pure `runepkg_*` C89 files compile
+       against `libarchutils.a` (`make runepkg` -> Tier 1 pure C89).
+     - Step 3: Optional Tier 2 C++20 FFI extensions (`runepkg_ext_*`) and
+       companion `runas` compile cleanly on top (`make all`).
+
+  2. ZERO LEAKAGE & ZERO SHIM CLUTTER:
+     - ZERO `omni_*` files in standalone `runepkg`.
+     - ZERO `runepkg_*matter.h` forwarding shims — `runepkg_*` sources include
+       Layer 0 `utility_*.h` headers directly via `-Ilayer0`.
+     - ZERO duplicate implementations of HTTP FSM, state machines, streams,
+       compression, or hashing outside `arch-utils`.
+
+
+================================================================================
+2. MANDATORY VERIFICATION GATE (ZERO REGRESSIONS)
+================================================================================
+
+  [ ] 1. Layer 0 (`libarchutils.a`):
+         `make libarchutils.a audit-layer0 test-layer0` (all 17 tests pass)
+  [ ] 2. Standalone `runepkg` Tier 1 (C89) & Tier 2 (C++20 FFI + `runas`):
+         `make clean runepkg` and `make all` under both GCC and Clang
+         `ldd runepkg runas` confirms zero external shared libraries
+         `./runepkg --print-config` resolves Layer 0 -> `runepkgconfig` cleanly
+  [ ] 3. Export Hygiene Check:
+         `ls` in exported `runepkg` shows ZERO `omni_*` files and ZERO
+         `runepkg_*matter.h` shims
+  [ ] 4. Full `omnivault` Master Suite:
+         `make test-titan-dag` (39/39 pass)
+         `./ztestsuite/run_full_verification.sh` (all 55 applets pass)
+
+================================================================================
+  END OF FILE — DEVELOPER DESCRIPTION & MASTER CLEANUP CONTRACT
+================================================================================

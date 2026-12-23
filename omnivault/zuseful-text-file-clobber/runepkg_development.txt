@@ -1,0 +1,42 @@
+================================================================================
+  DEVELOPMENT SPEC & ARCHITECTURAL BASE — RUNEPKG (DEBIAN PACKAGE MANAGER)
+  File:      omnivault/runepkg_development.txt
+  Date:      2026-12-21
+  Author:    Chris Michko <michkochris@gmail.com>
+  Layer:     Layer 2 (built strictly atop Layer 0 `arch-utils` / `libarchutils.a`)
+  License:   GNU General Public License v3.0 (GPLv3)
+================================================================================
+
+0. CANONICAL IDENTITY & MISSION
+--------------------------------------------------------------------------------
+`runepkg` is the zero-dependency Debian package manager (alongside companion
+source builder `runas`), forming Pillar 1 of the Omnivault Tri-Distro ecosystem.
+It compiles against standalone Layer 0 (`layer0/` / `libarchutils.a`), featuring
+Tier 1 pure C89 core and Tier 2 C++20 FFI extensions.
+
+
+1. CURRENT STATUS & GAP ANALYSIS
+--------------------------------------------------------------------------------
+  A. Accomplished Milestones:
+     - All leaked `omni_*` files and `runepkg_*matter.h` compatibility shims purged.
+     - Standalone export structure established with isolated `layer0/` directory.
+     - Build verification: 100% success under GCC and Clang (Tier 1 + Tier 2).
+
+  B. Identified Gaps & Unification Opportunities with Layer 0:
+     - While `runepkg` consumes `utility_tri_pkg_deb.c` and `utility_tri_pkg_dep.c`,
+       some configuration and state handling can be further unified with Layer 0's
+       master `utility_config` and `utility_state` engines to eliminate any
+       remaining redundant parsing logic.
+     - Full adoption of the generic `utility_tri_pkg_get_ops(UTILITY_DISTRO_DEBIAN)`
+       vtable across all installation and inspection workflows.
+
+
+2. ARCHITECTURAL LAYER 0 DEPENDENCIES
+--------------------------------------------------------------------------------
+  - Config: Cascades `/etc/arch-utils/arch-utils-config` -> `/etc/runepkg/runepkgconfig`.
+  - State: Driven by table-driven FSM (`utility_sm_t`).
+  - Net: Download jobs managed by `utility_net` + `utility_http_fsm`.
+  - Compression & Archive: Decompression (`zstd`, `xz`, `gz`) + SVR4 CPIO / ar.
+================================================================================
+  END OF DEVELOPMENT SPEC — runepkg_development.txt
+================================================================================

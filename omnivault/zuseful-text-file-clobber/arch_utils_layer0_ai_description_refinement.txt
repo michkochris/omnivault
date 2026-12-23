@@ -1,0 +1,131 @@
+Hello Gemini Neon 4,
+
+Today we are working on `arch-utils`—and it's a big milestone because today we are fulfilling its core purpose as the permanent Layer 0 tri-distro substrate.
+
+There are several AI-generated specification `.txt` files sitting in the `omnivault` source directory (`arch-utils`, `runepkg`, `util_dvf`, `pacfiend`, plus `ccc-archgate.txt` which I will also drop into the source tree). Treat THIS document as my authoritative human developer specification for this phase; if any older AI-generated file conflicts on flag names or paths, this spec wins.
+
+================================================================================
+1. HARD LAYER 0 CONSTRAINTS (NON-NEGOTIABLE)
+================================================================================
+- `arch-utils` (`libarchutils.a`) MUST remain pure ANSI C89, zero external
+  shared libraries (no libcurl, libssl, libz, libxml2), static `musl`-ready,
+  and strictly unidirectional (ZERO `runepkg_*` or `omni_*` includes).
+- `arch-utils` already has the HTTP/1.1 -> HTTP/2 -> HTTP/3 ladder and
+  clean-room tri-distro decompression (`ar`, `tar`, `cpio`, `gzip`, `xz`,
+  `zstd`, `sha256`, `md5`). Build strictly on top of these Layer 0 primitives.
+
+================================================================================
+2. TRI-DISTRO GENERIC CLI SURFACE
+================================================================================
+Add generic tri-distro package management commands to `arch-utils`:
+  - `arch-utils deb-pkg  [options] <subcommand>`
+  - `arch-utils rpm-pkg  [options] <subcommand>`
+  - `arch-utils arch-pkg [options] <subcommand>`
+
+Core subcommands / options:
+  `--sync`, `--update`, `--extract`, `--install`, `--uninstall` (and `-i`,
+  `--target=<arch>:<triplet>`, `--root=<dir>`, `--config=<path>`).
+
+================================================================================
+3. MASTER `arch-utils-config` & OVERLAP PHILOSOPHY
+================================================================================
+Copy the proven configuration engine features from `runepkgconfig` into
+`/etc/arch-utils/arch-utils-config`:
+  - Tilde expansion (`~`), command expansion, and shell environment variable
+    overrides.
+  - Master keys:
+      `arch-utils_dir`, `control_dir`, `build_dir`, `target_arch`,
+      `install_dir`, `arch-utils_db`, `target_sysroot`, `target_pkgs`,
+      `clean_up`, `md5_checks`, `dpkg_host`, `rpm_host`, `pacman_host`,
+      and optional `gpg_check`.
+  - Default tri-distro repo definitions (Debian, Fedora, Arch Linux) structured
+    just like `runepkgconfig`.
+
+STRICT CONFIG & PATH RULES:
+  1. NEVER use `/var/lib` anywhere—ALWAYS `/srv/lib`.
+  2. NEVER hardcode `runepkgconfig` as an override inside `arch-utils` C code.
+     Layer 0 stays generic; upper-layer tools (`runepkg`, `util_dvf`,
+     `pacfiend`) responsibly overlap/override shared paths (like setting
+     `*_db` to `/srv/lib/runepkg_dir/runepkg_db`) from their own layer.
+  3. Separate distro databases cleanly into subdirectories under
+     `arch-utils_db/` (`deb/`, `rpm/`, `arch/`) so cross-distro syncs never
+     collide.
+  4. `install_dir` dual-entry pattern in the default config:
+     - Keep `# install_dir = /` commented out by default.
+     - Keep an active alternate `install_dir` uncommented by default.
+     - Whenever installing to an alternate `install_dir` or `--target` sysroot
+       (e.g., `/mnt/arch-utils/<profile>`), `arch-utils` MUST automatically
+       re-anchor and create the package DB inside that target sysroot
+       (`<sysroot>/srv/lib/arch-utils_dir/arch-utils_db/...`), never touching
+       the host root DB at `/srv/lib/arch-utils_dir/`.
+  5. Keep the Live-Root Latch (`utility_tri_cfg_check_live_root()`) active by
+     default so live `/` installs require explicit opt-in.
+
+================================================================================
+4. BINARY-NEUTRAL DB, AUTOCOMPLETE & ARCHGATE (`psychic` + `antimatter`)
+================================================================================
+Drawing from `ccc-archgate.txt` and `runepkg`'s proven design:
+  - Upgrade repo metadata (`repo_pkginfo.bin`), installed package tracking
+    (`installed_pkg.bin`), and the `mmap()` tab-autocomplete index
+    (`autocomplete.bin`) to be strictly **binary-neutral**:
+      * Portable C89 fixed-width types (`utility_portable.h`, no raw `long` or
+        serialized pointers).
+      * Explicit 8-byte struct alignment/padding with compile-time `sizeof`
+        checks.
+      * Canonical little-endian byte order.
+      * 16-byte file header (`magic`, `version`, `record_size`, `record_count`)
+        validated before `mmap()`.
+  - House the `mmap()` autocomplete query engine in Layer 0 so `arch-utils`,
+    `runepkg`, `dvf`, `pacfiend`, and `omniash` all inherit instant tab
+    completion transparently.
+  - Enforce strict binary sniffing via `utility_psychic` (symlink/FHS/host
+    compatibility) and `utility_antimatter` (ArchGate pre-write ELF `e_machine`
+    shield) on every install.
+
+================================================================================
+5. PROFESSIONAL UI & UPPER-LAYER THEME HOOK
+================================================================================
+- Copy `runepkg`'s clean `update` / progress output layout almost verbatim,
+  **WITHOUT the Viking runes**.
+- `arch-utils`'s own personality is crisp, professional white-hat styling:
+  light blue, cyan, and white ANSI colors.
+- Expose a simple Layer 0 UI theme struct (`utility_ui_theme_t` for banner,
+  glyph prefixes, and ANSI color slots) so `runepkg` (Viking runes),
+  `util_dvf` (Vamped Dandified Yum), and `pacfiend` can plug their own art
+  style and personality into the exact same Layer 0 output engine without
+  duplicating code.
+
+================================================================================
+6. SEQUENTIAL ROLLOUT & MANDATORY 3-STAGE TEST FLOW
+================================================================================
+Because thoroughly testing across WSL distros takes time (my main host is
+WSL Kali Linux), we build and prove ONE distro at a time:
+  1. `arch-utils deb-pkg` FIRST -> then verify `runepkg` on top of it.
+  2. `arch-utils rpm-pkg` / `util_dvf` SECOND (on WSL Fedora).
+  3. `arch-utils arch-pkg` / `pacfiend` THIRD (on WSL Arch).
+
+MANDATORY 3-STAGE `deb-pkg` TEST FLOW (using package `file` + deps + FHS):
+  Stage 1 — Alternate `amd64` install location:
+    Install `file` to an alt-root, verify the installed `file` binary
+    architecture with `file` itself, and verify `ld` symlink existence and
+    execution.
+  Stage 2 — Cross-arch `arm64` sysroot:
+    Run `arch-utils deb-pkg --target=arm64:aarch64-linux-gnu update -i file`.
+    Verify it installs cleanly into `/mnt/arch-utils/<profile>` with its own
+    re-anchored DB at `/mnt/arch-utils/<profile>/srv/lib/arch-utils_dir/...`,
+    completely isolated from host `/srv/lib/arch-utils_dir/`.
+  Stage 3 — Live root `/` rescue install:
+    Install `file` to `/` (with Live-Root Latch explicitly unlocked) and verify
+    the binary and `ld` symlink. Remember `arch-utils` follows a rescue-first
+    tooling model—prioritizing that installed packages work reliably, while
+    `utility_psychic` keeps root installs compatible with an up-to-date host
+    Linux system.
+
+================================================================================
+7. FINAL VERIFICATION GATE
+================================================================================
+Do not mark this phase complete until:
+  - `make libarchutils.a audit-layer0 test-layer0` passes with 0 warnings and
+    0 forbidden external symbols.
+  - `ldd` confirms zero external shared libraries.
+  - `ztestsuite/run_full_verification.sh` remains 100% green.

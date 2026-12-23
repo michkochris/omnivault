@@ -1,0 +1,123 @@
+================================================================================
+OMNIVAULT ECHELON INIT — ARCHITECTURAL SPECIFICATION (updated_echelon_spec.txt)
+================================================================================
+License:     GPLv3 (Clean-Room Implementation)
+Toolchain:   Pure C89 + C++20 (-fno-exceptions -fno-rtti) + Clang LTO + Static musl
+Target:      Omnivault Multicall Binary (/INIT -> omni_solaris, service/titan -> omni_titan)
+
+--------------------------------------------------------------------------------
+1. HARD ARCHITECTURAL CONSTRAINTS (DO NOT VIOLATE)
+--------------------------------------------------------------------------------
+The following legacy SysV / bloated patterns are STRICTLY BANNED:
+  - NO /etc/init.d/ scripts.
+  - NO monolithic /etc/echelon/rc.boot shell script.
+  - NO /bin/sh invocation to launch services (use direct execve() only).
+  - NO PID files in /var/run or /run (track child PIDs in memory + pidfd).
+  - NO sleep-based polling loops for service readiness or dependencies.
+  - NO stdio (printf/fprintf/perror) or heap allocation (malloc/calloc) in Tier 1.
+  - NO <iostream>, exceptions, or RTTI in Tier 2.
+  - NO runtime state written to /etc (all live state/sockets go in /run/echelon/).
+
+--------------------------------------------------------------------------------
+2. TIER 1: METAL FLOOR — omni_solaris.c (/INIT, PID 1)
+--------------------------------------------------------------------------------
+Language:    Strict ANSI C89 / ISO C90
+Memory:      Zero heap allocation (malloc-free), raw write(2) logging only.
+Entry Point: int omni_solaris_main(int argc, char **argv)
+FFI Call:    extern int omni_titan_daemon(void); (defined in omni_titan.cc)
+
+Responsibilities:
+  1. Virtual FS Bootstrap (when getpid() == 1):
+     - Mount proc     -> /proc (MS_NOSUID | MS_NOEXEC | MS_NODEV)
+     - Mount sysfs    -> /sys  (MS_NOSUID | MS_NOEXEC | MS_NODEV)
+     - Mount devtmpfs -> /dev  (MS_NOSUID, "mode=0755")
+     - Mount tmpfs    -> /run  (MS_NOSUID | MS_NODEV, "mode=0755")
+     - Treat errno == EBUSY as success (kernel/initramfs may pre-mount).
+     - Create /run/echelon (0755) for Tier 2 runtime socket and state.
+
+  2. Atomic Signal Handling:
+     - Block SIGCHLD, SIGTERM, SIGINT via sigprocmask(SIG_BLOCK) before
+       installing handlers to eliminate the check-then-pause race condition.
+     - Use sigsuspend(&wait_mask) in the main PID 1 loop.
+     - SIGCHLD handler: non-blocking waitpid(-1, &status, WNOHANG) loop,
+       preserving errno. If reaped pid == g_titan_pid, set g_titan_died = 1.
+     - SIGTERM -> g_shutdown_mode = 1 (Poweroff).
+     - SIGINT  -> g_shutdown_mode = 2 (Reboot / Ctrl-Alt-Del).
+
+  3. Tier 2 Fault Isolation & Respawn:
+     - Fork before calling omni_titan_daemon() so Tier 2 crashes/OOM cannot
+       kill PID 1. Reset signal mask in child before entering Tier 2.
+     - If Tier 2 dies, respawn with 1s backoff up to MAX_TITAN_CRASHES (5).
+     - If crash limit is exceeded, fork a rescue shell: /bin/omniash
+       (fallback: /bin/sh) via setsid() + execve().
+
+  4. Shutdown Sequence:
+     - Send SIGTERM to g_titan_pid.
+     - If PID 1: kill(-1, SIGTERM) -> sleep(2) -> kill(-1, SIGKILL) -> sync()
+       -> reboot(RB_POWER_OFF or RB_AUTOBOOT) -> infinite pause() loop.
+       NEVER return from main() as PID 1 (causes kernel panic).
+     - If non-PID 1 (test mode): waitpid(g_titan_pid) and return 0.
+
+--------------------------------------------------------------------------------
+3. TIER 2: UPPER ECHELON — omni_titan.cc (Parallel DAG Supervisor & CLI)
+--------------------------------------------------------------------------------
+Language:    C++20 (-fno-exceptions -fno-rtti), zero <iostream> (use POSIX I/O,
+             dprintf, write, std::string_view, std::array, std::vector).
+Entry Points:
+  - extern "C" int omni_titan_daemon(void);
+  - extern "C" int omni_titan_main(int argc, char **argv);
+
+Dual-Mode Architecture:
+  1. Daemon Mode (omni_titan_daemon / `titan --daemon`):
+     - Owns the service DAG, child PIDs, pidfds, and readiness pipes.
+     - Listens on Unix domain socket: /run/echelon/titan.sock (SOCK_STREAM).
+     - Single epoll_wait() event loop multiplexing:
+         * Control socket connections (FdKind::ControlSock)
+         * Child process exits via syscall(SYS_pidfd_open, pid, 0) (FdKind::PidFd)
+           [Note: use raw syscall for static musl compatibility.]
+         * Daemon readiness pipes (FdKind::ReadyPipe)
+
+  2. Client Mode (`service {list|start|stop|status} [service_name]`):
+     - Short-lived CLI. Connects to /run/echelon/titan.sock.
+     - Sends flat POD struct:
+         struct TitanRequest { ControlOp op; char target[64]; };
+     - Reads plain-text status response from socket, writes to stdout, exits.
+
+Service Definition Format (/etc/echelon/services/*.svc):
+  - Plain key=value text files (lines starting with '#' ignored).
+  - Keys:
+      name=<service_name>
+      type=oneshot | longrun
+      exec=<absolute_path> [args...]   # Tokenized directly into execve() argv
+      after=<dep1>,<dep2>,...          # Optional comma-separated dependencies
+      ready_fd=<int >= 3>              # Optional FD for readiness notification
+
+Parallel DAG Execution:
+  - Build integer-indexed adjacency list (dependents) + unmet_deps counter.
+  - On boot, launch all services with unmet_deps == 0 in parallel.
+  - Service transitions to Ready when:
+      * Oneshot: exits with status 0 (caught via pidfd in epoll).
+      * Longrun with ready_fd: writes >= 1 byte to ready_fd (caught in epoll).
+      * Longrun without ready_fd: immediately after fork/execve.
+  - On Ready: decrement unmet_deps on all dependents; launch any reaching 0.
+
+--------------------------------------------------------------------------------
+4. BUILD & CLANG-LTO FFI RULES (FOR ANDROID STUDIO / MAKEFILE)
+--------------------------------------------------------------------------------
+  - C89 TU (omni_solaris.c):  clang -std=c89 -Wall -Wextra -O2 -flto=thin
+  - C++20 TU (omni_titan.cc): clang++ -std=c++20 -fno-exceptions -fno-rtti
+                              -Wall -Wextra -O2 -flto=thin
+  - Link:                     static musl libc with -flto=thin.
+  - FFI Boundary:             Strictly extern "C" functions and flat POD types.
+
+--------------------------------------------------------------------------------
+5. NON-PID 1 VERIFICATION CHECKLIST
+--------------------------------------------------------------------------------
+  1. Create test .svc files in /etc/echelon/services/ (one oneshot, one longrun
+     with `after=` pointing to the oneshot).
+  2. Run `omnivault solaris` (or `/INIT`) in non-PID 1 test mode.
+  3. Verify /run/echelon/titan.sock is created.
+  4. Run `omnivault service list` -> confirm oneshot completed and longrun started.
+  5. Run `omnivault service status <name>`, `stop <name>`, `start <name>`.
+  6. Send SIGTERM to the test solaris process -> confirm clean Titan shutdown
+     and socket unlink without zombie processes.

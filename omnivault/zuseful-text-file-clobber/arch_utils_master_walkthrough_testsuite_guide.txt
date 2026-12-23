@@ -1,0 +1,393 @@
+================================================================================
+ARCH-UTILS TRI-DISTRO ECOSYSTEM — ALTERNATE INSTALL LOCATION TEST SUITE GUIDE
+================================================================================
+Filename:    omnivault/arch_utils_master_walkthrough_testsuite_guide.txt
+Companion:   omnivault/arch_utils_master_walkthrough.txt
+Author:      michkochris@gmail.com
+Date:        2026-12-22
+Target Use:  Android Studio / IDE Terminal, WSL (Kali / Debian / Fedora / Arch),
+             CI runners, and cross-arch sysroot verification harnesses.
+Scope:       End-to-end verification of alternate install locations (--root,
+             --sysroot, --target, custom configs, ${pwd} expansion) across
+             arch-utils (deb-pkg, rpm-pkg, arch-pkg), util_dvf, pacfiend,
+             crackpkg, runepkg, and directional exporters—with ZERO writes to
+             live host '/' or '/var/lib/*'.
+================================================================================
+
+
+1. PURPOSE & GOLDEN RULES OF ALTERNATE-ROOT TESTING
+--------------------------------------------------------------------------------
+Because Layer 0 (`libarchutils.a` + `arch-utils`) and all Layer 2 tools wired
+onto it (`util_dvf`, `pacfiend`, `crackpkg`, `runepkg`) have ZERO distro-specific
+shared library dependencies (`ldd` -> `libc.so.6` + loader only), you can test
+ALL THREE Linux ecosystems (Debian `.deb`, Fedora `.rpm`, Arch `.pkg.tar.*`)
+simultaneously from ONE host (Kali WSL, Linux desktop, or Android Studio's
+integrated terminal / NDK workspace) without touching the host OS.
+
+Non-Negotiable Safety Rules for Every Test Run:
+  1. NEVER target live host `/` unless explicitly testing the Gate 1 refusal
+     latch (WITHOUT setting `ARCH_UTILS_ALLOW_LIVE_ROOT=1`).
+  2. EVERY test writes exclusively inside a disposable workspace root, e.g.:
+       export TEST_ROOT="/tmp/au_altroot_suite"
+     (or `${pwd}/_test_roots` inside Android Studio / project sandboxes).
+  3. Automatic Sysroot DB Re-Anchoring Rule:
+     Whenever `--root=<ALT>` (or `--sysroot=<ALT>` or `--target=<arch>:<trip>`)
+     resolves to any path other than `/`, Layer 0 MUST anchor all binary DBs
+     inside `<ALT>`:
+       <ALT>/srv/lib/arch-utils_dir/arch-utils_db/{deb,rpm,arch}/
+         ├── pkginfo.bin
+         ├── installed_pkg.bin
+         ├── autocomplete.bin
+         ├── installed_autocomplete.bin
+         └── installed/<pkgname>/
+     Host `/srv/lib` and host `/var/lib/{dpkg,rpm,pacman}` MUST remain untouched.
+  4. Re-running the entire test suite twice consecutively MUST be 100% idempotent.
+
+
+2. ANDROID STUDIO & CROSS-ARCH (ARM64 / NDK / WSL) ENVIRONMENT NOTES
+--------------------------------------------------------------------------------
+When driving or implementing this test suite from **Android Studio** (or using
+Android Studio's Terminal / Gradle externalNativeBuild / WSL backend):
+
+  2.1 Host Terminal Execution (Recommended for Full Tri-Distro Suite)
+    - Open Android Studio Terminal (or WSL shell inside Android Studio).
+    - Keep all test roots inside `$TEST_ROOT` (avoid paths with spaces and avoid
+      trailing slashes—Layer 0 strips trailing `/`, but clean paths keep shell
+      assertions unambiguous).
+    - Dynamic path expansion works out-of-the-box in custom configs:
+        arch-utils_dir=${pwd}/_au_stage
+        install_dir=${pwd}/_au_stage/root
+        arch-utils_db=${pwd}/_au_stage/db
+      so Android Studio project-relative runs work identically on every machine.
+
+  2.2 Cross-Arch `arm64` / `aarch64` Staging on an `x86_64` Host (No QEMU Needed)
+    - Layer 0's ArchGate ELF Inspector (`EM_AARCH64` = 183, `EM_X86_64` = 62,
+      `EM_ARM` = 40, `EM_386` = 3, `EM_RISCV` = 243) validates ELF headers in
+      pure C89 in memory BEFORE writing a single byte to disk.
+    - Therefore, on an `x86_64` Android Studio host, you can stage complete
+      `arm64` (`aarch64-linux-gnu`) rootfs trees into an alternate root using:
+        --target=arm64:aarch64-linux-gnu --root="$TEST_ROOT/sysroot_arm64"
+      and prove:
+        * Valid `aarch64` ELF packages install cleanly and reconcile
+          `<sysroot>/lib/ld-linux-aarch64.so.1`.
+        * Wrong-arch `x86_64` ELF packages are REJECTED in Gate 4A with ZERO
+          files created on disk.
+        * `Architecture: all` / `noarch` / `arch = any` packages that smuggle a
+          native ELF binary are REJECTED in Gate 4A with ZERO disk touch.
+
+  2.3 Android Device / NDK Binary Notes (If Cross-Compiling `arch-utils` for Android)
+    - Layer 0 uses pure ANSI C89 + POSIX.1-2008 (`-D_POSIX_C_SOURCE=200809L`)
+      with zero GNU extensions and zero third-party libraries (no `libz`, no
+      `libzstd`, no `libcurl`, no `libssl`).
+    - When running on an Android device / emulator (e.g., `/data/local/tmp` or
+      app private `filesDir`), NEVER use `/srv/lib` directly because Android `/`
+      is read-only; pass `--config=<writable_cfg>` and `--root=/data/local/tmp/au_root`
+      (or set `ARCH_UTILS_CONFIG_PATH=/data/local/tmp/arch-utils-config` with
+      `arch-utils_dir=/data/local/tmp/au_dir` and `install_dir=/data/local/tmp/au_root`).
+    - Note on `crackpkg` subshell execution on Android: standard Android ships
+      `/system/bin/sh` (mksh) rather than `/bin/bash`; use `--pack-dir <dir>` on
+      stock Android or run full `PKGBUILD` builds inside Linux/WSL/Termux.
+
+
+3. PHASE 0 — PRE-FLIGHT BUILD, PURITY AUDIT & 28-TEST BASELINE
+--------------------------------------------------------------------------------
+Run from the repository root before any alternate-root live test:
+
+  export TEST_ROOT="/tmp/au_altroot_suite"
+  rm -rf "$TEST_ROOT"
+  mkdir -p "$TEST_ROOT/bin" "$TEST_ROOT/cfg" "$TEST_ROOT/roots" "$TEST_ROOT/out"
+
+  # 3.1 Build Layer 0 static archive, arch-utils CLI, purity audit, and 28 tests x2
+  make -C omnivault clean libarchutils.a arch-utils audit-layer0 test-layer0
+  make -C omnivault test-layer0
+
+  # 3.2 Verify ZERO external shared libraries on arch-utils
+  ldd omnivault/arch-utils
+  # EXPECTED: ONLY linux-vdso.so.1, libc.so.6, and /lib64/ld-linux-*.so.*
+
+  # 3.3 Compile standalone Layer 2 binaries (all linking ONLY libarchutils.a)
+  gcc -std=gnu99 -D_DEFAULT_SOURCE -D_POSIX_C_SOURCE=200809L \
+      -DUTIL_DVF_STANDALONE_BUILD -Wall -Wextra -Werror -Iomnivault \
+      omnivault/util_dvf_*.c omnivault/libarchutils.a -pthread \
+      -o "$TEST_ROOT/bin/util_dvf"
+
+  gcc -std=c99 -D_POSIX_C_SOURCE=200809L -D_XOPEN_SOURCE=700 \
+      -DPACFIEND_STANDALONE_BUILD -Wall -Wextra -Werror -Iomnivault \
+      omnivault/pacfiend_*.c omnivault/libarchutils.a -pthread \
+      -o "$TEST_ROOT/bin/pacfiend"
+
+  gcc -std=c99 -D_POSIX_C_SOURCE=200809L -D_XOPEN_SOURCE=700 \
+      -DCRACKPKG_STANDALONE_BUILD -Wall -Wextra -Werror -Iomnivault \
+      omnivault/crackpkg_*.c omnivault/libarchutils.a -pthread \
+      -o "$TEST_ROOT/bin/crackpkg"
+
+  ldd "$TEST_ROOT/bin/util_dvf" "$TEST_ROOT/bin/pacfiend" "$TEST_ROOT/bin/crackpkg"
+  # EXPECTED: libc.so.6 + loader ONLY on all three binaries.
+
+  # 3.4 (Optional) Full 55-applet Omnivault verification script
+  # bash omnivault/ztestsuite/run_full_verification.sh
+
+
+4. PHASE 1 — CREATE AN ISOLATED MASTER CONFIG FOR ALTERNATE-ROOT TESTING
+--------------------------------------------------------------------------------
+Create a disposable copy of `arch-utils-config` so NO host `/etc/arch-utils` or
+host `/srv/lib` is required or touched:
+
+  cat > "$TEST_ROOT/cfg/master.conf" <<EOF
+  arch-utils_dir=$TEST_ROOT/master_srv
+  download_dir=$TEST_ROOT/master_srv/download_dir
+  control_dir=$TEST_ROOT/master_srv/control_dir
+  build_dir=$TEST_ROOT/master_srv/build_dir
+  target_arch=amd64:x86_64-linux-gnu
+  install_dir=$TEST_ROOT/roots/default_stage
+  arch-utils_db=$TEST_ROOT/master_srv/arch-utils_db
+  target_sysroot=$TEST_ROOT/roots/target_sysroot
+  target_pkgs=$TEST_ROOT/out
+  clean_up=yes
+  md5_checks=yes
+  dpkg_host=none
+  rpm_host=none
+  pacman_host=none
+  gpg_check=no
+  max_threads=4
+  allow_live_root=0
+  deb http://deb.debian.org/debian trixie main contrib non-free non-free-firmware
+  rpm http://dl.fedoraproject.org/pub/fedora/linux/releases/41/Everything/x86_64/os
+  arch http://geo.mirror.pkgbuild.com/core/os/x86_64 core
+  EOF
+
+Check `--status` across all three Layer 0 engines with `--root` and `--target`:
+
+  ./omnivault/arch-utils deb-pkg  --config="$TEST_ROOT/cfg/master.conf" --root="$TEST_ROOT/roots/deb_amd64"  --status
+  ./omnivault/arch-utils rpm-pkg  --config="$TEST_ROOT/cfg/master.conf" --root="$TEST_ROOT/roots/rpm_amd64"  --status
+  ./omnivault/arch-utils arch-pkg --config="$TEST_ROOT/cfg/master.conf" --root="$TEST_ROOT/roots/arch_amd64" --status
+  ./omnivault/arch-utils deb-pkg  --config="$TEST_ROOT/cfg/master.conf" --target=arm64:aarch64-linux-gnu --root="$TEST_ROOT/roots/deb_arm64" --status
+
+VERIFY ON EACH `--status` OUTPUT:
+  - Target Root points strictly inside `$TEST_ROOT/roots/...`
+  - Repo DB & Installed DB are re-anchored INSIDE `<root>/srv/lib/arch-utils_dir/arch-utils_db/{deb,rpm,arch}`
+  - Target Arch matches `amd64` or `arm64` as requested.
+
+
+5. PHASE 2 — GATE 1 LIVE-ROOT DOUBLE-LATCH SAFETY TEST (ALL 3 DISTROS)
+--------------------------------------------------------------------------------
+Confirm that targeting `/` WITHOUT the double-latch ALWAYS fails cleanly with
+zero disk writes:
+
+  unset ARCH_UTILS_ALLOW_LIVE_ROOT
+
+  # Every command below MUST exit non-zero (Gate 1 blocked):
+  ./omnivault/arch-utils deb-pkg  --config="$TEST_ROOT/cfg/master.conf" --root=/ --uninstall nonexistent-pkg || echo "[PASS] deb-pkg live-root blocked"
+  ./omnivault/arch-utils rpm-pkg  --config="$TEST_ROOT/cfg/master.conf" --root=/ --uninstall nonexistent-pkg || echo "[PASS] rpm-pkg live-root blocked"
+  ./omnivault/arch-utils arch-pkg --config="$TEST_ROOT/cfg/master.conf" --root=/ --uninstall nonexistent-pkg || echo "[PASS] arch-pkg live-root blocked"
+  "$TEST_ROOT/bin/pacfiend"       --config="$TEST_ROOT/cfg/master.conf" --root=/ --uninstall nonexistent-pkg || echo "[PASS] pacfiend live-root blocked"
+  "$TEST_ROOT/bin/util_dvf"       --config="$TEST_ROOT/cfg/master.conf" --root=/ remove nonexistent-pkg      || echo "[PASS] util_dvf live-root blocked"
+
+  # Even passing --allow-live-root WITHOUT ARCH_UTILS_ALLOW_LIVE_ROOT=1 MUST still block:
+  ./omnivault/arch-utils arch-pkg --config="$TEST_ROOT/cfg/master.conf" --root=/ --allow-live-root --uninstall nonexistent-pkg || echo "[PASS] double-latch enforced"
+
+
+6. PHASE 3 — LIVE HTTP SYNC & MMAP COMPLETION IN ALTERNATE ROOTS (ALL 3 DISTROS)
+--------------------------------------------------------------------------------
+Requires outbound HTTP (port 80). Each distro syncs into its own isolated root:
+
+  # 6.1 Debian (deb-pkg)
+  ./omnivault/arch-utils deb-pkg  --config="$TEST_ROOT/cfg/master.conf" --root="$TEST_ROOT/roots/deb_amd64"  --sync
+  ./omnivault/arch-utils deb-pkg  --config="$TEST_ROOT/cfg/master.conf" --root="$TEST_ROOT/roots/deb_amd64"  --complete ba | head -n 10
+
+  # 6.2 Fedora (rpm-pkg)
+  ./omnivault/arch-utils rpm-pkg  --config="$TEST_ROOT/cfg/master.conf" --root="$TEST_ROOT/roots/rpm_amd64"  --sync
+  ./omnivault/arch-utils rpm-pkg  --config="$TEST_ROOT/cfg/master.conf" --root="$TEST_ROOT/roots/rpm_amd64"  --complete fi | head -n 10
+
+  # 6.3 Arch Linux (arch-pkg)
+  ./omnivault/arch-utils arch-pkg --config="$TEST_ROOT/cfg/master.conf" --root="$TEST_ROOT/roots/arch_amd64" --sync
+  ./omnivault/arch-utils arch-pkg --config="$TEST_ROOT/cfg/master.conf" --root="$TEST_ROOT/roots/arch_amd64" --complete ba | head -n 10
+
+  # 6.4 Verify DB Isolation & Non-Zero Binary Stores inside each alternate root
+  ls -lh \
+    "$TEST_ROOT/roots/deb_amd64/srv/lib/arch-utils_dir/arch-utils_db/deb/pkginfo.bin" \
+    "$TEST_ROOT/roots/rpm_amd64/srv/lib/arch-utils_dir/arch-utils_db/rpm/pkginfo.bin" \
+    "$TEST_ROOT/roots/arch_amd64/srv/lib/arch-utils_dir/arch-utils_db/arch/pkginfo.bin"
+
+  # 6.5 Verify context-aware COMP_LINE / COMP_POINT dropdown completion inherits --root=
+  COMP_LINE="arch-utils rpm-pkg --root=$TEST_ROOT/roots/rpm_amd64 --install ba" \
+  COMP_POINT=999 \
+    ./omnivault/arch-utils --complete-line | head -n 10
+
+  COMP_LINE="arch-utils arch-pkg --target=arm" \
+  COMP_POINT=34 \
+    ./omnivault/arch-utils --complete-line
+  # EXPECTED: arm64:aarch64-linux-gnu, armhf:arm-linux-gnueabihf, armel:arm-linux-gnueabi
+
+
+7. PHASE 4 — END-TO-END ALTERNATE-ROOT INSTALL / EXECUTE / UNINSTALL MATRIX
+--------------------------------------------------------------------------------
+7.1 `crackpkg` -> `pacfiend` (Real Native ELF Build + Alternate-Root Install)
+  This proves root-capable building, upstream `pacman` TAR ordering, GZIP `.MTREE`,
+  ArchGate ELF verification, dot-metadata quarantine, execution from `<alt_root>`,
+  and LIFO uninstall:
+
+  mkdir -p "$TEST_ROOT/src_hello"
+  cat > "$TEST_ROOT/src_hello/hello.c" <<'EOF'
+  #include <stdio.h>
+  int main(void) { puts("altroot-hello-ok"); return 0; }
+  EOF
+
+  cat > "$TEST_ROOT/src_hello/PKGBUILD" <<EOF
+  pkgname=hello-altroot
+  pkgver=1.0.0
+  pkgrel=1
+  pkgdesc="Alternate-root test binary built by crackpkg"
+  arch=('x86_64')
+  license=('GPL3')
+  source=("$TEST_ROOT/src_hello/hello.c")
+  sha256sums=('SKIP')
+
+  build() {
+      gcc -O2 "\$srcdir/hello.c" -o "\$srcdir/hello-altroot"
+  }
+
+  package() {
+      install -Dm755 "\$srcdir/hello-altroot" "\$pkgdir/usr/bin/hello-altroot"
+  }
+  EOF
+
+  # Generate .SRCINFO & build .pkg.tar.zst (zero fakeroot, zero bsdtar)
+  "$TEST_ROOT/bin/crackpkg" --pkgbuild="$TEST_ROOT/src_hello/PKGBUILD" --printsrcinfo
+  "$TEST_ROOT/bin/crackpkg" \
+      --pkgbuild="$TEST_ROOT/src_hello/PKGBUILD" \
+      --work-dir="$TEST_ROOT/work_hello" \
+      --out-dir="$TEST_ROOT/out" \
+      --skipchecksums --verbose
+
+  # Verify upstream pacman TAR ordering (.PKGINFO, .BUILDINFO, .MTREE FIRST)
+  # and GZIP magic (1f 8b) inside .MTREE (if zstd/tar available on host):
+  # zstd -dc "$TEST_ROOT/out/hello-altroot-1.0.0-1-x86_64.pkg.tar.zst" | tar -tf - | head -n 4
+
+  # Install into isolated alternate root via pacfiend
+  "$TEST_ROOT/bin/pacfiend" \
+      --config="$TEST_ROOT/cfg/master.conf" \
+      --root="$TEST_ROOT/roots/pacfiend_stage" \
+      --install "$TEST_ROOT/out/hello-altroot-1.0.0-1-x86_64.pkg.tar.zst"
+
+  # Execute installed binary directly from the alternate root!
+  "$TEST_ROOT/roots/pacfiend_stage/usr/bin/hello-altroot"
+  # EXPECTED: altroot-hello-ok
+
+  # Assert Dot-Metadata Quarantine (MUST NOT exist at root, MUST exist under /srv/lib)
+  test ! -e "$TEST_ROOT/roots/pacfiend_stage/.PKGINFO" && echo "[PASS] .PKGINFO quarantined"
+  test ! -e "$TEST_ROOT/roots/pacfiend_stage/.MTREE"   && echo "[PASS] .MTREE quarantined"
+  test -f "$TEST_ROOT/roots/pacfiend_stage/srv/lib/arch-utils_dir/arch-utils_db/arch/installed/hello-altroot/.PKGINFO" \
+      && echo "[PASS] quarantined metadata verified in /srv/lib"
+
+  # Query installed status & installed mmap() completion
+  "$TEST_ROOT/bin/pacfiend" --config="$TEST_ROOT/cfg/master.conf" --root="$TEST_ROOT/roots/pacfiend_stage" --status
+  "$TEST_ROOT/bin/pacfiend" --config="$TEST_ROOT/cfg/master.conf" --root="$TEST_ROOT/roots/pacfiend_stage" --complete-installed hel
+
+  # LIFO uninstall and verify clean removal
+  "$TEST_ROOT/bin/pacfiend" --config="$TEST_ROOT/cfg/master.conf" --root="$TEST_ROOT/roots/pacfiend_stage" --uninstall hello-altroot
+  test ! -e "$TEST_ROOT/roots/pacfiend_stage/usr/bin/hello-altroot" && echo "[PASS] LIFO uninstall clean"
+
+7.2 Cross-Arch Rejection Proof (Wrong-Arch ELF Shield in Alternate Root)
+  Attempt to install the `x86_64` package just built into an `arm64` sysroot:
+
+  "$TEST_ROOT/bin/pacfiend" \
+      --config="$TEST_ROOT/cfg/master.conf" \
+      --target=arm64:aarch64-linux-gnu \
+      --root="$TEST_ROOT/roots/arm64_trap" \
+      --install "$TEST_ROOT/out/hello-altroot-1.0.0-1-x86_64.pkg.tar.zst" \
+      && echo "[FAIL] should have rejected wrong arch!" \
+      || echo "[PASS] ArchGate rejected x86_64 ELF in arm64 sysroot"
+
+  test ! -e "$TEST_ROOT/roots/arm64_trap/usr/bin/hello-altroot" \
+      && echo "[PASS] zero disk touch confirmed on rejection"
+
+7.3 Layer 2 Config Overlap Proof (`arch-utils-config` + `pacfiendconfig` / `dvfconfig`)
+  Create a tiny overlay file setting ONLY one custom key (e.g. `arch_repo_name`
+  or `pacfiend_log_dir`), pass `-c "$TEST_ROOT/cfg/pf_overlay.conf"`, and run
+  `--print-config` to prove master keys inherit while overlay keys take effect
+  with zero hardcoded config filenames in Layer 0:
+
+  cat > "$TEST_ROOT/cfg/pf_overlay.conf" <<EOF
+  pacfiend_log_dir=$TEST_ROOT/custom_pf_logs
+  pacman_host=none
+  EOF
+
+  ARCH_UTILS_CONFIG_PATH="$TEST_ROOT/cfg/master.conf" \
+    "$TEST_ROOT/bin/pacfiend" -c "$TEST_ROOT/cfg/pf_overlay.conf" --print-config
+
+7.4 Layer 2 `util_dvf` Alternate-Root Smoke Test
+  ARCH_UTILS_CONFIG_PATH="$TEST_ROOT/cfg/master.conf" \
+    "$TEST_ROOT/bin/util_dvf" --root="$TEST_ROOT/roots/dvf_stage" --print-config
+
+  # Live repodata sync into isolated alternate root (requires HTTP):
+  ARCH_UTILS_CONFIG_PATH="$TEST_ROOT/cfg/master.conf" \
+    "$TEST_ROOT/bin/util_dvf" --root="$TEST_ROOT/roots/dvf_stage" update
+  ARCH_UTILS_CONFIG_PATH="$TEST_ROOT/cfg/master.conf" \
+    "$TEST_ROOT/bin/util_dvf" --root="$TEST_ROOT/roots/dvf_stage" search bash | head -n 10
+
+7.5 Layer 2 `runepkg` Alternate-Root Config Check
+  If testing `runepkg` alongside Layer 0, verify `runepkgconfig` points its
+  `install_dir` and `runepkg_db` into `$TEST_ROOT/roots/runepkg_stage` and
+  `dpkg_host=none` so host `/var/lib/dpkg` is never touched.
+
+
+8. PHASE 5 — DIRECTIONAL EXPORTER ISOLATION VERIFICATION
+--------------------------------------------------------------------------------
+Verify that all three canonical exporters stage clean, self-contained trees with
+zero cross-tool or `omni_*` leakage and compile cleanly from their exported dirs:
+
+  ARCH_UTILS_DIR="$TEST_ROOT/exp_arch_utils" ./omnivault/export_\>_arch-utils.sh --force
+  UTIL_DVF_DIR="$TEST_ROOT/exp_util_dvf"     ./omnivault/export_\>_util_dvf.sh   --force
+  PACFIEND_DIR="$TEST_ROOT/exp_pacfiend"     ./omnivault/export_\>_pacfiend.sh   --force
+
+  # Leakage assertions (EVERY ls below MUST return empty / non-zero):
+  ! ls "$TEST_ROOT/exp_arch_utils"/omni_* "$TEST_ROOT/exp_arch_utils"/runepkg_* "$TEST_ROOT/exp_arch_utils"/util_dvf_* "$TEST_ROOT/exp_arch_utils"/pacfiend_* 2>/dev/null \
+      && echo "[PASS] exp_arch_utils pure Layer 0"
+  ! ls "$TEST_ROOT/exp_util_dvf"/omni_* "$TEST_ROOT/exp_util_dvf"/runepkg_* "$TEST_ROOT/exp_util_dvf"/pacfiend_* 2>/dev/null \
+      && echo "[PASS] exp_util_dvf clean"
+  ! ls "$TEST_ROOT/exp_pacfiend"/omni_* "$TEST_ROOT/exp_pacfiend"/runepkg_* "$TEST_ROOT/exp_pacfiend"/util_dvf_* 2>/dev/null \
+      && echo "[PASS] exp_pacfiend clean"
+
+
+9. PHASE 6 — ZERO-POLLUTION POST-TEST AUDIT & CLEANUP
+--------------------------------------------------------------------------------
+Before finishing a test session (or marking a CI / Android Studio run green),
+verify that NO host paths were created or modified and clean up `$TEST_ROOT`:
+
+  # 9.1 Confirm no stray test artifacts leaked outside $TEST_ROOT
+  test ! -e /usr/bin/hello-altroot && echo "[PASS] host /usr/bin untouched"
+  test ! -d /srv/lib/arch-utils_dir/arch-utils_db/arch/installed/hello-altroot \
+      && echo "[PASS] host /srv/lib untouched"
+
+  # 9.2 Tear down disposable test workspace
+  rm -rf "$TEST_ROOT"
+
+
+10. MASTER PASS/FAIL CHECKLIST (QUICK SIGN-OFF TABLE)
+--------------------------------------------------------------------------------
+  [ ] Layer 0 `make -C omnivault clean libarchutils.a arch-utils audit-layer0 test-layer0`
+      passes 28/28 tests twice consecutively (100% idempotent).
+  [ ] `ldd` on `arch-utils`, `util_dvf`, `pacfiend`, and `crackpkg` shows ONLY
+      `libc.so.6` + system dynamic loader.
+  [ ] Gate 1 live-root `/` refusal triggers across `deb-pkg`, `rpm-pkg`,
+      `arch-pkg`, `util_dvf`, and `pacfiend` without double-latch.
+  [ ] `--status` confirms DB re-anchoring inside `<alt_root>/srv/lib/.../{deb,rpm,arch}`.
+  [ ] Live HTTP `--sync` populates `pkginfo.bin` & `autocomplete.bin` for all 3
+      distros inside isolated alternate roots.
+  [ ] `COMP_LINE` / `COMP_POINT` `--complete-line` inherits `--root=` & `--target=`
+      without splitting on `=` or `:`.
+  [ ] `crackpkg` builds a native ELF `.pkg.tar.zst` with dot-metadata first &
+      GZIP `.MTREE`; `pacfiend` installs into `<alt_root>`, binary executes,
+      dot-metadata is quarantined in `/srv/lib`, and LIFO uninstall leaves zero
+      leftover files.
+  [ ] ArchGate rejects wrong-arch (`x86_64` into `arm64` sysroot) and `any`/`noarch`
+      ELF smuggling in Gate 4A with ZERO disk touch.
+  [ ] Master config overlap inherits `arch-utils-config` cleanly beneath
+      `pacfiendconfig` / `dvfconfig` with zero hardcoded Layer 0 overrides.
+  [ ] All 3 directional exporters (`export_>_*.sh`) pass leakage checks.
+  [ ] Zero host `/` or `/var/lib/*` mutation verified; `$TEST_ROOT` cleaned up.
+
+================================================================================
+END OF ALTERNATE INSTALL LOCATION TEST SUITE GUIDE
+================================================================================

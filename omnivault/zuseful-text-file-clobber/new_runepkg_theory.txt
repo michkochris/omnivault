@@ -1,0 +1,176 @@
+================================================================================
+  RUNEPKG — ARCHITECTURAL THEORY, TWO-TIER BUILD & REWORK CONTRACT
+  File:      omnivault/new_runepkg_theory.txt
+  Date:      2026-12-20
+  Scope:     Tier 1 C89 Embedded Core (`make runepkg`) +
+             Tier 2 C++ FFI Extended Layer & `runas` (`make all`)
+  Reference: omnivault/runepkg_old/ (`output.txt`, `output_explanation.txt`)
+  License:   GNU General Public License v3.0 (GPLv3)
+================================================================================
+
+0. EXECUTIVE THESIS & DESIGN DESIRES
+--------------------------------------------------------------------------------
+The goal of this rework is to restore the clean, fast, two-tier architecture of
+`runepkg_old` while upgrading its foundation to the new zero-dependency ANSI C89
+Layer 0 (`libarchutils.a`) and purging experimental clutter from the current
+`omnivault` `runepkg` tree.
+
+Core desires:
+  1. Preserve the classic two-target separation (`make runepkg` vs. `make all`).
+  2. Keep `make runepkg` a fast, lean, binary-based ANSI C89 embedded package
+     manager that mimics `busybox dpkg` — with superior features like `-b`
+     (manual `.deb` package building), alternate-root FHS staging, and
+     cross-architecture target support (`--target=arm64:aarch64-linux-gnu`).
+  3. Keep `make all` building the extended C++ FFI layer (high-level networking,
+     multi-repo index resolution, dependency solving) and the companion `runas`
+     Debian source package builder.
+  4. Delegate all low-level archive, compression, hashing, ELF validation, and
+     basic HTTP/generic package fetching to `libarchutils.a` (100% zero external
+     library dependencies: no `-lz`, `-llzma`, `-lzstd`, or `libcurl`).
+  5. Match the exact proven output and behavior of `runepkg_old/output.txt` via
+     plain-text, line-by-line human verification.
+
+
+================================================================================
+1. THE TWO-TIER BUILD ARCHITECTURE (`make runepkg` vs. `make all`)
+================================================================================
+
+TIER 1: `make runepkg` (LEAN EMBEDDED ANSI C89 CORE)
+--------------------------------------------------------------------------------
+- Compiler / Linker: Strict ANSI C89 (`-std=c89`), links ONLY `libarchutils.a`
+  and standard libc/POSIX (`-pthread` if required). Static `musl`-ready.
+- Zero C++ compiler dependency. Zero external shared libraries.
+- Responsibilities:
+  - Fast, binary-based `busybox dpkg`-compatible CLI and local `.deb` engine.
+  - `-b` / `--build`: Build `.deb` archives directly from a manual directory
+    layout (`DEBIAN/control` + payload) using `libarchutils.a` (`ar`, `tar`,
+    GZIP/XZ/ZSTD).
+  - Local `.deb` inspection, unpacking, FHS directory staging, and symlink
+    handling (`ld` dynamic linker symlinks, multiarch lib paths).
+  - `/var/lib/dpkg/status` and `/var/lib/dpkg/info` database management.
+  - Alternate install root (`--root` / alt-root) and cross-architecture target
+    mode (`--target=arm64:aarch64-linux-gnu`) with Layer 0 `utility_antimatter`
+    ELF `e_machine` verification.
+  - Basic network package fetching via Layer 0 `arch-utils` (`wget`/`curl`
+    primitives and `tri_pkg_*` generic Debian package fetching).
+
+TIER 2: `make all` (EXTENDED C++ FFI LAYER + `runas`)
+--------------------------------------------------------------------------------
+- Compiler / Linker: Links the exact same Tier 1 C89 core with the C++ FFI
+  extension layer (`-DRUNEPKG_EXTENDED_FFI` via a thin `runepkg_ffi.h` bridge)
+  and compiles the companion `runas` executable.
+- Responsibilities:
+  - Extended C++ FFI networking and repository intelligence: multi-mirror
+    fetching, `Release`/`Packages` index parsing & caching, full recursive
+    dependency resolution (e.g., pulling `libc6`, `libgcc_s1`/`gcc-base`, and
+    shared libs automatically when installing `file`), and upgrade planning.
+  - `runas`: Companion Debian source package builder ("mana fiend"), kept
+    cleanly decoupled from the binary `runepkg` installer while sharing
+    `libarchutils.a`.
+- Boundary Rule:
+  - Tier 2 MUST NOT duplicate low-level `.deb` extraction, compression, or FHS
+    staging logic. It calls down into Tier 1 C89 and `libarchutils.a`.
+  - Tier 1 (`make runepkg`) MUST compile and pass local/basic tests cleanly
+    without any C++ source files present.
+
+
+================================================================================
+2. LAYER 0 (`libarchutils.a`) DELEGATION MAP
+================================================================================
+
+Because `arch-utils` Layer 0 is now zero-dependency and network-ready, shift
+all low-level plumbing out of `runepkg` and into `libarchutils.a`:
+
+| Responsibility                  | Handled By                               |
+|---------------------------------|------------------------------------------|
+| `.deb` (`ar`) & `tar` I/O       | `libarchutils.a` (clean-room C89)        |
+| GZIP / XZ / ZSTD codecs         | `libarchutils.a` (zero external libs)    |
+| MD5 / SHA-256 verification      | `libarchutils.a`                         |
+| ELF arch check (`e_machine`)    | `libarchutils.a` (`utility_antimatter`)  |
+| Config / key-value parsing      | `libarchutils.a` (`utility_config.h`)    |
+| Basic HTTP / `tri_pkg_*` fetch  | `libarchutils.a` (`utility_net`/`http`)  |
+| Debian `control` & `dpkg` DB    | `runepkg` Tier 1 (C89)                   |
+| `-b` manual `.deb` builder      | `runepkg` Tier 1 (C89)                   |
+| FHS layout & `ld` symlinks      | `runepkg` Tier 1 (C89)                   |
+| Full repo index & dep solver    | `runepkg` Tier 2 (C++ FFI, `make all`)   |
+| Debian source package building  | `runas` companion binary (`make all`)    |
+
+
+================================================================================
+3. CLEANUP & CLUTTER PURGE DIRECTIVES
+================================================================================
+
+Current `runepkg` inside `omnivault` accumulated experimental test scaffolding
+and patches while trying to match `runepkg_old` output. During this rework:
+
+  1. Audit current `runepkg` against `omnivault/runepkg_old/` first.
+  2. Strip all dead experiments, duplicate extraction stubs, and legacy external
+     library headers (`zlib.h`, `lzma.h`, `zstd.h`).
+  3. Enforce strict separation of files:
+     - `runepkg_*.c` / `runepkg_*.h` -> Tier 1 pure ANSI C89 core.
+     - `runepkg_ffi.h` + `runepkg_ext_*.cc` -> Tier 2 C++ FFI extensions.
+     - `runas_*` -> Companion Debian source package builder.
+  4. Keep CLI output clean, deterministic, and plain-text (no JSON output modes
+     or over-engineered diff tooling; output must be directly human-verifiable
+     against `runepkg_old/output.txt`).
+
+
+================================================================================
+4. MANDATORY VERIFICATION CONTRACT (`runepkg_old/output.txt`)
+================================================================================
+
+The rebuilt `runepkg` is NOT considered complete until it passes the exact
+three-stage verification ringer documented in `runepkg_old/output.txt`:
+
+STAGE 1 — ALTERNATE INSTALL LOCATION (HOST ARCH)
+  1. Run `runepkg` `update` targeting the alternate root directory.
+  2. Run `runepkg` `install file` — must resolve and stage FHS helpers
+     (`libc6`, `libgcc_s1` / `gcc-base`, `libmagic` / `file` libraries, and the
+     `file` binary) cleanly into the alternate root.
+  3. Verify the extracted `file` binary ELF header using `file`.
+  4. Verify the dynamic linker (`ld`) symlink target inside the alternate root
+     using `file`.
+
+STAGE 2 — CROSS-ARCHITECTURE TARGET (`--target=arm64:aarch64-linux-gnu`)
+  1. Run `runepkg --target=arm64:aarch64-linux-gnu update`.
+  2. Run `runepkg --target=arm64:aarch64-linux-gnu install file` (plus ARM64 FHS
+     helpers `libc6`, `libgcc_s1`, and `file` libraries).
+  3. Verify the extracted binary is a valid `ARM aarch64` ELF using `file`.
+  4. Verify the `aarch64` `ld` symlink resolves cleanly using `file`.
+
+STAGE 3 — ROOT (`/`) INSTALL & `-b` BUILD CHECK
+  1. Repeat the `update` + `install file` + `file` ELF + `ld` symlink check on
+     the root (`/`) target (or isolated rootfs/container).
+  2. Verify `runepkg -b <dir> <out.deb>` builds a valid `.deb` in Tier 1 C89
+     mode (`make runepkg`) that can be inspected and unpacked back cleanly.
+
+
+================================================================================
+5. PHASED EXECUTION PLAN FOR GOOGLE AI STUDIO
+================================================================================
+
+PHASE 1 — AUDIT & BOUNDARY RESET
+  - Diff current `omnivault` `runepkg` against `omnivault/runepkg_old/`.
+  - Map out exact files to keep, purge, or replace with `libarchutils.a` calls.
+  - Define the clean `runepkg_ffi.h` boundary between Tier 1 C89 and Tier 2 C++.
+
+PHASE 2 — TIER 1 C89 CORE (`make runepkg`)
+  - Rebuild the strict ANSI C89 core on top of `libarchutils.a` (zero external
+    compression/network libs).
+  - Restore `busybox dpkg` CLI parity, `-b` manual `.deb` building, FHS
+    staging, `ld` symlink handling, and `--target=<arch>:<triplet>` ELF checks.
+
+PHASE 3 — TIER 2 C++ FFI & `runas` (`make all`)
+  - Re-attach the extended C++ FFI networking/repository/dependency solver
+    cleanly behind `-DRUNEPKG_EXTENDED_FFI`.
+  - Restore and wire the companion `runas` Debian source package builder into
+    `make all`.
+
+PHASE 4 — PLAIN-TEXT PARITY VERIFICATION
+  - Run the full 3-stage `file` + `ld` symlink verification suite (alt-root,
+    `--target=arm64:aarch64-linux-gnu`, and `/`) and verify line-by-line
+    against `runepkg_old/output.txt`.
+
+================================================================================
+  END OF FILE — RUNEPKG ARCHITECTURAL THEORY & REWORK CONTRACT
+================================================================================

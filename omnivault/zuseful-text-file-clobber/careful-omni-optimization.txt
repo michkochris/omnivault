@@ -1,0 +1,395 @@
+================================================================================
+
+OMNIVAULT / OMNIVAULT: CAREFUL OMNI OPTIMIZATION & LOAD-FACTOR GOVERNOR PLAN
+
+================================================================================
+
+License Commitment : GNU General Public License v3.0 (GPLv3) — Clean-Room C89/C++20
+
+Shield Emoji       : 🛡️ The Platinum Shield of Open Source Software & Freedom
+
+Author / Maintainer: <michkochris@gmail.com> (omnivault / runepkg development team)
+
+Architecture       : Echelon Two-Tier Init (omni_solarus.c + omni_titan.cc) &
+
+                     OMNI-SPEECH IPC / Telemetry Layer (omni_speech.c)
+
+================================================================================
+
+
+
+0. DESIGN PHILOSOPHY: OPTIMIZATION WITHOUT ENDANGERING SURVIVAL
+
+--------------------------------------------------------------------------------
+
+System optimization inside an init/supervision stack only succeeds when survival
+
+and recovery always take precedence over performance tuning. Unlike monolithic
+
+operating systems that weave update hooks, heavy telemetry daemons, or aggressive
+
+resource policies directly into early boot—risking unbootable states, OOM cliffs,
+
+or bricked embedded hardware—Echelon isolates tuning strictly above the PID 1
+
+metal floor.
+
+
+
+Core Guiding Rules:
+
+1) PID 1 (`omni_solarus.c`) NEVER optimizes:
+
+   - `omni_solarus.c` remains a zero-heap, pure ISO C89 PID 1 floor responsible
+
+     only for early mounts, signal/zombie reaping, console/recovery access, and
+
+     fault recovery ladders.
+
+   - No load-factor state, dynamic tuning knobs, or persistent optimization
+
+     writes are permitted inside `omni_solarus.c`.
+
+
+
+2) Observation & Framing (`omni_speech.c`) Stay Bounded & Zero-Allocation:
+
+   - `omni_speech.c` handles fixed-size IPC frames and lightweight load-factor
+
+     telemetry sampling using static/bounded C89 buffers without dynamic heap
+
+     growth under pressure.
+
+
+
+3) Policy & Workload Tuning (`omni_titan.cc`) Stay Reversible & Fault-Isolated:
+
+   - `omni_titan.cc` (Upper Echelon C++20 supervisor) evaluates telemetry, drives
+
+     the Load-Factor Governor, and applies reversible scheduling/I/O hints to
+
+     supervised workloads only.
+
+
+
+
+
+1. THREE-TIER WORKLOAD OPTIMIZATION PROFILES
+
+--------------------------------------------------------------------------------
+
+Rather than a single static tuning mode, `omni_titan.cc` classifies supervised
+
+services and interactive workloads into three explicit optimization tiers:
+
+
+
+Tier 1: NORMAL / BASELINE USAGE
+
+- Target Workloads : Steady-state background daemons, idle services, routine
+
+                     maintenance tasks.
+
+- Behavior         : Standard kernel scheduling and default I/O behavior with
+
+                     minimal governor overhead and longer telemetry intervals.
+
+- Purpose          : Keep steady-state systems predictable and avoid unnecessary
+
+                     context-switch or tuning churn.
+
+
+
+Tier 2: MEDIUM / SUSTAINED USAGE
+
+- Target Workloads : Active interactive sessions (`omniash`), foreground CLI
+
+                     workflows, moderate package/archive operations (`runepkg` /
+
+                     `arch-utils`).
+
+- Behavior         : Elevate responsiveness for active foreground/medium-load
+
+                     groups while gently throttling non-essential background tasks
+
+                     so interactive latency remains smooth.
+
+- Purpose          : Prevent background noise from starving active user or
+
+                     builder sessions.
+
+
+
+Tier 3: HIGH / PEAK USAGE
+
+- Target Workloads : Heavy compilation (`runas` source builds), parallel FFI
+
+                     graph/network runs, large archive extraction, or multi-core
+
+                     burst workloads.
+
+- Behavior         : Shift into high-throughput mode for critical active jobs,
+
+                     defer non-critical background jobs, and emit high-resolution
+
+                     load-factor progress telemetry.
+
+- Purpose          : Deliver maximum sustained throughput during heavy builds or
+
+                     deployments without starving essential supervision or shell
+
+                     responsiveness.
+
+
+
+
+
+2. LOAD-FACTOR GOVERNOR & TELEMETRY INDICATOR
+
+--------------------------------------------------------------------------------
+
+Inspired by the `runas` load-factor progress telemetry indicator, the Echelon
+
+Load-Factor Governor combines CPU run-queue pressure, memory headroom, and I/O
+
+wait into a normalized Load Factor (`LF`, scaled 0–1000 in fixed-point integer
+
+math so C89 and C++20 share identical deterministic values without float drift).
+
+
+
+Telemetry Inputs (Sampled Safely with Fallbacks):
+
+- CPU Load & Run-Queue Pressure : `/proc/loadavg` and `/proc/stat` deltas
+
+- Memory & Swap Headroom        : `/proc/meminfo` (`MemAvailable`, `MemTotal`,
+
+                                  `SwapFree`)
+
+- I/O Stall / Pressure          : `/proc/pressure/io` or `/proc/stat` iowait
+
+                                  (optional; gracefully skipped if absent)
+
+- Supervised Unit Health        : Restart counts, exit codes, and IPC heartbeat
+
+                                  latency from `omni_titan.cc`
+
+
+
+Governor Operating States:
+
+- `LF_STATE_BASELINE`   (LF < 350)  : Normal profile; low-frequency polling.
+
+- `LF_STATE_ENGAGED`    (350–699)   : Medium profile; active responsiveness.
+
+- `LF_STATE_PEAK`       (700–849)   : High profile; throughput priority + live
+
+                                      telemetry progress reporting.
+
+- `LF_STATE_PROTECTIVE` (LF >= 850 or Memory Critical):
+
+                                      Safety brake mode—halts aggressive tuning,
+
+                                      sheds optional background work, and preserves
+
+                                      RAM/CPU headroom for shell & recovery.
+
+
+
+Anti-Thrashing Hysteresis Rules:
+
+- Promotion requires 2 consecutive samples above the upper threshold.
+
+- Demotion requires 4 consecutive samples below (threshold - 75 hysteresis band).
+
+- Minimum dwell time between profile transitions prevents rapid oscillation on
+
+  spiky workloads.
+
+
+
+
+
+3. EMBEDDED DEVICE & ANTI-BRICK GUARDRAILS
+
+--------------------------------------------------------------------------------
+
+Weird or resource-constrained embedded boards often hit 100% CPU, near-zero free
+
+RAM, or missing `/proc` / `/sys` interfaces. The governor enforces five strict
+
+anti-brick and resource-safety rules:
+
+
+
+1) Memory-Pressure Brake (OOM Cliff Protection):
+
+   - If `MemAvailable` drops below a configured safety floor (e.g., < 10% of
+
+     `MemTotal` or < 16 MiB), the governor immediately enters `LF_STATE_PROTECTIVE`,
+
+     refuses new background spawns, trims telemetry history buffers, and reverts
+
+     non-essential tuning.
+
+   - `omni_speech.c` uses strictly pre-allocated fixed-size ring/frame buffers
+
+     so IPC never fails due to heap exhaustion.
+
+
+
+2) CPU Starvation & Polling Backoff:
+
+   - If CPU utilization stays near 100% while `omni_titan.cc` loop latency rises,
+
+     the governor automatically backs off its own sampling cadence rather than
+
+     burning scarce cycles polling `/proc`.
+
+
+
+3) Missing or Quirky Embedded Kernel Interfaces:
+
+   - If `/proc/pressure/*`, `/sys/devices/system/cpu/*`, or specific cgroup/nice
+
+     knobs do not exist on a custom kernel, `omni_speech.c` marks those sensors
+
+     `UNAVAILABLE` and falls back to basic load/mem checks or `LF_STATE_BASELINE`
+
+     without logging errors in a tight loop.
+
+
+
+4) Crash-Loop & Bad-Profile Quarantine:
+
+   - If a supervised service crashes or times out shortly after an optimization
+
+     profile change, `omni_titan.cc` immediately reverts that unit to
+
+     `LF_STATE_BASELINE`, increments a bounded failure counter, and quarantines
+
+     the unit from future optimization until manually cleared.
+
+
+
+5) Stateless Boot / No Persistent Brick Vector:
+
+   - Optimization profiles and load-factor states live in volatile memory (`/run`)
+
+     only—never written into bootloaders, firmware partitions, or early init
+
+     scripts—so a power cut or hard reset always boots cleanly into safe defaults.
+
+   - Emergency recovery (`omniash` rescue shell / `/INIT` fallback) always retains
+
+     reserved execution priority and bypasses governor throttling.
+
+
+
+
+
+4. MODULE-BY-MODULE IMPLEMENTATION ROADMAP
+
+--------------------------------------------------------------------------------
+
+Phase 1: `omni_speech.c` / `omni_speech.h` (Clean-Room ISO C89 Telemetry & IPC)
+
+- Define fixed-size `omni_telemetry_frame_t` and `omni_gov_hint_t` C89 structs
+
+  with explicit magic bytes, version tag, checksum/bounds validation, and
+
+  fixed-point `load_factor` (0–1000).
+
+- Implement safe `/proc/loadavg`, `/proc/meminfo`, and `/proc/stat` readers
+
+  using fixed stack buffers (`char buf[512]`), zero `malloc`, and graceful
+
+  fallback when files or fields are absent on embedded kernels.
+
+- Add unit tests verifying parser behavior on truncated, empty, and malformed
+
+  `/proc` snapshots.
+
+
+
+Phase 2: `omni_titan.cc` / `omni_titan.hpp` (C++20 Governor & Policy Engine)
+
+- Implement `LoadFactorGovernor` state machine (`BASELINE`, `ENGAGED`, `PEAK`,
+
+  `PROTECTIVE`) with configurable hysteresis counters and dwell timers.
+
+- Implement per-service optimization descriptors (`NORMAL`, `MEDIUM`, `HIGH`,
+
+  `EXEMPT` for rescue/shell processes) applying safe scheduling (`nice` /
+
+  `ioprio` / cgroup weight hints where supported by kernel).
+
+- Integrate live load-factor progress telemetry output compatible with `runas`
+
+  progress reporting conventions.
+
+- Implement crash-loop detection and automatic rollback to `BASELINE`.
+
+
+
+Phase 3: `omni_solarus.c` Verification (Zero-Touch PID 1 Audit)
+
+- Audit `omni_solarus.c` top-of-file rules and code to verify zero dependency on
+
+  `omni_titan.cc` governor state and zero heap allocation in PID 1.
+
+- Verify that if `omni_titan.cc` exits, stalls, or is killed under extreme OOM,
+
+  `omni_solarus.c` cleanly reaps it and maintains rescue shell availability.
+
+
+
+
+
+5. VERIFICATION & CHAOS TESTING MATRIX
+
+--------------------------------------------------------------------------------
+
+1) Strict C89 & Header Compliance Audit:
+
+   - Verify `omni_speech.c` compiles cleanly under `-std=c89 -pedantic -Wall -Wextra`
+
+     with canonical GPLv3 headers (`comment-header-master.txt`) and zero GPLv2 code.
+
+
+
+2) Simulated Embedded Memory/CPU Stress Tests:
+
+   - Run under constrained RAM/CPU limits (e.g., tight cgroup memory/CPU caps)
+
+     and confirm the governor enters `LF_STATE_PROTECTIVE` without OOM-killing
+
+     init, `omniash`, or `runepkg`.
+
+
+
+3) Missing `/proc` & Quirky Kernel Simulation:
+
+   - Test `omni_speech.c` against synthetic/incomplete `/proc` trees to verify
+
+     clean fallback to `LF_STATE_BASELINE` with zero crashes or tight error loops.
+
+
+
+4) Crash-Loop & Kill-Supervisor Recovery Test:
+
+   - Force-kill `omni_titan.cc` and induce rapid service crashes under `PEAK`
+
+     load; verify unit quarantine, rollback to `BASELINE`, and uninterrupted PID 1
+
+     reaping in `omni_solarus.c`.
+
+
+
+5) Plain-Text Telemetry & Shell Verification (`omni_same_test?.sh` / `omni_same_result?.txt`):
+
+   - Capture deterministic plain-text governor transitions and load-factor
+
+     telemetry outputs across Normal, Medium, High, and Protective stress runs.
+
+================================================================================

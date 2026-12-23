@@ -1,0 +1,31 @@
+================================================================================
+  IMPLEMENTATION PLAN — RUNEPKG (DEBIAN PACKAGE MANAGER UNIFICATION)
+  File:      omnivault/runepkg_implement_plan.txt
+  Date:      2026-12-21
+  Author:    Chris Michko <michkochris@gmail.com>
+  Layer:     Layer 2 (built strictly atop Layer 0 `arch-utils` / `libarchutils.a`)
+  License:   GNU General Public License v3.0 (GPLv3)
+================================================================================
+
+0. OBJECTIVE
+--------------------------------------------------------------------------------
+To ensure `runepkg` maintains pristine alignment with Layer 0 (`arch-utils`)
+universal tri-distro abstractions (`utility_tri_pkg`), eliminating any legacy
+divergence and solidifying its role as the canonical reference implementation.
+
+
+1. ACTION ITEMS & UNIFICATION ROADMAP
+--------------------------------------------------------------------------------
+  [ ] 1. Full Vtable Adoption:
+         Ensure `runepkg_install.c` and `runepkg_handle.c` invoke operations
+         exclusively via `utility_tri_pkg_get_ops(UTILITY_DISTRO_DEBIAN)` vtable
+         interfaces where appropriate.
+  [ ] 2. Master Config Stack:
+         Verify cascading configuration loads `/etc/arch-utils/arch-utils-config`
+         first, followed by `/etc/runepkg/runepkgconfig`.
+  [ ] 3. Zero-Leakage Export & Build Validation:
+         Run `export_>_runepkg.sh` and verify standalone compilation under GCC/Clang.
+
+================================================================================
+  END OF IMPLEMENTATION PLAN — runepkg_implement_plan.txt
+================================================================================

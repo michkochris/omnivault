@@ -1,0 +1,49 @@
+================================================================================
+UPDATED_ECHELON_SPEC.TXT — Upper Echelon (/INIT) Complete Technical Spec
+Dual-Tier Init Engine, Sovereign & Host Tag-Along Modes (GPLv3 Clean-Room)
+================================================================================
+
+1. EXECUTIVE ARCHITECTURAL SUMMARY
+--------------------------------------------------------------------------------
+System Suite  : Omnivault Sovereign Multi-Call Binary
+Init System   : Upper Echelon (/INIT) Dual-Tier Init Engine
+License       : GPLv3 Clean-Room Implementation
+Layer Model   : Tier 1 ISO C89 Metal Floor + Tier 2 C++20 FFI Async Supervisor
+Compiler      : Clang LLVM IR + ThinLTO (-flto=thin / lld)
+
+Upper Echelon (/INIT) provides a unified, deterministic initialization solution
+operating at the root filesystem apex (`/INIT`).
+
+================================================================================
+2. TIER 1: KERNEL METAL FLOOR SPECIFICATION (omni_solaris.c)
+================================================================================
+  * Apex Location : Hardlink/symlink at `/INIT` -> `/omnivault`.
+  * Trigger Rule  : Executed when `argv[0] == "/INIT"`, `argv[0] == "init"`, or `getpid() == 1`.
+  * ISO C89 Guard : Pure C89 execution path, 100% `malloc`-free in PID 1 supervision path.
+  * Signal Reaper : Non-blocking, signal-safe zombie reaper handling `SIGCHLD`:
+                    while ((pid = waitpid(-1, &status, WNOHANG)) > 0) { /* reaped */ }
+  * Stage 0 VFS   : Automated early boot mounts:
+                    - `/proc`    (procfs, flags: MS_NOSUID | MS_NOEXEC | MS_NODEV)
+                    - `/sys`     (sysfs,  flags: MS_NOSUID | MS_NOEXEC | MS_NODEV)
+                    - `/dev`     (devtmpfs, flags: MS_NOSUID, mode=0755)
+                    - `/tmp`     (tmpfs,  flags: MS_NOSUID | MS_NODEV)
+  * Portability   : Header fallbacks in `omni_portable.h` for glibc, musl, bionic, uClibc.
+
+================================================================================
+3. TIER 2: SYSTEM-WIDE INIT & SUPERVISOR SPECIFICATION (omni_titan.cc)
+================================================================================
+  * Async Engine  : C++20 (`-fno-exceptions -fno-rtti`) supervisor connected via `omni_bridge.h`.
+  * Stepped Rungs : `/etc/echelon/` stage execution:
+                    - Stage 1: `rc.boot`  (Hardware discovery, hostname, rw remount)
+                    - Stage 2: `rc.multi` (Parallel service supervision loop in `omni_titan.cc`)
+                    - Stage 3: `rc.halt`  (Graceful daemon shutdown, sync, unmount)
+  * Service CLI   : `service start | stop | restart | status | list [service]`
+  * Interop Layer : Direct runner for SysV `/etc/init.d/` scripts and Systemd unit mapping.
+
+================================================================================
+4. OPERATIONAL MODES: SOVEREIGN vs. HOST TAG-ALONG
+================================================================================
+  * Sovereign Mode : Bare-metal / CLFS / QEMU root PID 1 init system.
+  * Tag-Along Mode : Container & host sub-reaper mode (`PR_SET_CHILD_SUBREAPER`), co-existing
+                     gracefully with host init (`systemd`, `sysvinit`) without conflicts.
+================================================================================

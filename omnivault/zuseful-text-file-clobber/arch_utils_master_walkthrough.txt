@@ -1,0 +1,522 @@
+================================================================================
+ARCH-UTILS TRI-DISTRO ECOSYSTEM — MASTER WALKTHROUGH
+================================================================================
+Filename:    omnivault/arch_utils_master_walkthrough.txt
+Author:      michkochris@gmail.com
+Date:        2026-12-22
+Scope:       Complete Linux Trifecta pure ANSI C89 Layer 0 foundation
+             (arch-utils: deb-pkg, rpm-pkg, arch-pkg ALL ACTIVE), master
+             config overlap model, binary-neutral /srv/lib mmap DB, clean-room
+             codecs & HTTP/1.1-2-3 transport, unified dropdown completion,
+             Layer 2 package managers (runepkg, util_dvf, pacfiend), Layer 2
+             root-capable source builder (crackpkg), directional exporters,
+             28-test C89 suite, and WSL testing cookbook.
+Spec Basis:  omnivault/arch_utils_layer0_developer_description.txt
+             omnivault/arch_utils_layer0_ai_description_refinement.txt
+             omnivault/ccc-archgate.txt
+================================================================================
+
+
+1. ECOSYSTEM ARCHITECTURE & STRICT LAYER BOUNDARIES
+--------------------------------------------------------------------------------
+The Omnivault package ecosystem unifies Debian, Fedora/RHEL, and Arch Linux
+under one zero-dependency pure ANSI C89 bedrock (`libarchutils.a` + `arch-utils`)
+while keeping every distribution isolated behind strict C89 vtables and optional
+Layer 2 policy seams:
+
+  +--------------------------------------------------------------------------+
+  | Layer 2 — Downstream Distro Package Managers & Source Builders           |
+  |   - runepkg  (Debian/Ubuntu .deb       — mature flagship model)          |
+  |   - util_dvf (Fedora/RHEL   .rpm       — wired onto Layer 0, Active)     |
+  |   - pacfiend (Arch Linux    .pkg.tar.* — wired onto Layer 0, Active)     |
+  |   - crackpkg (Root-capable zero-dep PKGBUILD -> .pkg.tar.zst builder)    |
+  +--------------------------------------------------------------------------+
+  | Layer 1 — Omnivault Multicall Engine & Directional Export Pipelines      |
+  |   - omni_* core + directional exporters (zero upward/cross-tool bleed):  |
+  |       * export_>_arch-utils.sh   (pure Layer 0 ANSI C89 tree)            |
+  |       * export_>_util_dvf.sh     (util_dvf + isolated layer0/)           |
+  |       * export_>_pacfiend.sh     (pacfiend + crackpkg + isolated layer0/)|
+  |       * export_>_runepkg.sh      (runepkg tree)                          |
+  +--------------------------------------------------------------------------+
+  | Layer 0 — arch-utils Bare-Metal Bedrock (libarchutils.a + arch-utils)    |
+  |   - Pure ANSI C89, ZERO external shared libraries (ldd -> libc only)     |
+  |   - Master config: /etc/arch-utils/arch-utils-config (/srv/lib ONLY)     |
+  |   - Zero hardcoded Layer 2 config filenames inside Layer 0 (pure overlap)|
+  |   - Binary-neutral LE mmap DB under /srv/lib:                            |
+  |       pkginfo.bin, installed_pkg.bin,                                    |
+  |       autocomplete.bin, installed_autocomplete.bin                       |
+  |   - Clean-room codecs: GZIP/DEFLATE, XZ/LZMA2, ZSTD, TAR, AR, SVR4 CPIO  |
+  |   - Clean-room networking: HTTP/1.1 pool + HTTP/2 + HTTP/3 + TLS VTable  |
+  |   - Unified Tri-Distro VTable (utility_tri_repo_ops_t):                  |
+  |       * Priority 1: deb-pkg  (utility_tri_pkg_deb.c)  [ACTIVE]           |
+  |       * Priority 2: rpm-pkg  (utility_tri_pkg_rpm.c)  [ACTIVE]           |
+  |       * Priority 3: arch-pkg (utility_tri_pkg_alpm.c) [ACTIVE]           |
+  |   - Unified Context-Aware Dropdown Completion Engine (COMP_LINE/POINT)   |
+  |   - White-hat ASCII UI theme hook (utility_ui_theme_t, zero UTF-8 runes) |
+  +--------------------------------------------------------------------------+
+
+Non-negotiable Layer 0 compiler & purity invariants:
+  - Every Layer 0 C file compiles cleanly under strict ANSI C89:
+      -std=c89 -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Wpedantic -Werror
+      -Wshadow -Wundef -pthread
+  - `make -C omnivault audit-layer0` enforces:
+      * ZERO external compression/network libraries (no libz, liblzma, libzstd,
+        libcurl, libarchive, librpm, libalpm, libssl, libxml2).
+      * ZERO leaked extern globals and ZERO `omni_*` / `runepkg_*` /
+        `util_dvf_*` / `pacfiend_*` references.
+  - `ldd` on `arch-utils`, standalone `util_dvf`, standalone `pacfiend`, and
+    standalone `crackpkg` links ONLY against `libc.so.6` and the dynamic loader.
+  - All persistent storage lives strictly under `/srv/lib` (NEVER `/var/lib`).
+    Host `/var/lib/dpkg`, `/var/lib/rpm`, and `/var/lib/pacman` are NEVER
+    mutated by Layer 0 or Layer 2 host-import paths.
+
+
+2. MASTER CONFIGURATION & CLEAN OVERLAP MODEL (`arch-utils-config`)
+--------------------------------------------------------------------------------
+Modeled directly after the human-crafted `runepkgconfig` layout (section banners,
+`[IMPORTANT]` callouts, strict key order, inline operator notes).
+
+System-wide default path:
+  /etc/arch-utils/arch-utils-config
+
+Environment variable override:
+  ARCH_UTILS_CONFIG_PATH=/path/to/custom/arch-utils-config
+
+2.1 Master Key Order & Defaults (Zero `/var/lib`)
+  ARCH_UTILS_CONFIG_PATH=
+  arch-utils_dir=/srv/lib/arch-utils_dir
+  download_dir=/srv/lib/arch-utils_dir/download_dir
+  control_dir=/srv/lib/arch-utils_dir/control_dir
+  build_dir=/srv/lib/arch-utils_dir/build_dir
+  target_arch=amd64:x86_64-linux-gnu
+  #install_dir=/
+  install_dir=/srv/lib/arch-utils_dir/install_dir
+  arch-utils_db=/srv/lib/arch-utils_dir/arch-utils_db
+  target_sysroot=/srv/lib/arch-utils_dir/target_sysroot
+  target_pkgs=/srv/lib/arch-utils_dir/target_pkgs
+  clean_up=yes
+  md5_checks=yes
+  dpkg_host=auto
+  rpm_host=auto
+  pacman_host=auto
+  gpg_check=no
+  max_threads=4
+  allow_live_root=0
+  deb  http://deb.debian.org/debian trixie main contrib non-free non-free-firmware
+  rpm  http://dl.fedoraproject.org/pub/fedora/linux/releases/41/Everything/x86_64/os
+  arch http://geo.mirror.pkgbuild.com/core/os/x86_64 core
+
+2.2 Master Config Overlap (Zero Hardcoded Overrides in Layer 0)
+  - Layer 0 (`utility_config.[ch]`) NEVER hardcodes `runepkgconfig`, `dvfconfig`,
+    or `pacfiendconfig`.
+  - Upper tools call `utility_tri_cfg_load_stack(paths, count, extra_kv_cb, ctx)`
+    passing `/etc/arch-utils/arch-utils-config` as layer 0 and their own optional
+    config file as layer 1:
+      * `runepkg`  -> `arch-utils-config` + optional `runepkgconfig`
+      * `util_dvf` -> `arch-utils-config` + optional `/etc/dvf/dvfconfig`
+      * `pacfiend` -> `arch-utils-config` + optional `/etc/pacfiend/pacfiendconfig`
+  - Any key set in the upper config cleanly overlaps the master value; unset keys
+    inherit from `arch-utils-config` automatically.
+
+2.3 Dynamic Path Expansion (`utility_tri_cfg_expand_path`)
+  - `~` or `~/`         -> `$HOME`
+  - `${VAR}`            -> `getenv("VAR")`
+  - `${pwd}` / `${PWD}` -> `getcwd()`
+  - Trailing `/` is stripped automatically (except for `/`).
+
+2.4 Safety Double-Latch & Automatic Sysroot DB Re-Anchoring
+  - `#install_dir=/` is commented out by default; `install_dir` defaults to the
+    isolated staging tree `/srv/lib/arch-utils_dir/install_dir`.
+  - Gate 1 Live-Root Double-Latch: Writing to live `/` is ALWAYS blocked unless
+    BOTH `--allow-live-root` (or `allow_live_root=1`) AND
+    `ARCH_UTILS_ALLOW_LIVE_ROOT=1` are explicitly present.
+  - `--target=<arch>:<triplet>` (e.g. `arm64:aarch64-linux-gnu`) without an
+    explicit `--root=` auto-sets `target_root` to `/mnt/arch-utils/<arch>`.
+  - `utility_tri_cfg_resolve_paths()` isolates each distro into its own leaf:
+      * Debian -> `<db_root>/deb`
+      * Fedora -> `<db_root>/rpm`
+      * Arch   -> `<db_root>/arch`
+  - Whenever `target_root` != `/`, the DB is automatically re-anchored INSIDE
+    that sysroot:
+      `<sysroot>/srv/lib/arch-utils_dir/arch-utils_db/{deb,rpm,arch}`
+    ensuring sandbox and cross-arch installs NEVER pollute host DB state.
+
+
+3. BINARY-NEUTRAL LE DATABASE & ZERO-COPY MMAP STORES (`utility_tri_pkg.[ch]`)
+--------------------------------------------------------------------------------
+Shared verbatim across `deb-pkg`, `rpm-pkg`, `arch-pkg`, `runepkg`, `util_dvf`,
+and `pacfiend`. Text parsing happens ONCE during `--sync`; all lookups, installs,
+removals, and tab-completion operate on canonical little-endian binary files.
+
+3.1 Fixed-Size 8-Byte Aligned Records (C89 Compile-Time Enforced)
+  - `utility_pkg_record_t`       = 560 bytes (`560 % 8 == 0`)
+      name[128] + version[64] + arch[32] + filename[256]
+      + sha256[65] + sha256_pad[7] + le64 size
+  - `utility_installed_record_t` = 496 bytes (`496 % 8 == 0`)
+      name[128] + version[64] + arch[32] + manifest[256]
+      + le64 install_time + le32 file_count + le32 flags
+
+3.2 16-Byte Validated Headers & Atomic Commits
+  - `pkginfo.bin`                magic="AUPI" | le32 ver=1 | le32 count | le32 560
+  - `installed_pkg.bin`          magic="AUIP" | le32 ver=1 | le32 count | le32 496
+  - `autocomplete.bin`           magic="AUAC" | le32 ver=1 | le32 count | le32 str_bytes
+  - `installed_autocomplete.bin` magic="AUAC" | le32 ver=1 | le32 count | le32 str_bytes
+  - Every mutation writes to a `.tmp` sibling and commits atomically via `rename()`.
+
+3.3 Zero-Copy `mmap()` Query & Mutation API
+  - `utility_pkginfo_lookup()`           — O(log N) binary search over `pkginfo.bin`
+  - `utility_installed_pkg_lookup()`     — O(log N) binary search over `installed_pkg.bin`
+  - `utility_ac_query()`                 — O(log N) lower-bound prefix scan over `autocomplete.bin`
+  - `utility_autocomplete_prefix()`      — array convenience wrapper
+  - `utility_tri_pkg_record_installed()` — atomic upsert to `installed_pkg.bin` + `installed_autocomplete.bin`
+  - `utility_tri_pkg_remove_installed()` — atomic delete from both installed stores
+
+
+4. CLEAN-ROOM ARCHIVE, COMPRESSION & NETWORK BEDROCK
+--------------------------------------------------------------------------------
+All codecs, containers, hashes, and HTTP protocol layers live inside
+`libarchutils.a` in pure ANSI C89 with zero external dependencies:
+
+  - Compression Codecs (`utility_fluxmatter.c`):
+      * GZIP / DEFLATE (`utility_deflate.c`) — decompression & compression
+      * XZ / LZMA2     (`utility_xz.c`)      — decompression
+      * ZSTD           (`utility_zstd.c`)    — decompression & compression
+  - Archive Engines:
+      * AR + USTAR/PAX TAR (`utility_exomatter.c`, `utility_rawmatter.c`, `utility_submatter.c`)
+      * SVR4 `newc` (`070701`) / `crc` (`070702`) Streaming CPIO (`utility_cpio.c`)
+        with 4-byte alignment, `"TRAILER!!!"` termination, bounded per-entry
+        sub-streams, symlink decoding, and `(devmajor, devminor, ino, nlink)`
+        tracking for deferred-payload hardlinks.
+  - Hashing & Verification:
+      * Pure C89 SHA-256 & MD5 (`utility_md5sums.c`, `utility_digestion.c`)
+      * Pure C89 ELF `e_machine` ArchGate inspector & FHS/`ld-linux` reconciler
+  - Networking & Protocol Ladder:
+      * HTTP/1.1 FSM + multi-threaded download pool (`utility_http_fsm.c`, `utility_net.c`)
+      * HTTP/2 framing & HPACK (`utility_h2.c`)
+      * HTTP/3 & QUIC framing / QPACK (`utility_h3.c`)
+      * Pluggable TLS VTable seam (`utility_net_session_set_tls_driver()`) with
+        strict non-downgrade enforcement (HTTPS without an attached TLS driver
+        returns `UTILITY_ERR_NOT_IMPLEMENTED` rather than silently downgrading).
+
+
+5. PRIORITY 1: DEBIAN ENGINE (`arch-utils deb-pkg` / `utility_tri_pkg_deb.c`) [ACTIVE]
+--------------------------------------------------------------------------------
+  - Repo Sync (`--sync` / `--update`):
+      * Streams HTTP Debian `Packages` / `Packages.gz` / `Packages.xz` (or local
+        `Packages` files) into `<db>/deb/{pkginfo.bin,autocomplete.bin}`.
+  - 4-Gate Zero-Disk-Touch Primitive Install (`deb_install_primitive`):
+      * Gate 1: Hard Live-Root `/` Double-Latch.
+      * Gate 2: Architecture normalization (`x86_64`->`amd64`, `aarch64`->`arm64`, etc.).
+      * Gate 3: Full-stream pure-C89 SHA-256 integrity check.
+      * Gate 4A (In-Memory Audit — ZERO disk touch): Validates `debian-binary`
+        == `2.0`, parses `control.tar*`, jails every path/symlink in `data.tar*`,
+        and inspects the first 64 bytes of every regular file for ELF `e_machine`
+        ArchGate compliance (rejecting wrong-arch ELFs and native ELFs smuggled
+        inside `Architecture: all` packages).
+      * Gate 4B (Jailed Commit): Extracts `data.tar*`, reconciles FHS &
+        dynamic linker (`ld-linux`) symlinks, writes `files.list`, and atomically
+        updates `installed_pkg.bin` + `installed_autocomplete.bin`.
+  - LIFO Manifest Uninstall (`--uninstall`): Enforces Gate 1, unlinks files and
+    symlinks in reverse manifest order, prunes empty package dirs, updates DB.
+  - Authentic Debian Version Comparison (`utility_tri_pkg_vercmp(..., DEBIAN)`):
+    Full `epoch:upstream-debian` comparator including `~` pre-release sorting.
+
+
+6. PRIORITY 2: FEDORA / RPM ENGINE (`arch-utils rpm-pkg` / `utility_tri_pkg_rpm.c`) [ACTIVE]
+--------------------------------------------------------------------------------
+Strictly isolated behind `utility_tri_repo_ops_t` so RPM-specific complexity
+never leaks into `deb-pkg` or `arch-pkg`.
+
+6.1 Binary RPM Reader & Guardrail #1 (Dynamic Sig Skip + Payload Magic Fallback)
+  - Validates 96-byte RPM Lead (`0xED 0xAB 0xEE 0xDB`).
+  - Dynamic Signature Skip: Reads signature header intro (`0x8E 0xAD 0xE8 0x01`),
+    computes `((index_count * 16 + data_size) + 7) & ~7` with overflow guards,
+    and seeks straight to the immutable main header—handling arbitrarily large
+    Fedora / RHEL 10 OpenPGP v4/v6 hybrid signatures (`RPMSIGTAG_PGP` 1002,
+    `RSA` 268, `DSA` 267, `OPENPGP` 278, `SHA256` 273).
+  - Parses immutable main header tags: `NAME` (1000), `VERSION` (1001),
+    `RELEASE` (1002), `EPOCH` (1003), `ARCH` (1022), `PAYLOADFORMAT` (1124),
+    `PAYLOADCOMPRESSOR` (1125).
+  - Payload Magic Fallback: If tag 1125 is omitted in an older `.rpm`, sniffs
+    leading payload magic bytes (`1F 8B` gzip, `FD 37 7A 58 5A 00` xz,
+    `28 B5 2F FD` zstd, `070701`/`070702` raw CPIO) and rewinds cleanly.
+
+6.2 Authentic RPM EVR Comparator (`utility_tri_pkg_vercmp(..., FEDORA)`)
+  - Splits optional `epoch:` (default 0) and `-release`.
+  - `~` (tilde pre-release) sorts BEFORE end-of-string (`1.0~rc1 < 1.0`).
+  - `^` (caret post-release) sorts AFTER end-of-string (`1.0^20260101git > 1.0`)
+    and BEFORE the next normal segment (`1.0^20260101git < 1.0.1`).
+  - Numeric segments outrank alpha segments (`1.0-1 > 1.0-a`) and ignore leading
+    zeros (`2.10 > 2.2`).
+
+6.3 Streaming XML Repodata Sync (`--sync` / `--update`)
+  - Fetches `<fedora_mirror_url>/repodata/repomd.xml` over Layer 0 HTTP/1.1,
+    locates `<data type="primary">` `<location href="..."/>`, streams
+    `primary.xml[.gz|.xz|.zst]` through Layer 0 decompression into a constant-
+    memory XML scanner, and writes `<db>/rpm/{pkginfo.bin,autocomplete.bin}`.
+
+6.4 4-Gate Zero-Disk-Touch Install & Guardrail #2 (`nlink > 1` CPIO Hardlinks)
+  - Gate 1 (Live-Root Latch) -> Gate 2 (Lead/Sig/Header + ArchGate) -> Gate 3
+    (Full-Stream SHA-256) -> Gate 4A (In-Memory CPIO Audit: jail, ELF `e_machine`,
+    `noarch` ELF smuggling trap) -> Gate 4B (Jailed CPIO Extraction + FHS/`ld`
+    reconciliation + `files.list` + `rpm.meta` + DB commit).
+  - Deferred-Payload CPIO Hardlinks: Tracks `(devmajor, devminor, ino)` across
+    entries with `nlink > 1`. When earlier SVR4 CPIO entries carry `filesize == 0`
+    and the final sibling carries the payload bytes, earlier entries are deferred
+    and materialized via `link()` once the payload carrier is written—hardlinked
+    binaries NEVER extract as 0-byte files.
+  - LIFO Manifest Uninstall cleanly removes hardlinks, files, symlinks, empty
+    dirs, `rpm.meta`, and DB entries.
+
+6.5 Forward-Compatible Extension Seams (`utility_rpm_hooks_t`)
+  Via `utility_tri_pkg_rpm_set_hooks()` (inert in bare-metal Layer 0):
+    1. `verify_sig(rpm_path, sig_info, ctx)` — OpenPGP v4/v6 / RPM-SHA256 checks
+    2. `policy_hook(pkg_name, stage, detail, ctx)` — `%pre`/`%post` scriptlets,
+       `%config(noreplace)`, `%ghost`, boolean dependency policies
+    3. `repodata_hook(data_type, href, checksum, ctx)` — `filelists.xml`,
+       `other.xml`, `modules.yaml`, updateinfo
+
+
+7. PRIORITY 3: ARCH LINUX / ALPM ENGINE (`arch-utils arch-pkg` / `utility_tri_pkg_alpm.c`) [ACTIVE]
+--------------------------------------------------------------------------------
+Strictly isolated behind `utility_tri_repo_ops_t` with zero bleed into `deb-pkg`
+or `rpm-pkg`.
+
+7.1 Magic-Byte Codec Sniffer & Streaming `.db` Sync (`--sync` / `--update`)
+  - Sniffs `.db` sync archives and `.pkg.tar.*` packages by magic bytes
+    (`28 B5 2F FD` zstd, `1F 8B` gzip, `FD 37 7A 58 5A 00` xz, raw TAR).
+  - Fetches `<arch_mirror_url>/<repo>.db` over Layer 0 HTTP/1.1 (or reads a local
+    `.db.tar.{gz,xz,zst}` file), parses each `<pkg>-<ver>/desc` entry
+    (`%NAME%`, `%VERSION%`, `%ARCH%`, `%FILENAME%`, `%CSIZE%`, `%SHA256SUM%`),
+    and writes `<db>/arch/{pkginfo.bin,autocomplete.bin}`.
+
+7.2 Authentic `libalpm` Version Comparator (`utility_tri_pkg_vercmp(..., ARCH)`)
+  - Splits optional `epoch:` (default 0) and `-pkgrel`.
+  - Pure alpha segments sort BEFORE numeric/end-of-string (`1.0a < 1.0 < 1.0.a < 1.0.1`).
+  - `pkgrel` is compared ONLY when both versions specify `-pkgrel`
+    (`5.2.32 == 5.2.32-1`, while `5.2.32-1 < 5.2.32-2`).
+
+7.3 4-Gate Zero-Disk-Touch Install & Dot-Metadata Quarantine
+  - Gate 1 (Live-Root Latch) -> Gate 2 (`.PKGINFO` parse + ArchGate) -> Gate 3
+    (Full-Stream SHA-256) -> Gate 4A (In-Memory TAR Audit: path/symlink jail,
+    ELF `e_machine` validation, `arch = any` ELF smuggling rejection returning
+    `UTILITY_ERR_ARCH_MISMATCH` with zero disk touch) -> Gate 4B (Jailed Commit +
+    FHS/`ld` reconciliation + `files.list` + DB update).
+  - Dot-Metadata Quarantine: `.PKGINFO`, `.MTREE`, `.BUILDINFO`, `.INSTALL`, and
+    `.CHANGELOG` are NEVER written into `<target_root>/`. They are quarantined
+    inside `<arch_db>/installed/<pkgname>/` and cleaned up on `--uninstall`.
+
+7.4 Forward-Compatible Extension Seams (`utility_alpm_hooks_t`)
+  Via `utility_tri_pkg_alpm_set_hooks()` (inert in bare-metal Layer 0):
+    1. `verify_sig(pkg_path, sig_path, ctx)` — `.sig` detached PGP verification
+    2. `policy_hook(pkg_name, stage, detail, ctx)` — `.INSTALL` lifecycle hooks,
+       libalpm hooks, `backup=()` `.pacnew`/`.pacsave` handling
+    3. `db_hook(entry_type, pkg_name, data, len, ctx)` — `files` / `depends` DB entries
+
+
+8. UNIFIED CONTEXT-AWARE DROPDOWN COMPLETION ENGINE (`utility_tri_pkg.c`)
+--------------------------------------------------------------------------------
+Shared across `arch-utils` (`deb-pkg`, `rpm-pkg`, `arch-pkg`), `util_dvf`,
+`pacfiend`, and `runepkg`:
+
+  - `utility_tri_pkg_complete_line(cfg, default_distro, mode, comp_line, comp_point, max_results, out)`
+      * Whitespace-only tokenizer over `COMP_LINE` truncated at `COMP_POINT`
+        (preserves `=` and `:` intact so `--target=arm64:aarch64-linux-gnu`
+        never splits on readline word-break characters).
+      * Completes 19 multi-arch `<arch>:<triplet>` specs for `--target=`.
+      * Inherits `--root=`, `--sysroot=`, `--target=`, and `--config=` directly
+        from the live command line before opening the matching sysroot DB.
+      * Routes install/search/download contexts to `autocomplete.bin` (repo)
+        and uninstall/remove contexts to `installed_autocomplete.bin` (installed),
+        suppressing duplicate candidates already present on the line (up to 99).
+  - `utility_tri_pkg_print_completion_script(tool_name, out)`:
+      Emits ready-to-source Bash / Zsh / omniash completion hooks:
+        eval "$(arch-utils --completion-script)"
+        eval "$(util_dvf --completion-script)"
+        eval "$(pacfiend --completion-script)"
+
+
+9. LAYER 2 PACKAGE MANAGERS & ROOT-CAPABLE SOURCE BUILDER
+--------------------------------------------------------------------------------
+9.1 `runepkg` (Debian/Ubuntu `.deb` — Flagship Reference)
+  - Established the config format, `/srv/lib` DB layout, ArchGate philosophy,
+    and binary `mmap()` completion workflow now standardized in Layer 0.
+  - All `omnivault/runepkg_*.c` modules compile cleanly against updated Layer 0.
+
+9.2 `util_dvf` (Fedora/RHEL `.rpm` — `util_dvf_*.[ch]`)
+  - Cascades `/etc/arch-utils/arch-utils-config` + optional `/etc/dvf/dvfconfig`
+    via `utility_tri_cfg_load_stack()`.
+  - Commands: `update [primary.xml*]`, `sync` (strictly read-only `rpm -qa`
+    import under `rpm_host=auto` into `/srv/lib`; NEVER mutates `/var/lib/rpm`),
+    `install <pkg|file.rpm>`, `remove <pkg>`, `search <prefix>`, `complete`,
+    `--complete-line`, `--completion-script`, `--print-config`, `--root=`,
+    `--target=`, `--mirror=`, `--allow-live-root`.
+  - Links ONLY against `libarchutils.a` + `libc.so.6`.
+
+9.3 `pacfiend` (Arch Linux `.pkg.tar.*` — `pacfiend_*.[ch]` + `pacfiendconfig`)
+  - Shares the exact same uniform professional CLI options across the board:
+    `--config=`, `--root=`, `--sysroot=`, `--target=`, `--mirror=`, `--repo=`,
+    `--allow-live-root`, `--dry-run`, `--verbose`, `--print-config`,
+    `--print-config-file`, `--completion-script`, `--sync`/`--update`,
+    `--sync-host`, `--install`/`-i`, `--uninstall`/`--remove`, `--search`,
+    `--status`, `--extract`, `--complete`, `--complete-installed`, `--complete-line`.
+  - Master Config Overlap: loads `/etc/arch-utils/arch-utils-config` first and
+    cleanly overlaps optional `/etc/pacfiend/pacfiendconfig` (or `-c`/`PACFIEND_CONFIG_PATH`).
+  - Strictly Read-Only Host Import (`pacman_host=auto` -> `--sync-host`): parses
+    `/var/lib/pacman/local/*/desc` into `/srv/lib/.../arch/installed_pkg.bin` +
+    `installed_autocomplete.bin` without EVER writing to `/var/lib/pacman`.
+  - Links ONLY against `libarchutils.a` + `libc.so.6`.
+
+9.4 `crackpkg` (Root-Capable Zero-Dep `makepkg` Replacement — `crackpkg*.[ch]`)
+  - Runs natively as UID 0 (root-capable, zero `fakeroot`) AND as non-root.
+  - Zero external dependencies (`ldd` -> `libc.so.6` only; no `bsdtar`, `libzstd`,
+    or `curl`).
+  - Pure-C `PKGBUILD` parser (`pkgname`, `pkgver`, `pkgrel`, `epoch`, `pkgdesc`,
+    `arch=()`, `url`, `license=()`, `depends=()`, `makedepends=()`, `optdepends=()`,
+    `provides=()`, `conflicts=()`, `backup=()`, `source=()`, `sha256sums=()`,
+    `install=...`) + `.SRCINFO` emitter (`--printsrcinfo`).
+  - Fetches HTTP/local `source=()` entries via Layer 0 `utility_net` and verifies
+    every SHA-256 digest via Layer 0 `utility_digestion` (unless `--skipchecksums`).
+  - Executes `prepare()`, `build()`, `check()` (unless `--nocheck`), and
+    `package()` inside a clean subshell (`srcdir`/`pkgdir`/`CARCH`/`CHOST`,
+    automatically preferring `/bin/bash` for bash array syntax with `/bin/sh` fallback).
+  - Build-time Layer 0 ArchGate ELF check (including `arch = any` ELF shield).
+  - Upstream `pacman` / `libalpm` TAR Compatibility Guardrails:
+      1. Dot-metadata entries (`.PKGINFO`, `.BUILDINFO`, `.MTREE`, optional
+         `.INSTALL`) are ALWAYS emitted FIRST at the very front of the USTAR
+         stream before any payload files.
+      2. `.MTREE` is generated in mtree v2 format with SHA-256 digests and
+         GZIP-compressed via Layer 0 `utility_deflate` before entering the TAR.
+      3. All USTAR entries are normalized to `uid=0 / gid=0` (`root/root`) and
+         compressed natively into `.pkg.tar.zst` (default), `.pkg.tar.gz`, or
+         `.pkg.tar` via Layer 0 codecs.
+  - Supports `--pack-dir <dir>` for pre-staged roots and `--install` / `-i` for
+    direct handoff into Layer 0 `arch-pkg`.
+
+
+10. AUTOMATED VERIFICATION SUITE (`omnivault/test_layer0.c` — TESTS 1 TO 28)
+--------------------------------------------------------------------------------
+All 28 tests are self-contained pure C89 with zero external tools or internet
+access and are verified 100% idempotent across consecutive runs:
+
+  - TESTS 1–17:  Config stack, path jailing, streaming sinks, SHA-256, GZIP/XZ/
+                 ZSTD codecs & truncation traps, HTTP/1.1 pooled/chunked client,
+                 HTTP/2 HPACK/frames, HTTP/3 QUIC/QPACK, TLS seam + non-downgrade.
+  - TEST 18:     Master `arch-utils-config` (`/srv/lib` only, zero `/var/lib`,
+                 active `deb` + `rpm` + `arch` lines), `~`/`${VAR}`/`${pwd}`
+                 expansion, `ARCH_UTILS_CONFIG_PATH`, and sysroot DB re-anchoring.
+  - TEST 19:     560B/496B 8-byte aligned record ABI, white-hat ASCII UI theme
+                 (zero UTF-8 runes), and custom upper-layer glyph override.
+  - TEST 20:     Mandatory 3-stage `deb-pkg` flow (alt-root `amd64`, cross-arch
+                 `arm64` ArchGate ELF shield + `ld-linux` reconciliation + DB
+                 isolation, live-root `/` double-latch, LIFO uninstall).
+  - TEST 21:     Authentic RPM EVR comparator (`~`, `^`, epoch, numeric vs alpha).
+  - TEST 22:     Local `primary.xml.gz` + loopback HTTP `repomd.xml` sync +
+                 `repodata_hook` seam + `build_download_jobs()`.
+  - TEST 23:     Mandatory 3-stage `rpm-pkg` flow (2501B unaligned signature skip,
+                 omitted tag 1125 magic fallback, `nlink=2` deferred-payload CPIO
+                 hardlinks, cross-arch `arm64` zstd, `noarch` ELF trap, live-root).
+  - TEST 24:     Unified dropdown completion (`arch-utils` & `util_dvf`).
+  - TEST 25:     Authentic ALPM `vercmp` (`1.0a < 1.0 < 1.0.a < 1.0.1`,
+                 `1:1.0-1 > 2.0-1`, `5.2.32 == 5.2.32-1`).
+  - TEST 26:     Local `core.db.tar.gz` + loopback HTTP `alpm_sync_index()` +
+                 `db_hook` seam + `build_download_jobs()`.
+  - TEST 27:     Mandatory 3-stage `arch-pkg` flow (alt-root `amd64` `.pkg.tar.zst`,
+                 dot-metadata quarantine inside `/srv/lib`, `verify_sig` +
+                 `policy_hook` seams, cross-arch `arm64` `.pkg.tar.gz`, `arch=any`
+                 ELF smuggling rejection, live-root latch, LIFO remove).
+  - TEST 28:     Unified `pacfiend` dropdown completion (`--target=riscv64:`,
+                 repo `mmap()` + duplicate suppression, installed `mmap()`,
+                 `--completion-script`).
+
+
+11. BUILD, AUDIT, EXPORT & WSL LIVE-TESTING COOKBOOK (WORKS ON KALI WSL)
+--------------------------------------------------------------------------------
+Because `deb-pkg`, `rpm-pkg`, `arch-pkg`, `util_dvf`, `pacfiend`, and `crackpkg`
+have ZERO distro-specific shared library dependencies (`libc` only), you can
+build and live-test all three distros right from your Kali WSL terminal using
+isolated alternate roots:
+
+  # 1. Build Layer 0 libarchutils.a + arch-utils + purity audit + all 28 tests (x2)
+  make -C omnivault clean libarchutils.a arch-utils audit-layer0 test-layer0
+  make -C omnivault test-layer0
+
+  # 2. Confirm ZERO external shared libraries (libc.so.6 + loader only)
+  ldd omnivault/arch-utils
+
+  # 3. Compile & verify standalone util_dvf, pacfiend, and crackpkg
+  gcc -std=gnu99 -D_DEFAULT_SOURCE -D_POSIX_C_SOURCE=200809L \
+      -DUTIL_DVF_STANDALONE_BUILD -Wall -Wextra -Werror -Iomnivault \
+      omnivault/util_dvf_*.c omnivault/libarchutils.a -pthread -o /tmp/util_dvf
+  gcc -std=c99 -D_POSIX_C_SOURCE=200809L -D_XOPEN_SOURCE=700 \
+      -DPACFIEND_STANDALONE_BUILD -Wall -Wextra -Werror -Iomnivault \
+      omnivault/pacfiend_*.c omnivault/libarchutils.a -pthread -o /tmp/pacfiend
+  gcc -std=c99 -D_POSIX_C_SOURCE=200809L -D_XOPEN_SOURCE=700 \
+      -DCRACKPKG_STANDALONE_BUILD -Wall -Wextra -Werror -Iomnivault \
+      omnivault/crackpkg_*.c omnivault/libarchutils.a -pthread -o /tmp/crackpkg
+  ldd /tmp/util_dvf /tmp/pacfiend /tmp/crackpkg
+
+  # 4. Live HTTP sync across all 3 distros into isolated alt-roots
+  ./omnivault/arch-utils deb-pkg  --config=omnivault/arch-utils-config --root=/tmp/wsl_deb  --sync
+  ./omnivault/arch-utils rpm-pkg  --config=omnivault/arch-utils-config --root=/tmp/wsl_rpm  --sync
+  ./omnivault/arch-utils arch-pkg --config=omnivault/arch-utils-config --root=/tmp/wsl_arch --sync
+
+  # 5. Enable instant mmap() dropdown tab-completion in Bash / Zsh / omniash
+  eval "$(./omnivault/arch-utils --completion-script)"
+  eval "$(/tmp/util_dvf --completion-script)"
+  eval "$(/tmp/pacfiend --completion-script)"
+
+  # 6. End-to-end root-capable PKGBUILD build (crackpkg) -> install (pacfiend)
+  /tmp/crackpkg --pkgbuild=./PKGBUILD --out-dir=/tmp/out --printsrcinfo
+  /tmp/crackpkg --pkgbuild=./PKGBUILD --out-dir=/tmp/out --verbose
+  /tmp/pacfiend --root=/tmp/wsl_arch --install /tmp/out/*.pkg.tar.zst
+  /tmp/pacfiend --root=/tmp/wsl_arch --status
+  /tmp/pacfiend --root=/tmp/wsl_arch --uninstall <pkgname>
+
+  # 7. Run all 3 canonical directional exporters
+  ./omnivault/export_\>_arch-utils.sh
+  ./omnivault/export_\>_util_dvf.sh
+  ./omnivault/export_\>_pacfiend.sh
+
+
+12. COMPLETE SOURCE FILE INVENTORY
+--------------------------------------------------------------------------------
+  Master Configs & Master Walkthrough:
+    - omnivault/arch-utils-config              (Master Layer 0 config: deb + rpm + arch)
+    - omnivault/pacfiendconfig                 (Optional Layer 2 overlay for pacfiend/crackpkg)
+    - omnivault/runepkgconfig                  (Optional Layer 2 overlay for runepkg)
+    - omnivault/arch_utils_master_walkthrough.txt  (THIS single canonical master walkthrough)
+
+  Layer 0 Pure ANSI C89 Core (libarchutils.a + arch-utils):
+    - omnivault/Makefile                       (LAYER0_SOURCES, audit-layer0, test-layer0)
+    - omnivault/utility_config.[ch]            (Master config parser, expansion, stack overlap)
+    - omnivault/utility_cpio.[ch]              (Streaming SVR4 newc/crc CPIO engine)
+    - omnivault/utility_deflate.[ch]           (Clean-room GZIP/DEFLATE codec)
+    - omnivault/utility_xz.[ch]                (Clean-room XZ/LZMA2 decoder)
+    - omnivault/utility_zstd.[ch]              (Clean-room ZSTD codec)
+    - omnivault/utility_http_fsm.[ch], utility_net.[ch], utility_h2.[ch], utility_h3.[ch]
+    - omnivault/utility_tri_pkg.[ch]           (Binary LE DB, mmap, UI theme, dropdown completion)
+    - omnivault/utility_tri_pkg_internal.h     (Shared Layer 0 tri-distro helpers)
+    - omnivault/utility_tri_pkg_deb.c          (Priority 1 Debian engine — Active)
+    - omnivault/utility_tri_pkg_rpm.c          (Priority 2 Fedora/RPM engine — Active)
+    - omnivault/utility_tri_pkg_alpm.c         (Priority 3 Arch/ALPM engine — Active)
+    - omnivault/arch_utils_main.c              (Multi-call CLI + dropdown hooks)
+    - omnivault/test_layer0.c                  (28-test self-contained C89 suite)
+
+  Layer 2 Package Managers, Source Builder & Exporters:
+    - omnivault/runepkg_*.[ch]                 (Debian Layer 2 flagship manager)
+    - omnivault/util_dvf_*.[ch]                (Fedora/RPM Layer 2 manager on Layer 0)
+    - omnivault/pacfiend_*.[ch]                (Arch/ALPM Layer 2 manager on Layer 0)
+    - omnivault/crackpkg.h, crackpkg_builder.c, crackpkg_pack.c, crackpkg_cli.c
+    - omnivault/export_>_arch-utils.sh         (Pure Layer 0 C89 export)
+    - omnivault/export_>_util_dvf.sh           (util_dvf + isolated layer0/ export)
+    - omnivault/export_>_pacfiend.sh           (pacfiend + crackpkg + isolated layer0/ export)
+    - omnivault/export_>_runepkg.sh            (runepkg export)
+
+  Interactive Web Workbench:
+    - src/data/architecture.ts
+    - src/engine/vfsAndShell.ts
+
+================================================================================
+END OF MASTER WALKTHROUGH
+================================================================================

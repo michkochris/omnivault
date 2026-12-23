@@ -1,0 +1,60 @@
+================================================================================
+OMNIVAULT_MASTERMAP.TXT — Sci-Fi Outer Space to Real-World Systems Architecture
+Comprehensive Cross-Reference Map of Omnivault & Upper Echelon (/INIT)
+================================================================================
+
+1. EXECUTIVE OVERVIEW: THE FUSION OF COSMIC DESIGN & SYSTEMS RIGOR
+--------------------------------------------------------------------------------
+Omnivault fuses majestic science fiction outer space nomenclature with unyielding,
+zero-overhead systems engineering. Every module name evokes deep-space exploration
+and cosmic scale while mapping precisely to mission-critical Linux userspace primitives.
+
+This master map acts as the definitive bridge between our celestial naming
+convention and the real-world C89/C++20 architectural implementation.
+
+---
+
+2. THE CELESTIAL ARCHITECTURE CROSS-REFERENCE TABLE
+--------------------------------------------------------------------------------
+
+Sci-Fi Module Name     | Real-World Systems Component & Architectural Role
+-----------------------|---------------------------------------------------------
+[TIER 0: DISPATCH & FFI]
+  omni_core.c          | **The Cosmic Nexus:** Multi-call argv[0] prime-hash router & dual-mode entry point (binary vs. libomnivault.so).
+  omni_bridge.h        | **The Quantum Bridge:** Flat `extern "C"` ABI boundary connecting the C89 core to C++ heavy lifters.
+  omnivault.h            | **The Master Beacon:** Single export header (`OMNI_API`) for embedding `libomnivault.so` in external apps.
+
+[TIER 1: KERNEL & METAL FLOOR — PURE C89]
+  omni_solaris.c       | **The Stellar Core (/INIT):** PID 1 Upper Echelon root initialization, asynchronous signal reaping (SIGCHLD), and runlevels.
+  omni_orbit.c         | **The Gravitational Ring:** Filesystem mounting, `pivot_root`, and virtual filesystem setup (`/proc`, `/sys`, `/dev`).
+  omni_vanguard.c      | **The Fleet Escort:** Kernel module management (`insmod`, `rmmod`, `lsmod`, `modprobe`).
+  omni_vector.c        | **The Trajectory Engine:** Process control, signaling (`kill`, `killall`), and priority tuning (`nice`, `ionice`).
+  omni_matrix.c        | **The Grid Fabric:** Core filesystem I/O primitives (`cat`, `cp`, `mv`, `rm`, `mkdir`, `touch`, `dd`).
+
+[TIER 2: HEAVY LIFTERS — PURE C++20 VIA FFI]
+  omni_nebula.cc       | **The Gas Cloud (`omniash`):** Interactive POSIX command interpreter and script execution engine.
+  omni_pulsar.cc       | **The High-Energy Streamer:** Multi-threaded archive streaming and compression (`tar`, `ar`, `cpio`, `gzip`, `xz`, `zstd`).
+  omni_quasar.cc       | **The Deep Space Beacon:** High-speed text pattern matching and SIMD search engine (`grep`).
+  omni_horizon.cc      | **The Event Horizon:** Lightweight text editor and memory-mapped file pager (`vi` / `less`).
+  omni_ion.cc          | **The Plasma Conduit:** Network configuration, ICMP ping, lightweight HTTP server, and fetch client (`wget`).
+  omni_index.cc        | **The Navigational Star Chart:** Pre-compiled binary Patricia Trie zero-allocation autocomplete engine.
+  omni_titan.cc        | **The Moon Supervisor:** Service dependency graph resolution and daemon supervisor.
+
+[ARCHIVAL & UTILITY CORE — C89 RUNTIME SUBDIRECTORIES]
+  omni_truematter.c    | Path normalization and filesystem boundary enforcement.
+  omni_darkmatter.c    | Archive parsing and structure extraction (`ar` / `.deb`).
+  omni_fluxmatter.c    | Compression stream filters (Zlib / LZMA / Zstd).
+  omni_digest.c        | Cryptographic checksum verification (MD5 / SHA-256).
+  omni_storage.c       | Package database and state container management.
+
+---
+
+3. COMPILER & OPTIMIZATION SYNERGY (THE "NITROUS OXIDE" PIPELINE)
+--------------------------------------------------------------------------------
+* **Clang-Only LLVM IR:** Both C89 space modules and C++20 heavy lifters compile down
+  into identical LLVM IR bitcode.
+* **Cross-Language ThinLTO:** LLD merges bitcode at link time, completely inlining
+  C89 syscall wrappers and C++ helpers across the FFI boundary.
+* **Staged Architecture:** All deliverables (`omnivault`, `libomnivault.so`, export headers,
+  and applet symlinks) are cleanly staged into `_install/` without source clutter.
+================================================================================

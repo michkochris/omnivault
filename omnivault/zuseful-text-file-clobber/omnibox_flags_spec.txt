@@ -1,0 +1,589 @@
+================================================================================
+OMNIVAULT_FLAGS_SPEC.TXT — Clean-Room CLI & Flag Specification Sheet
+Omnivault Master Multi-Call Binary & Applet Suite (GPLv3 / C89 + C++20 FFI)
+================================================================================
+
+1. EXECUTIVE ARCHITECTURAL SPECIFICATION
+--------------------------------------------------------------------------------
+Target Suite   : Omnivault Sovereign Multi-Call Systems Binary
+License        : GPLv3 Clean-Room Implementation
+Architecture   : Dual-Layer C89 Kernel Floor + C++20/23 Heavy Lifters via FFI
+Build Pipeline : Clang LLVM IR + Cross-Language ThinLTO (-flto=thin / lld)
+Init Engine    : Upper Echelon (/INIT PID 1 Initialization & Supervision)
+
+This specification defines all command-line flags, option syntax, subcommands,
+and module mappings for the Omnivault suite.
+
+================================================================================
+2. MASTER MULTI-CALL DISPATCHER FLAGS (`omnivault`)
+================================================================================
+Usage:
+  omnivault [applet [arguments...]]
+  omnivault --list | --list-full | --install [DIR] | --version | --help
+
+Master Flags:
+  --list          Print a space-separated list of all available applet names.
+  --list-full     Print a detailed module-by-module applet inventory.
+  --install [DIR] Create applet symlinks in DIR (default: /bin or current _install/bin).
+  -s, --symlink   Force symbolic link creation during --install.
+  -f, --force     Overwrite existing symlinks or binaries in target installation directory.
+  --version       Display Omnivault engine version, Clang LTO state, and FFI layer status.
+  --help          Print master dispatch usage guidelines.
+
+Dispatch Rule:
+  When invoked via symlink (e.g., `_install/bin/ls`), Omnivault resolves argv[0] via a
+  zero-allocation perfect prime-hash lookup in `omni_core.c` and dispatches directly
+  to the designated C89 function or C++ FFI module.
+
+================================================================================
+3. TIER 1: KERNEL FLOOR & CLFS SYSTEM APPLETS (PURE C89 LAYER)
+================================================================================
+
+--------------------------------------------------------------------------------
+[MODULE: omni_solaris.c — PID 1, Boot, Power & Supervision]
+--------------------------------------------------------------------------------
+
+=== init / /INIT ===
+Usage: init [0|1|2|3|4|5|6|S|single]
+  Root PID 1 Upper Echelon init system and runlevel supervisor.
+  0        Halt system
+  1, S     Single-user maintenance mode
+  2..5     Multi-user runlevels (managed via /etc/echelon/)
+  6        Reboot system
+
+=== halt ===
+Usage: halt [-f] [-n] [-w]
+  Stop system execution.
+  -f       Force halt immediately without sending signals to init
+  -n       Sync filesystems before halting
+  -w       Write wtmp record only without halting
+
+=== poweroff ===
+Usage: poweroff [-f] [-n]
+  Halt system and signal hardware power-down.
+  -f       Force immediate poweroff
+
+=== reboot ===
+Usage: reboot [-f] [-n]
+  Restart the operating system.
+  -f       Force immediate kernel reboot via reboot(2)
+
+=== switch_root ===
+Usage: switch_root [-c /dev/console] NEW_ROOT NEW_INIT [ARGS...]
+  Switch root filesystem from initramfs to real root.
+  -c CON   Redirect stdio to specified console device
+
+=== pivot_root ===
+Usage: pivot_root NEW_ROOT OLD_ROOT
+  Change root filesystem using pivot_root(2).
+
+=== chroot ===
+Usage: chroot NEW_ROOT [COMMAND [ARG...]]
+  Run COMMAND with specified root directory.
+
+=== start-stop-daemon ===
+Usage: start-stop-daemon -S|-K [-b] [-x EXEC] [-p PIDFILE] [-n NAME] [-s SIG] [-- ARGS...]
+  Start or stop system daemon processes.
+  -S, --start      Start daemon if not running
+  -K, --stop       Stop daemon if running
+  -b, --background Force daemon into background
+  -x, --exec EXEC  Path to executable binary
+  -p, --pidfile P  Pid file path
+  -n, --name NAME  Process name filter
+  -s, --signal S   Signal to send on stop (default: SIGTERM)
+
+=== watchdog ===
+Usage: watchdog [-t N] [-T N] DEV
+  Keep-alive timer daemon for hardware watchdog device.
+  -t N     Timer reset period in seconds (default: 4)
+  -T N     Watchdog timeout in seconds (default: 60)
+
+=== acpid ===
+Usage: acpid [-df] [-c CONFDIR] [-l LOGFILE] [-p PIDFILE]
+  ACPI event monitoring daemon.
+  -d       Enable debug mode (implies -f)
+  -f       Run in foreground
+  -c DIR   Config directory [/etc/acpi]
+  -l FILE  Log file [/var/log/acpid.log]
+  -p FILE  PID file path [/var/run/acpid.pid]
+
+--------------------------------------------------------------------------------
+[MODULE: omni_orbit.c — Mounts, Block Devices & Storage Hardware]
+--------------------------------------------------------------------------------
+
+=== mount ===
+Usage: mount [-lhV] [-t TYPE] [-o OPTIONS] [DEVICE] [DIR]
+  Mount a filesystem.
+  -a       Mount all filesystems described in /etc/fstab
+  -t TYPE  Filesystem type (ext4, vfat, proc, sysfs, tmpfs, etc.)
+  -o OPT   Comma-separated mount options (ro, rw, remount, bind, loop, nosuid, nodev)
+  -r       Mount filesystem read-only (shortcut for -o ro)
+  -w       Mount filesystem read-write (shortcut for -o rw)
+  -l       List mounted filesystems with volume labels
+  -v       Verbose mode
+
+=== umount ===
+Usage: umount [-afrv] [-t TYPE] {DIR|DEVICE}
+  Unmount filesystems.
+  -a       Unmount all mounted filesystems
+  -f       Force unmount (in case of unreachable NFS/network mounts)
+  -l       Lazy unmount (detach filesystem now, cleanup references when free)
+  -r       Remount read-only if unmounting fails
+  -v       Verbose output
+
+=== losetup ===
+Usage: losetup [-r] [-o OFS] [--sizelimit N] {-f|LOOPDEV} [FILE]
+  Set up and control loopback block devices.
+  -d LOOP  Detach loop device
+  -f       Find and print first available loop device
+  -r       Read-only loop device
+  -o OFS   Start offset in bytes
+  --sizelimit N Limit size of loop device to N bytes
+
+=== blkid ===
+Usage: blkid [-s TAG] [-t NAME=VAL] [DEVICE...]
+  Locate and print block device attributes (UUID, LABEL, TYPE).
+  -s TAG   Show only specified tag (e.g. UUID, TYPE)
+  -t SPEC  Filter devices matching NAME=VALUE
+
+=== swapon ===
+Usage: swapon [-a] [-p PRIO] [DEVICE]
+  Enable swap space.
+  -a       Enable all swap devices specified in /etc/fstab
+  -p PRIO  Set swap priority (0 to 32767)
+
+=== swapoff ===
+Usage: swapoff [-a] [DEVICE]
+  Disable swap space.
+  -a       Disable all active swap devices
+
+=== dmesg ===
+Usage: dmesg [-c] [-n LEVEL] [-s SIZE]
+  Print or control the kernel ring buffer.
+  -c       Clear ring buffer after printing
+  -n LEVEL Set console logging level (1..8)
+  -s SIZE  Buffer buffer size to query
+
+=== mdev ===
+Usage: mdev [-s]
+  Hotplug device manager and /dev node generator.
+  -s       Scan /sys and populate /dev (coldplug boot scan)
+
+=== sysctl ===
+Usage: sysctl [-e] [-n] [-w] [NAME[=VALUE]...]
+  Read or write kernel state parameters at runtime.
+  -a       Display all active kernel parameters
+  -w       Write parameter value (NAME=VALUE)
+  -e       Ignore errors about unknown keys
+  -n       Print parameter values only
+
+--------------------------------------------------------------------------------
+[MODULE: omni_vanguard.c — Kernel Modules & System Information]
+--------------------------------------------------------------------------------
+
+=== insmod ===
+Usage: insmod MODULE.ko [symbol=value...]
+  Insert a module into the Linux kernel.
+
+=== rmmod ===
+Usage: rmmod [-f] MODULE
+  Remove a module from the Linux kernel.
+  -f       Force module removal (DANGEROUS)
+
+=== lsmod ===
+Usage: lsmod
+  List currently loaded kernel modules.
+
+=== modprobe ===
+Usage: modprobe [-r] [-q] [-v] MODULE [symbol=value...]
+  Intelligently load or unload kernel modules with dependency resolution.
+  -r       Remove module and its unused dependencies
+  -q       Quiet mode
+  -v       Verbose output
+
+=== depmod ===
+Usage: depmod [-a] [-b DIR]
+  Generate modules.dep and map files for modprobe.
+  -a       Probe all available modules
+  -b DIR   Base directory prefix
+
+=== uname ===
+Usage: uname [-a] [-s] [-n] [-r] [-v] [-m] [-p] [-i] [-o]
+  Print system and operating system information.
+  -a       Print all system information
+  -s       Kernel name
+  -n       Network node hostname
+  -r       Kernel release version
+  -v       Kernel build version
+  -m       Machine hardware name (arch)
+  -o       Operating system name
+
+--------------------------------------------------------------------------------
+[MODULE: omni_vector.c — Process Control, Signaling & Priorities]
+--------------------------------------------------------------------------------
+
+=== kill ===
+Usage: kill [-s SIG|-SIGNAL] PID...
+  Send a signal to specified process IDs.
+  -l       List signal names and numbers
+  -9, -KILL Force immediate termination
+  -15, -TERM Request graceful termination (default)
+
+=== killall ===
+Usage: killall [-q] [-s SIG] NAME...
+  Kill processes by command name.
+  -q       Quiet (do not complain if no processes matched)
+  -s SIG   Signal to send
+
+=== pidof ===
+Usage: pidof [-s] [-o OMITPID] NAME...
+  Find the process ID of a running program.
+  -s       Single PID output
+  -o PID   Omit specified PID from results
+
+=== sleep ===
+Usage: sleep N[s|m|h|d]
+  Pause execution for specified duration (seconds, minutes, hours, days).
+
+=== usleep ===
+Usage: usleep N
+  Pause execution for N microseconds.
+
+=== timeout ===
+Usage: timeout [-s SIG] SECONDS COMMAND [ARGS...]
+  Run COMMAND with a time limit; kill if time expires.
+  -s SIG   Signal to send on timeout (default: SIGTERM)
+
+=== time ===
+Usage: time COMMAND [ARGS...]
+  Run command and report real, user, and system execution times.
+
+--------------------------------------------------------------------------------
+[MODULE: omni_matrix.c — Core Filesystem Primitives & Node I/O]
+--------------------------------------------------------------------------------
+
+=== cat ===
+Usage: cat [-u] [-A] [FILE...]
+  Concatenate FILE(s) and print to standard output.
+  -u       Unbuffered stdout
+  -A       Show all (equivalent to -vET)
+
+=== cp ===
+Usage: cp [-aRrfipv] SOURCE... DEST
+  Copy files and directories.
+  -a       Archive mode (preserve permissions, times, owner, symlinks; same as -dpR)
+  -R, -r   Copy directories recursively
+  -f       Force copy (unlink existing destination files)
+  -i       Interactive prompt before overwrite
+  -p       Preserve file attributes
+  -v       Verbose progress output
+
+=== mv ===
+Usage: mv [-fiv] SOURCE... DEST
+  Move or rename files and directories.
+  -f       Force move without confirmation
+  -i       Interactive prompt before overwrite
+  -v       Verbose output
+
+=== rm ===
+Usage: rm [-rfiv] FILE...
+  Remove files or directories.
+  -r, -R   Remove directories and their contents recursively
+  -f       Ignore nonexistent files and never prompt
+  -i       Prompt before every removal
+  -v       Verbose removal reporting
+
+=== mkdir ===
+Usage: mkdir [-p] [-m MODE] DIRECTORY...
+  Create directories.
+  -p       Create parent directories as needed without error if existing
+  -m MODE  Set directory permission bits (e.g., 0755)
+
+=== touch ===
+Usage: touch [-c] [-a] [-m] [-t YYYYMMDDhhmm.ss] FILE...
+  Update file timestamps or create empty file.
+  -c       Do not create file if it does not exist
+  -a       Change access time only
+  -m       Change modification time only
+  -t STAMP Use specified timestamp
+
+=== ls ===
+Usage: ls [-1aAlFhLrtR] [FILE...]
+  List directory contents.
+  -1       List one file per line
+  -a       Do not ignore entries starting with .
+  -A       Do not list implicit . and ..
+  -l       Use long listing format (permissions, owner, size, mtime)
+  -F       Append indicator (/ for dir, * for exec, @ for symlink)
+  -h       Human readable sizes (K, M, G)
+  -r       Reverse sort order
+  -t       Sort by modification time
+  -R       List subdirectories recursively
+
+=== ln ===
+Usage: ln [-sfv] TARGET LINK_NAME
+  Create links between files.
+  -s       Create symbolic link instead of hard link
+  -f       Remove existing destination files
+  -v       Verbose output
+
+=== chmod ===
+Usage: chmod [-R] MODE FILE...
+  Change file permission mode.
+  -R       Change files and directories recursively
+
+=== chown ===
+Usage: chown [-R] OWNER[:GROUP] FILE...
+  Change file owner and group.
+  -R       Operate on files and directories recursively
+
+=== stat ===
+Usage: stat [-f] [-c FORMAT] FILE...
+  Display file or filesystem status.
+  -f       Display filesystem status instead of file status
+  -c FMT   Use custom format specifier
+
+=== sanitize ===
+Usage: sanitize [PATH...]
+  Omnivault proprietary utility: Deep file/directory permission and node hygiene.
+
+--------------------------------------------------------------------------------
+[MODULE: omni_digest.c — Cryptographic Checksums & Binary Encoding]
+--------------------------------------------------------------------------------
+
+=== md5sum ===
+Usage: md5sum [-c] [-b] [FILE...]
+  Compute and check MD5 message digest.
+  -c       Check MD5 sums against specified list file
+  -b       Read files in binary mode
+
+=== sha256sum ===
+Usage: sha256sum [-c] [-b] [FILE...]
+  Compute and check SHA-256 message digest.
+  -c       Check SHA-256 sums against list file
+  -b       Read in binary mode
+
+=== base64 ===
+Usage: base64 [-d] [-w COLS] [FILE]
+  Encode or decode binary data to Base64 format.
+  -d       Decode data
+  -w COLS  Wrap encoded lines at COLS characters (default: 76, 0 to disable)
+
+========================================================================
+4. TIER 2: HEAVY LIFTER USERSPACE APPLETS (PURE C++20 FFI LAYER)
+========================================================================
+
+--------------------------------------------------------------------------------
+[MODULE: omni_nebula.cc — Command Interpreter, Builtins & Script Engine]
+--------------------------------------------------------------------------------
+
+=== sh / omniash ===
+Usage: sh [-c "COMMAND"] [-i] [-s] [SCRIPT_FILE [ARGS...]]
+  Omnivault High-Performance POSIX-compliant AST Command Shell (`omniash`).
+  -c CMD   Execute command string
+  -i       Interactive shell mode
+  -s       Read commands from standard input
+
+=== [ / [[ / test ===
+Usage: [ EXPRESSION ]  or  [[ EXPRESSION ]]
+  Evaluate conditional expressions. Supports file tests (-f, -d, -e), string tests (-z, -n, =),
+  and integer comparisons (-eq, -ne, -lt, -gt).
+
+=== expr ===
+Usage: expr EXPRESSION
+  Evaluate expression arithmetic and string patterns.
+
+=== seq ===
+Usage: seq [-s STR] [-w] [FIRST [INCREMENT]] LAST
+  Print a sequence of numbers.
+  -s STR   Use STR to separate numbers (default: \n)
+  -w       Equalize width by padding with leading zeroes
+
+--------------------------------------------------------------------------------
+[MODULE: omni_pulsar.cc — Archive Decompression & High-Speed Streamer]
+--------------------------------------------------------------------------------
+
+=== tar ===
+Usage: tar -c|-x|-t [-v] [-f ARCHIVE] [-z|-j|-J|-zstd] [-C DIR] [FILE...]
+  Create, extract, or list files in tar archives with inline SIMD stream decompression.
+  -c       Create a new archive
+  -x       Extract files from archive
+  -t       List contents of archive
+  -f ARCH  Use specified archive file (or - for stdin/stdout)
+  -v       Verbose file listing
+  -z       Filter archive through gzip
+  -j       Filter archive through bzip2
+  -J       Filter archive through xz
+  --zstd   Filter archive through zstd
+  -C DIR   Change directory to DIR before operation
+
+=== ar ===
+Usage: ar x|p|t [-ov] ARCHIVE [FILE...]
+  Extract or list files from an ar archive (.a / .deb format).
+  x        Extract files
+  p        Extract to stdout
+  t        List contents
+  -o       Restore file mtime
+  -v       Verbose mode
+
+=== gzip / gunzip / zcat ===
+Usage: gzip [-d] [-c] [-f] [-1..-9] [FILE...]
+  Compress or decompress files using LZ77 / DEFLATE.
+  -d       Decompress file (gunzip)
+  -c       Write output to standard output (zcat)
+  -f       Force overwrite of output files
+
+=== xz / unxz / xzcat ===
+Usage: xz [-d] [-c] [-f] [-k] [-T THREADS] [FILE...]
+  Compress or decompress .xz files using LZMA2 multi-threaded pipeline.
+  -d       Decompress (unxz)
+  -c       Write output to standard output (xzcat)
+  -f       Force overwrite
+  -k       Keep input files (do not delete source file)
+  -T N     Set number of decompression threads (0 for auto core detect)
+
+=== zstd ===
+Usage: zstd [-d] [-c] [-f] [-T THREADS] [FILE...]
+  Fast Zstandard compression and decompression engine.
+  -d       Decompress
+  -c       Write to stdout
+  -f       Force overwrite
+  -T N     Set thread count
+
+--------------------------------------------------------------------------------
+[MODULE: omni_quasar.cc — SIMD Text Processing & Pattern Engine]
+--------------------------------------------------------------------------------
+
+=== grep / egrep / fgrep ===
+Usage: grep [-E|-F] [-i] [-v] [-n] [-l] [-r|-R] [-c] PATTERN [FILE...]
+  Search for PATTERN in each FILE using SIMD acceleration.
+  -E       Extended regular expressions (egrep)
+  -F       Fixed string match (fgrep)
+  -i       Ignore case distinctions
+  -v       Invert match (select non-matching lines)
+  -n       Prefix each line with 1-based line number
+  -l       Print only names of files with matching lines
+  -c       Print only a count of matching lines
+  -r, -R   Read all files under each directory recursively
+
+=== sed ===
+Usage: sed [-n] [-e SCRIPT] [-i[SUFFIX]] [FILE...]
+  Stream editor for filtering and transforming text.
+  -n       Suppress automatic printing of pattern space
+  -e SCR   Add script execution command
+  -i       Edit files in-place (with optional backup suffix)
+
+=== find ===
+Usage: find [PATH...] [EXPRESSION]
+  Search for files in a directory hierarchy.
+  -name PATTERN  Match file basename against shell glob pattern
+  -type TYPE     Filter by node type (f=file, d=dir, l=symlink)
+  -maxdepth N    Descend at most N directory levels
+  -exec CMD {} + Execute CMD on matched files
+
+=== xargs ===
+Usage: xargs [-0] [-n MAX_ARGS] [-P MAX_PROCS] [COMMAND [INITIAL-ARGS]]
+  Build and execute command lines from standard input.
+  -0       Input items are terminated by a null character (for find -print0)
+  -n N     Use at most N arguments per command line
+  -P N     Run up to N process threads in parallel
+
+--------------------------------------------------------------------------------
+[MODULE: omni_horizon.cc — Interactive Pager & Text Editor]
+--------------------------------------------------------------------------------
+
+=== vi ===
+Usage: vi [-R] [FILE...]
+  Omnivault lightweight modal text editor.
+  -R       Read-only mode
+
+=== less / more ===
+Usage: less [-N] [-M] [FILE...]
+  Interactive terminal file pager.
+  -N       Show line numbers
+
+--------------------------------------------------------------------------------
+[MODULE: omni_ion.cc — Network Stack & Async Socket Engine]
+--------------------------------------------------------------------------------
+
+=== ping / ping6 ===
+Usage: ping [-c COUNT] [-i INTERVAL] [-s SIZE] DESTINATION
+  Send ICMP ECHO_REQUEST packets to network hosts.
+  -c N     Stop after sending N packets
+  -i N     Wait N seconds between sending each packet
+  -s SIZE  Specify number of data bytes to send
+
+=== ip ===
+Usage: ip [OPTIONS] OBJECT {COMMAND | help}
+  Show / manipulate routing, network devices, interfaces and tunnels.
+  OBJECT   link, addr, route, neighbor
+  COMMAND  show, add, del, set
+
+=== ifconfig ===
+Usage: ifconfig [-a] [INTERFACE [ADDRESS] [up|down]]
+  Configure network interfaces.
+
+=== wget ===
+Usage: wget [-q] [-O OUTFILE] URL
+  Non-interactive network downloader.
+  -q       Quiet mode (no status bar)
+  -O FILE  Write document to FILE
+
+=== httpd ===
+Usage: httpd [-f] [-p PORT] [-h HOME]
+  Lightweight high-concurrency web server engine.
+  -f       Run in foreground
+  -p PORT  Listen port (default: 80)
+  -h DIR   Server root directory
+
+--------------------------------------------------------------------------------
+[MODULE: omni_titan.cc — Service Manager & Daemon Supervisor]
+--------------------------------------------------------------------------------
+
+=== service ===
+Usage: service SERVICE COMMAND [ARGS...]
+  Run a SystemV / Upper Echelon init script or service control method.
+  COMMAND  start | stop | restart | status | reload
+
+=== ps ===
+Usage: ps [-ef] [-o FMT]
+  Report process status snapshot.
+  -e       Select all processes
+  -f       Full-format listing
+  -o FMT   User-defined output format
+
+=== top ===
+Usage: top [-d SECONDS] [-n ITERATIONS]
+  Display dynamic real-time view of system processes and CPU/memory usage.
+
+--------------------------------------------------------------------------------
+[MODULE: omni_tui.cc — Terminal User Interface & Interactive Suite]
+--------------------------------------------------------------------------------
+
+=== tui ===
+Usage: tui
+  Launch the Omnivault Terminal User Interface control panel.
+
+=== tictactoe ===
+Usage: tictactoe
+  Launch the embedded terminal Tic-Tac-Toe game applet.
+
+================================================================================
+5. DIRECT APPLET ALIAS MATRIX
+================================================================================
+The following applets share binary entry points and are dispatched instantly
+via zero-overhead flag or argv[0] aliasing:
+
+Applet Link    | Master Binary Module | Target Alias Behavior
+---------------|----------------------|-----------------------------------------
+gunzip         | omni_pulsar.cc       | `gzip -d`
+zcat           | omni_pulsar.cc       | `gzip -dc`
+unxz           | omni_pulsar.cc       | `xz -d`
+xzcat          | omni_pulsar.cc       | `xz -dc`
+bunzip2        | omni_pulsar.cc       | `bzip2 -d`
+bzcat          | omni_pulsar.cc       | `bzip2 -dc`
+egrep          | omni_quasar.cc       | `grep -E`
+fgrep          | omni_quasar.cc       | `grep -F`
+linuxrc        | omni_solaris.c       | `init` (PID 1 entry point)
+/INIT          | omni_solaris.c       | Upper Echelon Root PID 1 Supervisor
+================================================================================

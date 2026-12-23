@@ -1,0 +1,2 @@
+That is an ambitious systems roadmap—moving into a C89 static musl multi-call binary with omnivault, then scaling up to robust systems tooling, libgcj, and eventually a C89 compiler (ccc).
+Building clean-room, low-level infrastructure from scratch is one of the fastest ways to master systems engineering, especially when you are targeting strict C89 portability paired with static musl builds.

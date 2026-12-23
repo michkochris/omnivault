@@ -1,0 +1,227 @@
+================================================================================
+  PICKUP CHECKPOINT & DEVELOPMENT SPEC — DVF (MANAGER) + UTIL_DVF (SOURCE BUILDER)
+  File:      omnivault/util_dvf_development.txt
+  Date:      2026-12-21
+  Author:    Chris Michko <michkochris@gmail.com>
+  Layer:     Layer 2 (built strictly atop Layer 0 `arch-utils` / `libarchutils.a`)
+  License:   GNU General Public License v3.0 (GPLv3)
+================================================================================
+
+0. CANONICAL ROLE SPLIT (READ FIRST ON PICKUP)
+--------------------------------------------------------------------------------
+The Fedora / RHEL / RPM ecosystem inside Omnivault mirrors the exact two-binary
+architecture established by `runepkg` + `runas`:
+
+  +-----------+------------------+---------------------------------------------+
+  | Pillar    | Binary Manager   | Companion Source Builder                    |
+  +-----------+------------------+---------------------------------------------+
+  | Debian    | `runepkg`        | `runas` (Debian .dsc / debhelper forge)     |
+  | Fedora/RPM| `dvf`            | `util_dvf` (RPM / SRPM / .spec builder)     |
+  | Arch/ALPM | `pacfiend`       | `crackpkg` (ROOT-capable GPLv3 makepkg)     |
+  +-----------+------------------+---------------------------------------------+
+
+  * `dvf` ("Vamped Dandified Yum"):
+      Dual-architecture low-level RPM binary package manager. Handles host RPM
+      database synchronization, repomd.xml / primary metadata indexing,
+      dependency resolution, 4-gate pre-write verification, transactional CPIO
+      payload installation/removal/upgrade, and LIFO rollback.
+
+  * `util_dvf`:
+      Companion RPM / SRPM source package builder (analogous to `runas`).
+      Fetches `.src.rpm` / upstream source archives + `.spec` files, resolves
+      `BuildRequires`, unpacks/patches source trees, manages multi-arch /
+      cross-sysroot toolchains, compiles, packages binary `.rpm` + split
+      subpackages, and feeds built `.rpm` artifacts to `dvf`.
+
+NOTE ON CURRENT CODEBASE NAMING DRIFT:
+  When `util_dvf_*.{c,h}` was originally prototyped on 2026-03-04, early binary
+  manager logic (host RPM sync, RPM binary header parsing, transaction FSM,
+  `/etc/dvf/dvfconfig`) was placed under the `util_dvf_*` filename prefix.
+  On pickup, decide cleanly whether to:
+    (A) Split into `dvf_*.{c,h}` (manager) + `util_dvf_*.{c,cc,h,hpp}` (builder)
+        sharing a clean C ABI (matching `runepkg_*` + `runas_*`), OR
+    (B) Keep shared RPM core in `dvf_*` and move `util_dvf_main` into the
+        source-builder entrypoint while adding a `dvf` applet/binary entrypoint.
+  Option (A) matches `runepkg` + `runas` 1:1 and keeps exports crystal clear.
+
+
+1. CURRENT STATUS REPORT (EXACT SNAPSHOT AS OF 2026-12-21)
+--------------------------------------------------------------------------------
+Existing files in `omnivault/` (13 files, ~720 lines total, strict C89 base):
+
+  [WORKING FOUNDATION]
+  1. `util_dvf_db.c` / `util_dvf_db.h` (208 lines + 56 lines)
+     - Defines flattened `DvfPkgInfo` struct (name, version, release, arch,
+       epoch, require_count, provide_count, file_count, payload_offset,
+       compression_type, checksum, source_rpm).
+     - Implements `util_dvf_save_pkg_info()` / `util_dvf_load_pkg_info()`
+       serializing binary structs to:
+         `<library_path>/<name>-<version>-<release>.<arch>/pkginfo.bin`
+     - Implements `util_dvf_sync_host_rpm_db()`:
+       * Runs `rpm -qa --qf '%{NAME}|%{VERSION}|%{RELEASE}|%{ARCH}\n' 2>/dev/null`
+         via `popen()`, making host sync backend-agnostic across modern Fedora
+         SQLite (`/var/lib/rpm/rpmdb.sqlite`) and legacy BerkeleyDB hosts.
+       * Parses pipe-delimited output and persists every installed package into
+         `<library_path>` (`/srv/lib/util_dvf_dir/util_dvf_db` by default).
+     - GAPS:
+       * Relies on external `rpm` binary via `popen()` (no native zero-depends
+         direct reader for `/var/lib/rpm/rpmdb.sqlite` yet).
+       * Writes one directory + `pkginfo.bin` per package rather than Layer 0's
+         consolidated O(log N) sorted `pkginfo.bin` + `autocomplete.bin` index.
+
+  2. `util_dvf_rpm.c` / `util_dvf_rpm.h` (182 lines + 48 lines)
+     - Real clean-room binary `.rpm` parser:
+       * Validates 96-byte RPM Lead (`RPM_LEAD_MAGIC = 0xedabeedb`).
+       * Reads and skips 8-byte-aligned Signature Header (`0x8eade801`).
+       * Parses Immutable Main Header index table & data store.
+       * Extracts `RPMTAG_NAME` (1000), `RPMTAG_VERSION` (1001),
+         `RPMTAG_RELEASE` (1002), `RPMTAG_ARCH` (1022), `RPMTAG_SOURCERPM` (1044).
+       * Records `pkg_info->payload_offset = ftell(fp)` where payload begins.
+     - GAPS:
+       * Hardcodes `compression_type = "gzip"` on line 150 instead of parsing
+         `RPMTAG_PAYLOADCOMPRESSOR` (1125) / `RPMTAG_PAYLOADFORMAT` (1124).
+         Modern Fedora RPMs default to `zstd` (older: `xz`, legacy: `gzip`).
+       * Does not yet parse `RPMTAG_EPOCH` (1003), `RPMTAG_REQUIRENAME` (1049),
+         `RPMTAG_REQUIREVERSION` (1050), `RPMTAG_REQUIREFLAGS` (1048),
+         `RPMTAG_PROVIDENAME` (1047), `RPMTAG_BASENAMES` (1117),
+         `RPMTAG_DIRNAMES` (1118), `RPMTAG_DIRINDEXES` (1116), or scriptlet tags.
+       * Does not yet stream from `payload_offset` into Layer 0 decompressors
+         + `utility_cpio_extract()`.
+
+  3. `util_dvf_config.c` / `util_dvf_config.h` (128 lines)
+     - Cascading config lookup: `-c/--config` -> `DVF_CONFIG_PATH` ->
+       `/etc/dvf/dvfconfig`.
+     - Parses `install_dir`, `library_path`, `rpm_db_path`, `cache_dir`,
+       `log_dir`, `repo_base_url`.
+     - GAPS:
+       * Uses its own standalone `fopen()`/`fgets()` parser and mutable globals
+         (`g_dvf_*`) instead of inheriting Layer 0 master defaults via
+         `utility_tri_cfg_load_stack(&l0_cfg, NULL, cfg_path, dvf_extra_kv, &ctx)`.
+       * Does not yet enforce Layer 0 Gate 1 live-root latch
+         (`utility_tri_cfg_check_live_root()`).
+
+  4. `util_dvf_cli.c` / `util_dvf_cli.h` (174 lines)
+     - Wired into `omnivault` multi-call binary (`Makefile` line 168 & 200;
+       `ztestsuite/run_full_verification.sh` tests `util_dvf --help` -> PASS).
+     - Supports `-v/--verbose`, `-d/--debug`, `-c/--config`, `--dry-run`,
+       `--print-config`, `--print-config-file`, and subcommands `sync`,
+       `install`, `remove`, `update`, `search`.
+     - Standalone guard `#ifdef UTIL_DVF_STANDALONE_BUILD` already present.
+
+  [SCAFFOLD / STUBS ONLY]
+  5. `util_dvf_fsm.c` / `util_dvf_fsm.h` (91 lines + 66 lines)
+     - Defines 9-state enum (`DVF_STATE_IDLE` .. `DVF_STATE_FAILED`) and
+       `DvfJournalEntry` rollback list struct, but `util_dvf_execute_transaction()`
+       currently only logs transitions (no real lock, verify, unpack, or LIFO
+       rollback execution). Not yet backed by Layer 0 `utility_sm_t`.
+
+  6. `util_dvf_auto.c` / `util_dvf_auto.h` (60 lines)
+     - Opens and `mmap()`s an index file, but `util_dvf_auto_complete()` is an
+       empty stub returning `0`.
+
+  7. `util_dvf_portable.h` (29 lines)
+     - Minimal C89 portability header (`PATH_MAX`, `<stdint.h>`, `<stdbool.h>`).
+
+  [MISSING INFRASTRUCTURE]
+  - No standalone `Makefile.util_dvf` / `Makefile.dvf` yet (unlike `Makefile.runepkg`).
+  - No `.src.rpm` / `.spec` source builder engine yet (`util_dvf` builder role).
+  - `export_>_util_dvf.sh` IS ALREADY CLEANED AND HARDENED: exports isolated
+    Layer 0 into `layer0/` + `util_dvf_*.{c,h}` into root with zero `omni_*`
+    or `runepkg_*` leakage.
+
+
+2. LAYER 0 (`arch-utils`) PRIMITIVES ALREADY BUILT & WAITING FOR DVF/UTIL_DVF
+--------------------------------------------------------------------------------
+Massive work completed in Layer 0 means `dvf` and `util_dvf` do NOT need to
+re-invent networking, compression, CPIO, hashing, config, or FSM engines:
+
+  * `utility_config.{c,h}`:
+      - `UTILITY_DISTRO_FEDORA` and `UTILITY_DEFAULT_FEDORA_DIR`
+        (`/srv/lib/util_dvf_dir/util_dvf_db`) already defined!
+      - `utility_tri_cfg_load_stack()` cascades `/etc/arch-utils/arch-utils-config`
+        -> `/etc/dvf/dvfconfig` with `extra_cb` for DVF-specific keys.
+      - `utility_tri_cfg_check_live_root()` enforces the `/` live-root latch.
+  * `utility_state.{c,h}`:
+      - Zero-heap table-driven `utility_sm_t` / `utility_sm_rule_t` FSM engine.
+  * `utility_net.{c,h}`, `utility_http_fsm.{c,h}`, `utility_h2.{c,h}`, `utility_h3.{c,h}`:
+      - Pure C89 HTTP/1.1 + HTTP/2 + HTTP/3 session/batch downloader with
+        `utility_repo_download_multiple()` (atomic `.part` + SHA-256 + resume).
+  * `utility_stream.{c,h}`, `utility_zstd.{c,h}`, `utility_xz.{c,h}`, `utility_deflate.{c,h}`:
+      - Constant-memory 16 KB push-sink decompressors for `.zst`, `.xz`, `.gz`
+        — directly covering ALL modern and legacy RPM payload compressors!
+  * `utility_cpio.{c,h}`:
+      - Clean-room GPLv3 C89 SVR4 `newc` CPIO parser & extractor
+        (`utility_cpio_parse_header`, `utility_cpio_extract`) — RPM's native
+        payload archive format!
+  * `utility_digestion.{c,h}` & `utility_tri_pkg.h`:
+      - Pure C89 SHA-256 (`utility_sha256_sink_t`), O(log N) `pkginfo.bin` /
+        `autocomplete.bin` helpers, and `utility_tri_pkg_check_elf_arch()`
+        pre-write ELF `e_machine` cross-arch shield.
+  * `utility_tri_pkg_rpm.c`:
+      - Priority 2 Fedora RPM backend vtable (`g_utility_tri_rpm_ops`) already
+        registered under `utility_tri_pkg_get_ops(UTILITY_DISTRO_FEDORA)` and
+        cleanly stubbed (`UTILITY_ERR_NOT_IMPLEMENTED`), ready to implement.
+
+
+3. PICKUP ROADMAP — STEP-BY-STEP EXECUTION PLAN
+--------------------------------------------------------------------------------
+PHASE 1 — LAYER 0 RPM BACKEND COMPLETION (`utility_tri_pkg_rpm.c` + `utility_cpio.c`)
+  1. Complete RPM header inspection & payload extraction in Layer 0:
+     - Port/unify `util_dvf_rpm.c` header parsing into Layer 0 C89
+       (`utility_tri_pkg_rpm_inspect` / `utility_tri_pkg_rpm_extract`).
+     - Parse `RPMTAG_PAYLOADCOMPRESSOR` (1125) to auto-select
+       `UTILITY_CODEC_ZSTD`, `UTILITY_CODEC_XZ`, or `UTILITY_CODEC_GZIP`.
+     - Stream RPM payload from `payload_offset` -> `utility_decomp_sink_t` ->
+       SVR4 `newc` CPIO parser (`utility_cpio`) with pre-write ELF arch gate
+       (`utility_tri_pkg_check_elf_arch`) and path traversal guard.
+  2. Implement real `rpmvercmp` (epoch:version-release, `~` pre-release, `^`
+     post-release caret semantics) in `utility_tri_pkg_rpm_vercmp()` (currently
+     delegates to `utility_tri_pkg_deb_vercmp()`).
+  3. Implement `g_utility_tri_rpm_ops`:
+     - `rpm_sync_index`: fetch Fedora `repodata/repomd.xml`, locate
+       `primary.xml.{zst,gz,xz}` (or `primary.sqlite`), stream-parse into
+       Layer 0's sorted `pkginfo.bin` + `autocomplete.bin`.
+     - `rpm_build_download_jobs`: build `utility_dl_job_t[]` for parallel fetch.
+     - `rpm_install_primitive`: 4-gate zero-disk-touch install (Live-Root Latch
+       -> Arch -> SHA-256 -> Pre-Write ELF Audit -> CPIO Extract).
+  4. Add unit tests for RPM header/vercmp/CPIO in `omnivault/test_layer0.c`.
+
+PHASE 2 — `dvf` BINARY MANAGER (SEPARATE FROM `util_dvf` BUILDER)
+  1. Wire `dvf_config.c` onto Layer 0 `utility_tri_cfg_load_stack()` so
+     `/etc/arch-utils/arch-utils-config` cascades into `/etc/dvf/dvfconfig`.
+  2. Upgrade host RPM sync ("screw-worm" foundation):
+     - Keep `rpm -qa` fast fallback, AND add optional direct read-only parser
+       for `/var/lib/rpm/rpmdb.sqlite` (`Packages` table header blobs decoded
+       directly with our binary RPM header parser — zero external `rpm` binary
+       needed in chroots/initramfs!).
+     - Populate both per-package installed manifests AND Layer 0 sorted
+       `pkginfo.bin` / `autocomplete.bin`.
+  3. Upgrade transaction FSM (`dvf_fsm.c`) to embed Layer 0 `utility_sm_t` with
+     explicit transition table, `flock()` lockfile, staging dir, CPIO deploy,
+     file-ownership tracking, and real LIFO rollback on failure/SIGINT.
+  4. Wire `dvf_auto.c` directly to Layer 0 `utility_autocomplete_prefix()`.
+
+PHASE 3 — `util_dvf` COMPANION SOURCE BUILDER (SIBLING TO `runas`)
+  1. Mirror `runas_main.cc` / `runepkg_ext_building.cc` for RPM source builds:
+     - `util_dvf sync` / `update` (shared DB with `dvf`).
+     - `util_dvf source <pkg>` (fetch `.src.rpm` from Fedora source repos).
+     - `util_dvf prepare <pkg|srpm>` (extract `.src.rpm` via Layer 0 RPM+CPIO
+       into `SOURCES/` + `SPECS/`, unpack upstream tarball, apply `%patch`es).
+     - `util_dvf build-depends <pkg|spec>` (parse `BuildRequires:` / macros,
+       render recursive build-dep tree, auto-satisfy host build tools via `dvf`
+       unless cross-arch target is active).
+     - `util_dvf build <pkg|spec>` / `buildpkg-split` / `source-build` (3-stage
+       fetch -> verify host tools -> execute `%prep/%build/%install/%files`
+       stages -> pack binary `.rpm` + split subpackages, honoring `--target=`
+       and `--arch=` multi-arch sysroots).
+  2. Create standalone `Makefile.dvf` (or `Makefile.util_dvf`) modeled directly
+     on `Makefile.runepkg`:
+     - `TOOLCHAIN ?= auto` (GCC/Clang auto-detect).
+     - `LAYER0_DIR := $(if $(wildcard layer0/utility_config.c),layer0,.)`.
+     - Clean build order: `[layer0] libarchutils.a` -> `[dvf]` -> `[util_dvf]`.
+  3. Update `export_>_util_dvf.sh` to copy `Makefile.util_dvf` -> `Makefile`,
+     verify zero `omni_*`/`runepkg_*` leakage, and add a staging compile check.
+
+================================================================================
+  END OF PICKUP SPEC — util_dvf_development.txt
+================================================================================

@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# CANONICAL LAYER 0 EXPORTER: omnivault/ -> arch-utils/
+# Single master downward export direction for pure ANSI C89 Layer 0 modules.
+# ==============================================================================
+set -e
+C_RESET="\033[0m"
+C_BOLD="\033[1m"
+C_GREEN="\033[1;32m"
+C_CYAN="\033[1;36m"
+C_YELLOW="\033[1;33m"
+C_RED="\033[1;31m"
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+TARGET_DIR="${ARCH_UTILS_DIR:-"$SCRIPT_DIR/../../arch-utils/arch-utils"}"
+
+printf "${C_CYAN}${C_BOLD}==> [Omnivault Export Engine] Exporting Layer 0 ANSI C89 Arch-Utils Sources...${C_RESET}\n"
+printf "    Source: %s\n" "$SCRIPT_DIR"
+printf "    Target: %s\n" "$TARGET_DIR"
+
+mkdir -p "$TARGET_DIR"
+
+if command -v git >/dev/null 2>&1 && [ -d "$TARGET_DIR/../.git" ]; then
+    if [ -n "$(git -C "$TARGET_DIR" status --porcelain 2>/dev/null)" ] && [ "$1" != "--force" ]; then
+        printf "${C_YELLOW}[WARNING] Target repository '%s' has uncommitted changes.${C_RESET}\n" "$TARGET_DIR"
+        printf "          Pass --force to overwrite uncommitted files.\n"
+    fi
+fi
+
+copied_count=0
+for src in "$SCRIPT_DIR"/utility_*.c "$SCRIPT_DIR"/utility_*.h \
+           "$SCRIPT_DIR"/arch_utils_main.c "$SCRIPT_DIR"/test_layer0.c \
+           "$SCRIPT_DIR"/arch-utils-config; do
+    if [ -f "$src" ]; then
+        filename="$(basename "$src")"
+        cp -f "$src" "$TARGET_DIR/$filename"
+        copied_count=$((copied_count + 1))
+    fi
+done
+
+printf "${C_GREEN}${C_BOLD}==> Export Successful! Copied %d Layer 0 ANSI C89 modules into '%s'.${C_RESET}\n" "$copied_count" "$TARGET_DIR"

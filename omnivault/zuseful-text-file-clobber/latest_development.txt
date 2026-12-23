@@ -1,0 +1,5 @@
+What Shall We Build Next?
+1.
+An ANSI TUI / Terminal Rendering Engine (omni_tui.cc): Enabling interactive configuration screens and our smoke-test terminal game.
+2.
+A CLFS Environment Staging Profile (clfs_env.sh): Locking down pkg-config paths for cross-compilation.

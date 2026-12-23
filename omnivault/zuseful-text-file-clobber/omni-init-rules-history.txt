@@ -1,0 +1,271 @@
+/* ============================================================================
+
+ * FILE:        omni_solaris.c / omni_solarus_rules_history_comments.txt
+
+ * SUBSYSTEM:   Echelon Tier 1 Metal Floor ("Solarus" / PID 1 HFSM)
+
+ * PROJECT:     Omnivault Multi-Call Core & libomnivault
+
+ * STANDARD:    Strict ANSI C89 (-std=c89 -pedantic) | Zero-Heap | Zero-stdio
+
+ * LICENSE:     GPLv3
+
+ *
+
+ * PURPOSE:
+
+ *   Drop-in architectural guardrails and historical commentary for future
+
+ *   maintainers touching PID 1 (`omni_solaris.c`). Paste the top section near
+
+ *   the header of `omni_solaris.c` and the historical section lower in the
+
+ *   file above the HFSM / recovery ladder implementation.
+
+ * ============================================================================ */
+
+
+
+
+
+/* ============================================================================
+
+ * [SECTION 1: TOP-OF-FILE ARCHITECTURAL GUARDRAILS — WHAT NOT TO DO IN PID 1]
+
+ * ============================================================================
+
+ *
+
+ * WARNING TO FUTURE DEVELOPERS & CONTRIBUTORS:
+
+ *   This file runs as Linux PID 1 (Solarus — the Tier 1 Metal Floor of Echelon).
+
+ *   If PID 1 deadlocks, segfaults, leaks descriptors, or exits unexpectedly,
+
+ *   the kernel panics or leaves the machine unbootable without external rescue.
+
+ *
+
+ *   Solarus is NOT a service manager, NOT a package updater, and NOT a general
+
+ *   utility playground. Those belong in Upper Echelon (`omni_titan.cc`),
+
+ *   user-space applets, or external package managers (`runepkg`).
+
+ *
+
+ *   STRICT ENGINEERING RULES (NON-NEGOTIABLE):
+
+ *
+
+ *   1. ZERO DYNAMIC HEAP ALLOCATION:
+
+ *      - NEVER call `malloc()`, `calloc()`, `realloc()`, `free()`, `strdup()`,
+
+ *        or any API that allocates on the heap.
+
+ *      - All state, ring buffers, and IPC frames live in static BSS/stack
+
+ *        storage with fixed compile-time bounds.
+
+ *
+
+ *   2. ZERO BUFFERED `stdio` (`FILE *`):
+
+ *      - NEVER include `<stdio.h>` or call `printf()`, `fprintf()`, `fopen()`,
+
+ *        or `fgets()` inside PID 1. `stdio` implicitly allocates heap buffers
+
+ *        and holds internal locks that can deadlock across signals/forks.
+
+ *      - Use raw POSIX `write()` / `read()` with fixed stack/BSS buffers only.
+
+ *
+
+ *   3. STRICT ANSI C89 COMPLIANCE:
+
+ *      - Write pure ISO C89 (`-std=c89 -pedantic`). No C99/C11 VLAs, no mixed
+
+ *        declarations and code, no C++ comments (`//`), and no compiler-only
+
+ *        extensions unless guarded behind portable macros.
+
+ *
+
+ *   4. NEVER BLOCK THE `signalfd` + `epoll` EVENT PUMP:
+
+ *      - NEVER perform blocking network I/O, synchronous DNS lookups, slow
+
+ *        disk scans, or unbounded `waitpid()` calls in PID 1.
+
+ *      - Always drain `SIGCHLD` storms via non-blocking `waitpid(-1, &st, WNOHANG)`
+
+ *        loops so reparented orphans never accumulate as zombies.
+
+ *
+
+ *   5. NEVER PUT UPDATES, PACKAGE MANAGERS, OR HEAVY PARSERS IN PID 1:
+
+ *      - Package downloads, archive extraction, TLS, and OS updates must NEVER
+
+ *        be woven into `/INIT`. A failed write or hung network call in PID 1
+
+ *        bricks boot and destroys fault isolation.
+
+ *
+
+ *   6. NEVER BYPASS THE HFSM OR ADD SCATTERED BOOLEAN FLAGS:
+
+ *      - Do NOT add ad-hoc `if (is_booted && !in_rescue)` spaghetti flags.
+
+ *      - All lifecycle transitions must flow through the Hierarchical Finite
+
+ *        State Machine (`SUPER_ACTIVE_CYCLE`, `SUPER_FALLBACK_LADDER`,
+
+ *        `SUPER_SHUTDOWN`) with explicit `EV_ENTER` / `EV_EXIT` hooks and
+
+ *        parent event bubbling.
+
+ *
+
+ *   7. ENFORCE FD & SIGNAL HYGIENE ACROSS `execve()`:
+
+ *      - Any child process launched from PID 1 MUST go through `omni_spawn_exec()`
+
+ *        so leaked descriptors are closed (`close_range` / `/proc/self/fd`),
+
+ *        `SIGPIPE` is restored to `SIG_DFL`, and blocked signal masks are
+
+ *        cleared before `execve()`.
+
+ *
+
+ *   8. NEVER SILENTLY SWALLOW RECOVERY ESCALATIONS:
+
+ *      - Transient faults recycle through `SUB_S0_NOMINAL` <-> `SUB_S1_SOFT_QUARANTINE`.
+
+ *      - 5 faults within `30000ms` MUST trip the circuit breaker into
+
+ *        `SUPER_FALLBACK_LADDER` (`S2` getty -> `S3` `omniash` rescue trap ->
+
+ *        `S4` `MS_REMOUNT | MS_RDONLY` survival halt) so the operator always
+
+ *        retains a deterministic recovery path.
+
+ * ============================================================================ */
+
+
+
+
+
+/* ============================================================================
+
+ * [SECTION 2: LOWER-FILE HISTORICAL LINEAGE & ARCHITECTURAL SIGNIFICANCE]
+
+ * ============================================================================
+
+ *
+
+ * HISTORICAL CONTEXT & LINEAGE — WHY SOLARUS & ECHELON EXIST:
+
+ *
+
+ *   1. Bell Labs & The Unix Philosophy (1969–1970s):
+
+ *      Ken Thompson, Dennis Ritchie, and the Bell Labs team built Unix around
+
+ *      small, composable primitives, plain file descriptors, and clean process
+
+ *      hierarchies. When commercial Unix locked source code behind proprietary
+
+ *      licenses, it proved that core system foundations must remain open,
+
+ *      inspectable, and owned by the people running the machine.
+
+ *
+
+ *   2. Richard Stallman, GNU, & Clean-Room Userlands (1983–1991):
+
+ *      In 1983, Richard Stallman launched the GNU Project to build a complete,
+
+ *      free-software Unix-compatible system from scratch. David MacKenzie and
+
+ *      early GNU contributors created clean-room reimplementations of core
+
+ *      utilities (`fileutils`, `shellutils`, `textutils` — later merged into
+
+ *      GNU Coreutils) and `bash`. When Linus Torvalds released the Linux kernel
+
+ *      in 1991, that clean-room userland brought the kernel to life and later
+
+ *      enabled builders (from Cross Linux From Scratch to custom distributions)
+
+ *      to assemble entire operating systems from source.
+
+ *      Omnivault carries that clean-room GPLv3 tradition forward—without tiny
+
+ *      embedded feature compromises—uniting full-featured utilities, `omniash`,
+
+ *      and `libomnivault.so` under a Clang/LLVM LTO, PGO, and BOLT pipeline.
+
+ *
+
+ *   3. Sun Microsystems, Solaris SMF, OpenSolaris, & Ian Murdock (1990s–2010):
+
+ *      Traditional SysV `init` ran sequential shell scripts with little awareness
+
+ *      of crashed daemons, wedged supervisors, or cascading failures. In Solaris,
+
+ *      Sun introduced SMF (Service Management Facility), shifting Unix init from
+
+ *      blind script execution to structured, dependency-aware, self-healing
+
+ *      supervision that detects faults and restarts or isolates failed services.
+
+ *      In 2005, Sun open-sourced Solaris as OpenSolaris, and in 2007 Debian
+
+ *      founder Ian Murdock joined Sun to lead Project Indiana—bridging
+
+ *      self-healing Solaris systems engineering with a familiar GNU/Linux
+
+ *      userland and developer experience.
+
+ *
+
+ *   4. Why "Solarus" & The Two-Tier Echelon Split:
+
+ *      Named in homage to that self-healing lineage—while engineered from a
+
+ *      clean-room Linux From Scratch foundation—Echelon splits responsibility
+
+ *      into two strict tiers:
+
+ *        - Tier 1 (`omni_solaris.c` / Solarus / `/INIT`): Pure ANSI C89,
+
+ *          zero-heap PID 1 metal floor. Owns VFS mounts (`/proc`, `/sys`,
+
+ *          `/dev`, `/dev/pts`, `/dev/shm`, `/run`), coldplug device discovery,
+
+ *          `signalfd` + `epoll` event pumping, HFSM state transitions, and the
+
+ *          2-stage / 4-stage self-healing recovery ladder.
+
+ *        - Tier 2 (`omni_titan.cc` / Titan / Upper Echelon): C++20 service
+
+ *          supervisor (`-fno-exceptions -fno-rtti`) connected over the zero-heap
+
+ *          `OMNI-SPEECH` `SOCK_SEQPACKET` binary IPC bus. Owns service dependency
+
+ *          graphs, daemon orchestration, and runtime coordination—isolated so
+
+ *          even a total supervisor crash can be quarantined and restarted by
+
+ *          Solarus without ever risking PID 1.
+
+ *
+
+ *   "The word omni isn't just a prefix anymore—it's the entire reality of the
+
+ *    architecture." — Christopher Michko
+
+ * ============================================================================ */

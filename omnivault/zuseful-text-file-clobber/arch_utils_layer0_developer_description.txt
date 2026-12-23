@@ -1,0 +1,37 @@
+
+hello gemini noen 4, today we will be working on arch-utils, and its a pleasure because today we will actually be kind of fullfilling its purpose.
+arch-utils is really a miricle, the more i work on it, it continuously gets more and more scienticifically interesting.
+
+any i have alot of text files sitting around omnivault source directory but they are ai generated except this one, these files try to cover the various things of this new reformat of arch-utils with generic tri distro pkg solutions followed by my specific pkg managers that im developing. so you will find text files for arch-utls, runepkg, util_dvf, and pacfiend in general.
+
+but this is my human developer description of this new phaze of arch-utils.
+
+i will start by describing whats going to happen, arch-utils is going to get tri distro generic pkg solutions on top of what it already has.
+
+these tri distro pkg solutions include command line options like deb-pkg, rpm-pkg, arch-pkg, with follow up options like --extract, --sync, --update, --install, --uninstall....
+
+arch-utils has extended http 1 - 2 - 3, like a ladder. and already has tri distro generic decompression and such.
+
+there is going to be a master arch-utils-config that copies all features from runepkgconfig settings like tidle expansion and command expansion, the shell env variable override and such.
+
+there is going to be master config values for arch-utils_dir, control_dir, build_dir, target_arch, install_dir, arch-utils_db, target_sysroot, target_pkgs, clean_up, md5_checks, dpkg_host, rpm_host, pacman_host, and maybe gpg_check?
+
+follwed by default tri distro repo information just like runepkg does it in runepkgconfig...
+
+these config values should be overlappable, for example if user is using runepkg or utils_dvf, in the runepkgconfig they should be able to set the *_db dir to same thing like /srv/lib/runepkg_dir/runepkg_db...
+
+i do not like the idea of hard coding "runepkgconfig" as an override inside arch-utils code, i dont think it should be that way, and would just plain prefer responsible overlapping by user....
+
+do not use /var/lib anything always /srv/lib. one time doing manual work i almost rm -rf a valuable directory for a linux system to operate.
+
+there should be 2 key values for install_dir one commented out root / and another uncommented that over lapps /srv/lib/arch-utils_dir/install_dir/svr/lib/arch-utils_dir/arch-utils_db. what im trying to say is that when installing to alternate install location arch-utils should automatically create a separete *_db inside the proposed sysroot where it belongs separete from where a host *_db should go directly in /srv/lib/arch-utils_dir/here
+
+i honestly dont know if there should be sub directories inside arch-utils_dir/deb_based, rpm_based, arch_based or something similar. ?
+
+now the test flow is manadatory, disiplined, by continueously installing pkg file for example with depends and fhs helpers to alternate install location, we verify the exe arch and all with file itself and check ld symlink exsistance and symlink working. period, we are then able to change arch arch-utils deb-pkg --targetarm64:aarch64-linux-gnu update -i file this installs to /mnt/arch-utils/<profile> exactly like runepkg like i said runepkg ahs proven to be superior. it creates the repo info and pg tracking in /mnt/arch-utils/<profile>/srv/lib/arch-utils_dir like its supposed too. never touching where the host root repo info would go, arch-utils will have very strick and protective binary sniffing via psychic and antimatter, along with binary nutrual pkginfo.bin, it would be an improvement and i think all repo, installed pkg's, binary autocomplete index, should be improved with binary nutrual pkginfo.bin for example, this scienticically interesting idea stems from ccc-archgate.txt that i will also drom into omnivault source for you. oh and the last mandatory test flow would be root / install of pkg file verify exe and ld symlink, but root is a little different arch-utils must be an absolute rescue/tooling model, meaning we focas one ensuring the pkg's we install work a little more over the rest of the system ie"accidently or intentionally breaking rest of system around us" but when tested with runepkg just plain psychic has made root install compatible with normal up to date host linux system, im just saying this is the logic.
+
+like i said we are going to copy all these extended config features and setting from runpkg which has proven to be superior...
+
+oh another thing worth mentioning as a human dev, is that it would take me time to install different wsl linux distro to thourghly test each tri distro, my main is wsl kali-linux so arch-utils deb-pkg would be first up followed by getting runepkg working, runepkg is most developed followed by util_dvf which is just ground work, and pacfiend that is just a name holder on github but i am fully commited i have GPLv2 busybox_pacman and busybox_apt for example, i am a custom cross linux from scratch monster.. ha ha.
+
+ohh yet another thing worth mentioning is we should copy runepkg update output almost exactly but without the viking runes, the viking runes are runepkg specific and would be unprofessional in arch-utils, but i cant actually let go of runepkg personality there has to be a way for runepkg to chnage the default repo upadte with runepkg flavor, art style, or personality so to say, same with util_dvf vamped dandified yum and pacfiend. oh and matter of fact arch-utils personality is pure proffesional using light white hat colors, like blue, cyan, white, ok...

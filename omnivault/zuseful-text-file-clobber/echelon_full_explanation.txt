@@ -1,0 +1,597 @@
+================================================================================
+PART I: ECHELON ARCHITECTURE & UPPER-INIT AUDIT REQUEST SPECIFICATION
+File:   omnivault/omnivault/echelon_full_explanation.txt
+================================================================================
+
+OBJECTIVE
+--------------------------------------------------------------------------------
+Inspect the entire Echelon repository and explain how Echelon actually works
+today—specifically tracing the handoff from the bare-metal PID 1 init floor
+into the upper init / service management / userland layers. I know the metal
+floor exists, but I need a complete, ground-truth map of everything above it
+so I can plan the next rework and integrate our new zero-dependency static
+musl Layer 0 (`arch-utils` / `libarchutils.a`).
+
+PLEASE ANALYZE AND DOCUMENT THE FOLLOWING SECTIONS IN `echelon_full_explanation.txt`:
+
+1. REPOSITORY & BUILD INVENTORY
+   - List every `.c`, `.h`, `.sh`, config, and `Makefile` in Echelon with a
+     1-2 line description of what each file actually does today.
+   - Note what is currently implemented and working vs. what is stubbed,
+     half-wired, or legacy dead code.
+   - List all current compiler flags, external library links (`-l*`), and
+     whether Echelon currently builds cleanly as a static `musl` ANSI C89
+     binary.
+
+2. FULL BOOT-TO-USERLAND EXECUTION TRACE
+   Trace the exact lifecycle step-by-step with function names and file paths:
+   - Stage A (Metal Floor / PID 1): Kernel handoff, `/proc`, `/sys`, `/dev`
+     mounts, signal setup (`SIGCHLD` reaping, `SIGINT`/`SIGTERM`), console/TTY
+     initialization, and emergency/rescue fallback behavior.
+   - Stage B (Handoff to Upper Init): Where and how does the metal floor pass
+     control to upper init? What triggers it, and what state/environment is
+     passed upward?
+   - Stage C (Upper Init / Service Supervision):
+     * How are services, daemons, or targets defined and parsed (file paths,
+       syntax, config format)?
+     * How are dependencies, ordering, runlevels, or boot stages resolved?
+     * How are child processes spawned, tracked, supervised, restarted on
+       crash, and logged?
+     * How does runtime control work (IPC sockets, pipes, CLI control tool,
+       signals)?
+   - Stage D (Shutdown / Reboot / Rescue):
+     * How does Echelon cleanly stop upper-init services, unmount filesystems,
+       sync disks, and invoke `reboot()` / poweroff?
+
+3. CURRENT GAPS, BUGS & ARCHITECTURAL FRICTION
+   - Identify race conditions, missing zombie-reaping paths, hardcoded paths,
+     buffer/error-handling weaknesses, or incomplete upper-init features.
+   - Flag any places where Echelon shells out to external host binaries
+     (`fork`/`exec` to BusyBox/coreutils) that could instead use pure C89
+     syscalls or `arch-utils`.
+
+4. INTEGRATION OPPORTUNITIES WITH NEW LAYER 0 (`arch-utils`)
+   We just completed a 100% zero-dependency, static `musl`, pure ANSI C89
+   Layer 0 `libarchutils.a` (28 units) containing:
+   - `utility_config` (flat `key=value` config parser, zero JSON)
+   - `utility_state` (deterministic C89 FSM engine)
+   - `utility_stream` + clean-room GZIP/DEFLATE, XZ/LZMA2, ZSTD codecs
+   - `utility_http_fsm` + multithreaded `utility_net`
+   - `utility_psychic` + `utility_antimatter` (root/non-root & ELF arch guards)
+   - `utility_tri_pkg_*` (primitive package fetch/unpack)
+
+   Point out specifically where Echelon's metal floor and upper init can:
+   - Replace custom/duplicate config parsing with `utility_config`.
+   - Model service lifecycle states (stopped -> starting -> running ->
+     reloading -> failed -> stopping) using `utility_state` FSMs.
+   - Leverage `arch-utils` for initramfs/rescue mode without pulling in
+     external libraries or BusyBox.
+
+5. RECOMMENDED REWORK PRIORITIES
+   - End with a ranked list (Priority 1 to 5) of the highest-impact
+     improvements to make to Echelon's upper init and metal-to-upper handoff
+     in our upcoming Google AI Studio design session.
+
+
+================================================================================
+PART II: COMPLETE AUDIT FINDINGS, ARCHITECTURAL MAP & EXECUTABLE BREAKDOWN
+================================================================================
+
+0. EXECUTIVE SUMMARY
+--------------------------------------------------------------------------------
+Echelon is a two-tier, self-healing Unix init and service supervision system:
+
+  * Tier 1 (Metal Floor / Solarus — `omni_solaris.c`):
+    Strict ANSI C89, zero dynamic heap (`malloc`-free), zero buffered `stdio`
+    (`FILE *`-free), POSIX `signalfd` + `epoll` event-loop PID 1. Solarus mounts
+    VFS pseudo-filesystems, enumerates devices via netlink coldplug, pets hardware
+    watchdogs, reaps zombie child processes, enforces crash-loop circuit breakers,
+    and supervisors Tier 2 Titan via an AF_UNIX `SOCK_SEQPACKET` IPC socket.
+
+  * Tier 2 (Upper Init / Titan — `omni_titan.cc`):
+    C++20 parallel DAG service supervisor and control CLI (`service`). Titan parses
+    service configuration files (`/etc/echelon/services/*.svc`), builds a Directed
+    Acyclic Graph (DAG) of service dependencies, launches oneshot and longrun
+    daemons over readiness pipes and `timerfd` timers, monitors child health,
+    sends 16-byte binary heartbeats (`EchelonHeartbeat`) to Solarus, and serves
+    runtime control requests from `/run/echelon/titan.sock`.
+
+
+================================================================================
+1. REPOSITORY & BUILD INVENTORY (`Echelon/echelon_init/`)
+================================================================================
+
+CORE INIT SYSTEM & SUPERVISION MODULES:
+  1. Makefile (97 lines)
+     - Clang/Clang++ build pipeline. Compiles ANSI C89 C sources and C++20 C++
+       sources with `-ffunction-sections -fdata-sections -Wl,--gc-sections`.
+     - Current Target: `_install/sbin/init` (symlinked to `_install/bin/echelon_init`).
+     - Current Linker Flags: `-lz -llzma -lzstd -pthread` (Legacy external compression
+       libraries — pending migration to new zero-dependency `libarchutils.a`).
+
+  2. omni_solaris.c (1630 lines) / omni_solaris.old (1630 lines)
+     - Tier 1 Solarus (PID 1 Metal Floor HFSM).
+     - 100% ANSI C89, zero `malloc()`, zero `<stdio.h>` buffered streams.
+     - Implements explicit Hierarchical Finite State Machine (`SUPER_ACTIVE_CYCLE`,
+       `SUPER_FALLBACK_LADDER`, `SUPER_SHUTDOWN`).
+     - Drives POSIX `signalfd` + `epoll` event loop (`omni_loop_init`), VFS mounts
+       (`/proc`, `/sys`, `/dev`, `/dev/pts`, `/dev/shm`, `/run`, `/tmp`), zero-heap
+       `SYS_getdents64` coldplug device scanning, netlink uevent watching, `/dev/watchdog`
+       petting, non-blocking `waitpid(-1, &st, WNOHANG)` zombie reaping, and Titan
+       supervisor IPC monitoring.
+
+  3. omni_titan.cc (948 lines)
+     - Tier 2 Titan (Upper Init Service Supervisor & Control CLI).
+     - C++20 (`-fno-exceptions -fno-rtti`, zero `<iostream>`).
+     - Parses `/etc/echelon/services/*.svc` service files, computes topological DAG
+       launch order, supervises process readiness via pipes, `timerfd`, and `pidfd`.
+     - Transmits 16-byte `EchelonHeartbeat` frames (`magic=0x45434842`) to Solarus.
+     - Serves CLI socket requests (`service list|start|stop|status`) over `/run/echelon/titan.sock`.
+
+  4. omni_core.c (488 lines)
+     - Multi-call executable entry point (`main()`).
+     - Inspects `argv[0]` and `getpid()`. If `getpid() == 1` or `argv[0]` is `init`/`INIT`,
+       dispatches immediately to `omni_solaris_main()`.
+     - Otherwise dispatches to applets (`omni_titan_main()`, `omni_nebula_main()`, etc.).
+
+  5. omni_spawn.c (308 lines) / omni_spawn.h (57 lines)
+     - Child process spawn hygiene engine (`omni_spawn_exec()`).
+     - Handles descriptor sanitization (`close_range` / `/proc/self/fd` iteration),
+       resets signal handlers (`SIGPIPE` -> `SIG_DFL`), clears blocked signal masks,
+       sets working directory, sets `uid`/`gid`, and invokes `execve()`.
+
+  6. omni_event_loop.c (327 lines) / omni_event_loop.h (68 lines)
+     - POSIX multiplexed event loop engine (`epoll` + `signalfd`).
+     - Handles `SIGCHLD`, `SIGTERM`, `SIGINT`, `SIGUSR1`, `SIGUSR2`, `SIGSEGV`, `SIGILL`,
+       `SIGFPE` without race conditions.
+
+  7. omni_ipc.c (407 lines)
+     - Low-level IPC sequence-packet and stream socket communications.
+     - Implements guarded non-blocking read/write helpers over AF_UNIX sockets between
+       Solarus and Titan.
+
+  8. omni_broker.c (569 lines)
+     - Service request broker routing runtime control commands between CLI callers and
+       the Titan supervisor loop.
+
+  9. omni_orbit.c (85 lines)
+     - Virtual Filesystem (VFS) mount helper (`verify_and_mount_vfs`).
+     - Mounts `/proc` (proc), `/sys` (sysfs), `/dev` (devtmpfs), `/dev/pts` (devpts),
+       `/dev/shm` (tmpfs), `/run` (tmpfs), `/tmp` (tmpfs) with strict security flags
+       (`MS_NOSUID`, `MS_NOEXEC`, `MS_NODEV`).
+
+ 10. omni_cli.c (497 lines) / omni_cli.h (91 lines)
+     - Command-line argument parser and subcommand router for multi-call operations.
+
+ 11. omni_vanguard.c (11 lines)
+     - Kernel module auto-loading wrapper stub.
+
+ 12. omni_vector.c (11 lines)
+     - Process resource limit (`setrlimit`) and signal control wrapper stub.
+
+ 13. omni_matrix.c (235 lines)
+     - Core utility applet dispatcher (cat, cp, mv, rm, mkdir, touch, etc.).
+
+RESCUE SHELL & AUXILIARY APPLETS:
+ 14. omni_nebula.cc (606 lines) -> `omniash` POSIX rescue shell engine (C++20).
+ 15. omni_pulsar.cc (111 lines) -> Archive applet engine (`tar` / `ar`).
+ 16. omni_quasar.cc (127 lines) -> Text processing applet engine (`grep` / `sed`).
+ 17. omni_horizon.cc (126 lines) -> Text editor and pager applet engine (`vi` / `less`).
+ 18. omni_ion.cc (11 lines)     -> Network helper applet engine (`wget` / `httpd` / `ping`).
+ 19. omni_index.cc (57 lines)   -> Fast index search helper for rescue applets.
+ 20. omni_tui.cc (71 lines)     -> ANSI TUI dashboard renderer.
+
+HEADER BRIDGES & CONTRACTS:
+ 21. omni_bridge.h (127 lines)  -> Function prototypes linking C89 Solarus and C++20 Titan.
+ 22. omni_speech.h (210 lines)  -> OMNI-SPEECH IPC event bus message structures.
+ 23. omni_sigil.h (32 lines)   -> Cryptographic signature & hashing contract header.
+ 24. omni_strata.h (44 lines)  -> Layer tier definition contracts.
+ 25. omni_archive.h (37 lines) -> Archive contract definitions.
+ 26. omni_hfsm_bridge.h (134 lines) -> HFSM state definition bridge between C and C++.
+ 27. omnibox.h (53 lines) / omnivault.h (50 lines) -> Master applet dispatcher definitions.
+
+LEGACY LAYER 0 UN-REMASTERED FILES IN `echelon_init/`:
+ 28. `utility_*.c` / `utility_*.h` (28 units in `echelon_init/`):
+     - Un-remastered copies of Layer 0 utility modules currently in `Echelon/echelon_init/`.
+     - Currently contain legacy `#ifdef RUNEPKG_HAVE_ZLIB` and external `libzstd` headers.
+     - **Action Required:** Pending sync with the newly completed 100% zero-dependency,
+       pure C89 `libarchutils.a` from `omnivault`.
+
+TEST HARNESSES & SCRIPTS:
+ 29. `copy_makefile.sh` (99 lines) -> Makefile synchronization script.
+ 30. `qemu-depends.sh` (14 lines)  -> QEMU package dependency validator.
+ 31. `test_qemu_boot.sh` (148 lines) -> Automated QEMU boot test harness.
+ 32. `test_broad_failure_detector.sh` (110 lines) -> Failure detector test suite.
+ 33. `test_broad_failure_detector.txt` (65 lines)  -> Test specification for circuit breaker.
+
+
+================================================================================
+1B. EXECUTABLES CREATED, BUILD LOCATIONS & BINARY ROLES
+================================================================================
+
+1. ECHELON INIT SYSTEM BINARY (`Echelon/echelon_init/`)
+--------------------------------------------------------------------------------
+   - Path in Build Directory: `Echelon/echelon_init/_install/sbin/init`
+   - Staged Installation Paths: `/sbin/init` (PID 1) and `/usr/local/bin/echelon_init`
+   - Staging Symlink: `_install/bin/echelon_init` -> `../sbin/init`
+   - Binary Format: ELF 64-bit LSB executable (compiled with Clang/Clang++).
+   - What it does:
+       * Unified Multi-Call Init & Supervisor Binary.
+       * When executed as PID 1 (`/sbin/init`): Runs Tier 1 Solarus (`omni_solaris_main`),
+         mounting `/proc`, `/sys`, `/dev`, `/run`, `/tmp`, running netlink coldplug
+         device discovery, starting watchdog petting, and driving signalfd + epoll.
+       * Spawns Tier 2 Titan (`omni_titan_daemon`) over socketpair and monitors Titan via
+         16-byte binary heartbeats (`0x45434842`).
+       * When executed as `service` or `omni_titan`: Acts as the runtime service control CLI tool.
+         Connects to AF_UNIX socket `/run/echelon/titan.sock` to start, stop, list, or query services.
+
+2. ARCH-UTILS LAYER 0 STANDALONE RESCUE BINARY (`arch-utils/arch-utils/`)
+--------------------------------------------------------------------------------
+   - Path in Build Directory: `arch-utils/arch-utils/arch-utils`
+   - Staged Binary Path: `arch-utils/arch-utils/_install/bin/arch-utils`
+   - Staged Libraries Created:
+       * `arch-utils/arch-utils/_install/lib/libarchutils.a`  (Static C89 Layer 0 library)
+       * `arch-utils/arch-utils/_install/lib/libarchutils.so` (Shared C89 Layer 0 library)
+   - Staged Applet Symlinks inside `_install/bin/`:
+       `mkdir`, `rm`, `cp`, `ln`, `chmod`, `chown`, `touch`, `readlink`, `ar`, `tar`,
+       `gzip`, `gunzip`, `xz`, `unxz`, `zstd`, `unzstd`, `md5sum`, `sha256sum` (all symlinked to `arch-utils`).
+   - What it does:
+       * Standalone rescue binary for low-level filesystem rescue operations, archive creation/extraction
+         (TAR, AR, CPIO), stream compression/decompression (GZIP/DEFLATE, XZ/LZMA2+BCJ, ZSTD RFC 8878),
+         package inspection/unpacking (`.deb`, `.rpm`, `.pkg.tar.zst`), and SHA-256/MD5 hash verification.
+       * Operates with **100% ZERO external dynamic library dependencies** (`-lz`, `-llzma`, `-lzstd` removed).
+       * Can be built statically (`make STATIC=1`) to yield a 100% self-contained musl rescue executable.
+
+3. OMNIVAULT MASTER SOVEREIGN MULTI-CALL BINARY (`omnivault/omnivault/`)
+--------------------------------------------------------------------------------
+   - Path in Build Directory: `omnivault/omnivault/omnivault`
+   - Staged Binary Path: `omnivault/omnivault/_install/bin/omnivault`
+   - Shared Library Created: `omnivault/omnivault/_install/lib/libomnivault.so`
+   - What it does:
+       * Master multi-call systems executable unifying all system features into a single binary.
+       * Dispatches to applets based on `argv[0]` or command line arguments (`runepkg`, `util_dvf`,
+         `arch-utils`, `omniash`, etc.).
+
+4. OMNIVAULT STANDALONE RESCUE EXECUTABLES (`omnivault/omnivault/_install/standalone/`)
+--------------------------------------------------------------------------------
+   - Path in Build Directory: `omnivault/omnivault/_install/standalone/`
+   - Individual Dedicated Executables Created:
+       * `init`      -> Dedicated PID 1 Solarus/Titan init executable.
+       * `omnid`     -> Dedicated Omnivault background daemon process.
+       * `mount`     -> Dedicated filesystem mount rescue utility.
+       * `umount`    -> Dedicated filesystem unmount rescue utility.
+       * `insmod`    -> Dedicated kernel module insertion utility.
+       * `rmmod`     -> Dedicated kernel module removal utility.
+       * `modprobe`  -> Dedicated kernel module resolution utility.
+       * `cat`, `cp`, `mv`, `rm`, `mkdir`, `touch`, `chmod`, `chown`, `ln`, `readlink`, `ls`, `dd`
+                     -> Dedicated coreutils tools.
+       * `ar`, `tar`, `gzip`, `gunzip`, `zcat`, `xz`, `unxz`, `xzcat`, `zstd`, `unzstd`, `zstdcat`
+                     -> Dedicated clean-room archive & compression tools.
+       * `md5sum`, `sha256sum`
+                     -> Dedicated hash verification tools.
+       * `grep`, `egrep`, `fgrep`, `sed`
+                     -> Dedicated stream text searching & editing tools.
+       * `vi`, `less`, `more`
+                     -> Dedicated terminal text viewer & editor tools.
+       * `ping`, `wget`, `httpd`
+                     -> Dedicated networking tools.
+       * `service`   -> Dedicated Echelon Titan service management CLI tool.
+       * `runepkg`   -> Dedicated Debian package manager CLI binary.
+       * `util_dvf`  -> Dedicated Fedora/RPM package manager CLI binary.
+       * `arch_utils` -> Dedicated Layer 0 zero-dependency rescue binary.
+       * `tui`, `tictactoe`, `sh`, `omniash`
+                     -> Standalone TUI, shell, and rescue shell binaries.
+   - What they do:
+       * Each binary in `_install/standalone/` is compiled as an **independent, standalone executable**
+         (not a symlink) designed to be copied directly into clean initramfs images, rescue disks,
+         or minimal container roots without requiring the master `omnivault` multi-call binary.
+
+
+================================================================================
+2. FULL BOOT-TO-USERLAND EXECUTION TRACE
+================================================================================
+
+--------------------------------------------------------------------------------
+STAGE A: METAL FLOOR / PID 1 (Solarus — `omni_solaris.c`)
+--------------------------------------------------------------------------------
+  1. KERNEL HANDOFF:
+     - Linux kernel completes hardware initialization and executes `/sbin/init` (PID 1).
+     - `omni_core.c` `main()` checks `getpid() == 1` and calls `omni_solaris_main(argc, argv)`.
+
+  2. SIGNAL & ALT-STACK INITIALIZATION:
+     - Sets process `umask(0022)`.
+     - Ignores `SIGPIPE` (`signal(SIGPIPE, SIG_IGN)`).
+     - Sets up alternate signal stack (`sigaltstack(&ss, NULL)`) using static `g_alt_stack`
+       buffer to handle potential stack overflow signals (`SIGSEGV`).
+     - Calls `omni_loop_init()` to establish a POSIX `signalfd` on signals:
+       `SIGCHLD`, `SIGTERM`, `SIGINT`, `SIGUSR1`, `SIGUSR2`, `SIGSEGV`, `SIGILL`, `SIGFPE`.
+     - Registers `signalfd` descriptor into `epoll`.
+
+  3. VFS MOUNTING (`verify_and_mount_vfs`):
+     - Mounts essential kernel pseudo-filesystems in strict order:
+         * `/proc`    (procfs,   MS_NOSUID | MS_NOEXEC | MS_NODEV)
+         * `/sys`     (sysfs,    MS_NOSUID | MS_NOEXEC | MS_NODEV)
+         * `/dev`     (devtmpfs, MS_NOSUID | MS_STRICTATIME)
+         * `/dev/pts` (devpts,   MS_NOSUID | MS_NOEXEC)
+         * `/dev/shm` (tmpfs,    MS_NOSUID | MS_NODEV)
+         * `/run`     (tmpfs,    MS_NOSUID | MS_NODEV)
+         * `/tmp`     (tmpfs,    MS_NODEV | MS_NOSUID)
+     - Creates required runtime directories (`/run/echelon`, `/run/omnivault`, `/run/lock`).
+     - If VFS mounting fails in PID 1 mode, Solarus transitions HFSM to
+       `SUPER_FALLBACK_LADDER` -> `SUB_S3_RESCUE_TRAP`.
+
+  4. COLDPLUG DEVICE ENUMERATION & WATCHDOG:
+     - Opens netlink uevent socket (`open_netlink_uevent()`) and registers it with `epoll`.
+     - Performs zero-heap coldplug device scan using `SYS_getdents64` on `/sys/bus` and `/sys/class`.
+     - Opens hardware watchdog (`/dev/watchdog`) and begins periodic petting (`pet_watchdog()`).
+
+  5. HFSM INITIAL STATE:
+     - Transitions HFSM to `SUPER_ACTIVE_CYCLE` -> `SUB_S0_NOMINAL`.
+
+
+--------------------------------------------------------------------------------
+STAGE B: HANDOFF TO UPPER INIT (Titan — `omni_titan.cc`)
+--------------------------------------------------------------------------------
+  1. SUPERVISOR SPAWN TRACE:
+     - Entering `SUB_S0_NOMINAL` in Solarus executes `spawn_titan_supervisor(sm)`.
+     - Solarus creates a full-duplex Unix domain socketpair:
+         `socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, sv)`
+     - Solarus invokes `fork()`:
+         * CHILD PROCESS (Titan): Calls `omni_titan_daemon(sv[1], recover_mode)`.
+         * PARENT PROCESS (Solarus): Saves `g_titan_pid = pid`, `g_titan_ipc = sv[0]`,
+           closes `sv[1]`, and registers `g_titan_ipc` into `epoll` under tag `WATCH_TAG_TITAN_IPC`.
+
+  2. HEARTBEAT & HEALTH MONITORING PROTOCOL:
+     - Every tick cycle, Titan builds a 16-byte binary `EchelonHeartbeat` struct:
+         * `magic`: `0x45434842` ("ECHB")
+         * `seq`: Monotonic sequence counter
+         * `flags`: Status flags (bit 0 = READY, bit 1 = RECOVERING, bit 2 = DEGRADED)
+         * `crc32`: IEEE 802.3 CRC32 of header fields
+     - Titan writes `EchelonHeartbeat` to its end of the socketpair (`sv[1]`).
+     - Solarus receives `WATCH_TAG_TITAN_IPC` read event in `epoll`, invokes
+       `handle_titan_ipc_ready()`, reads `EchelonHeartbeat` via `omni_recv_seqpacket_guarded()`,
+       verifies `magic` and `crc32`, and updates Titan's last-seen timestamp.
+
+  3. FAULT DETECTOR & CIRCUIT BREAKER ESCALATION:
+     - If Titan crashes, closes IPC, or misses 5 consecutive heartbeats:
+         1. Solarus receives `EV_TITAN_FAULT` in HFSM.
+         2. Solarus kills Titan process group (`kill(-g_titan_pid, SIGKILL)`), closes `g_titan_ipc`.
+         3. Solarus increments circuit breaker fault counter (`fault_count++`).
+         4. If `fault_count < 5` within 30000ms window:
+            - Transitions to `SUB_S1_SOFT_QUARANTINE`.
+            - Restarts Titan in recovery mode (`omni_titan_daemon(sv[1], 1)`).
+         5. If `fault_count >= 5` (Titan crash loop):
+            - Circuit breaker trips! Solarus escalates to `SUPER_FALLBACK_LADDER`:
+                * `SUB_S2_DEGRADED_FLOOR` -> TTY getty emergency shell.
+                * `SUB_S3_RESCUE_TRAP`    -> Spawns `omniash` rescue shell.
+                * `SUB_S4_SURVIVAL_HALT`  -> Remounts root read-only (`MS_REMOUNT | MS_RDONLY`)
+                  and halts system safely.
+
+
+--------------------------------------------------------------------------------
+STAGE C: UPPER INIT & SERVICE SUPERVISION (Titan — `omni_titan.cc`)
+--------------------------------------------------------------------------------
+  1. SERVICE DEFINITION & PARSING:
+     - Titan scans directory `/etc/echelon/services/*.svc`.
+     - Format: Plain key-value text files describing service contracts:
+         `[Service]`
+         `name=networking`
+         `type=oneshot`          # oneshot | longrun
+         `command=/sbin/ip link set dev eth0 up`
+         `depends=mountall`
+         `readiness_pipe=/run/echelon/net_ready`
+
+  2. DAG DEPENDENCY RESOLUTION:
+     - Titan builds a Directed Acyclic Graph (DAG) in memory storing service nodes and edges.
+     - Computes topological sort to resolve launch order (e.g. `mountall` -> `networking` -> `sshd`).
+     - Prevents circular dependency deadlocks at scan time.
+
+  3. CHILD PROCESS SUPERVISION LOOP:
+     - Titan launches services using `omni_spawn_exec()`.
+     - Tracks service child PIDs via Linux `pidfd_open()` and `epoll`.
+     - For `longrun` services:
+         * Epoll monitors service stdout/stderr and readiness pipes.
+         * If service process dies unexpectedly, Titan transitions service state `Ready` -> `Failed`,
+           applies exponential backoff restart rules, and re-spawns.
+     - For `oneshot` services:
+         * Monitors process exit code. Upon `exit(0)`, marks service `Ready` and triggers downstream
+           dependent DAG nodes.
+
+  4. RUNTIME CONTROL CLI INTERFACE:
+     - Titan creates AF_UNIX stream socket at `/run/echelon/titan.sock`.
+     - System operator invokes CLI control command:
+         `service {list|start|stop|status} [service_name]`
+     - CLI connects to `/run/echelon/titan.sock`, transmits binary `TitanRequest` struct
+       (`ControlOp::Start`, `ControlOp::Stop`, etc.), and prints response buffer returned by Titan.
+
+
+--------------------------------------------------------------------------------
+STAGE D: SHUTDOWN / REBOOT / RESCUE
+--------------------------------------------------------------------------------
+  1. SHUTDOWN INITIATION:
+     - User executes `poweroff`, `reboot`, or Solarus receives `SIGTERM`/`SIGINT`.
+     - Solarus sets HFSM state `sm.super = SUPER_SHUTDOWN`.
+
+  2. UPPER SERVICE TEARDOWN:
+     - Solarus sends `SIGTERM` to Titan process group (`kill(-g_titan_pid, SIGTERM)`).
+     - Titan terminates active supervised child services in reverse DAG order.
+     - Solarus unlinks UNIX domain sockets (`/run/echelon/titan.sock`, `/run/omnivault/speech.sock`).
+
+  3. SYSTEM TEARDOWN & REBOOT SYSCALL:
+     - Solarus issues `kill(-1, SIGTERM)` to terminate remaining userland processes.
+     - Pauses 2 seconds, then issues `kill(-1, SIGKILL)` to clean remaining tasks.
+     - Issues `sync()` to flush all filesystem buffers to storage media.
+     - Unmounts filesystems or remounts root read-only (`MS_REMOUNT | MS_RDONLY`).
+     - Invokes Linux kernel `reboot()` system call:
+         * `reboot(RB_AUTOBOOT)`  -> System Reboot
+         * `reboot(RB_POWER_OFF)` -> System Poweroff
+
+
+================================================================================
+3. CURRENT GAPS, BUGS & ARCHITECTURAL FRICTION
+================================================================================
+
+1. LEGACY EXTERNAL COMPRESSION DEPENDENCIES IN MAKEFILE:
+   - `Echelon/echelon_init/Makefile` still links `-lz -llzma -lzstd`.
+   - `utility_zstd.c` in `echelon_init/` is an old stub wrapper expecting external `libzstd.so`.
+   - **Fix:** Replace `echelon_init/` matter modules with the newly completed 28 zero-dependency
+     C89 Layer 0 modules from `omnivault`, and update `Makefile` to `LIBS = -pthread`.
+
+2. C++20 STL HEAP ALLOCATION ASYMMETRY IN TITAN:
+   - Solarus (PID 1) is 100% ANSI C89 zero-heap (`malloc`-free) for maximum stability.
+   - Titan (Upper Init) is C++20 using `std::unordered_map`, `std::vector`, `std::string`, `dprintf`,
+     `sscanf`, which allocate dynamically on the heap.
+   - Under severe OOM conditions, Titan could crash due to memory allocation failure while Solarus
+     remains immune.
+
+3. CUSTOM INI PARSER IN TITAN:
+   - `omni_titan.cc` uses ad-hoc string parsing for `/etc/echelon/services/*.svc` instead of
+     leveraging Layer 0's tested `utility_config.h` (`utility_tri_cfg_t`).
+
+4. AD-HOC SERVICE STATE ENUMS:
+   - Titan uses manual `enum class ServiceState` and `switch` statements instead of modeling service
+     lifecycles using Layer 0's deterministic finite state machine (`utility_state.h` / `utility_sm_t`).
+
+5. MISSING INTEGRATED UNIT TESTS FOR TITAN DAG PARSER:
+   - `test_layer0.c` covers Layer 0 primitives, but Titan's DAG parser and service restart logic lack
+     a dedicated standalone C unit test runner.
+
+
+================================================================================
+4. INTEGRATION OPPORTUNITIES WITH NEW LAYER 0 (`arch-utils` / `libarchutils.a`)
+================================================================================
+
+1. UNIFY SERVICE CONFIGURATION PARSING (`utility_config.h`):
+   - Replace Titan's custom string parsing with `utility_tri_cfg_t` and `utility_tri_cfg_load_stack()`.
+   - Enables flat `key=value` service syntax parsing with stackable overrides (e.g. `/etc/echelon/services/`
+     overridden by `/run/echelon/services/`) with zero dynamic heap allocation.
+
+2. DETERMINISTIC SERVICE LIFECYCLE STATE MACHINES (`utility_state.h`):
+   - Model every supervised service as a `utility_sm_t` deterministic C89 state machine:
+       `Stopped -> Starting -> Ready -> Degraded -> Failed -> Reloading -> Stopping`
+   - Drives service state transitions using explicit C89 event tables (`EV_ENTER`, `EV_EXIT`, `EV_TICK`).
+
+3. ZERO-DEPENDENCY INITRAMFS & RESCUE CODECS (`libarchutils.a`):
+   - Sync the 28 remastered Layer 0 modules into `Echelon/echelon_init/`.
+   - Allows Echelon initramfs to decompress GZIP, XZ, and ZSTD rootfs payloads or rescue archives
+     directly in C89 without shellouts or external shared libraries (`libz`, `liblzma`, `libzstd`).
+
+4. ROOT PRIVILEGE & CROSS-ARCH SAFETY (`utility_antimatter` / `utility_psychic`):
+   - Integrate `utility_antimatter_validate_payload_arch()` and `utility_psychic` to verify target
+     service ELF binary architecture (`e_machine`) before executing service commands in Titan.
+
+
+================================================================================
+5. RECOMMENDED REWORK PRIORITIES FOR GOOGLE AI STUDIO SESSION
+================================================================================
+
+RANK 1: SYNC REMASTERED LAYER 0 (`libarchutils.a`) & PURGE EXTERNAL LIBS
+  - Copy the 28 remastered Layer 0 units (`utility_deflate.c`, `utility_xz.c`, `utility_zstd.c`,
+    `utility_exec.c`, `utility_config.c`, `utility_state.c`, etc.) into `Echelon/echelon_init/`.
+  - Update `Echelon/echelon_init/Makefile` to `LIBS = -pthread` and remove `-lz -llzma -lzstd`.
+
+RANK 2: RE-ARCHITECT TITAN SERVICE SUPERVISION ON `utility_config` & `utility_state`
+  - Replace custom `.svc` string parsing with `utility_config.h`.
+  - Replace manual `enum class ServiceState` with deterministic `utility_sm_t` state machines per service.
+
+RANK 3: HARDEN SOLARUS <-> TITAN IPC PROTOCOL
+  - Extend the `EchelonHeartbeat` sequence-packet IPC protocol over the AF_UNIX socket.
+  - Add explicit IPC commands for service reloading, live telemetry, and status queries directly
+    from Solarus.
+
+RANK 4: ZERO-HEAP REFACTORING OF TITAN SUPERVISED STRUCTURES
+  - Reduce dynamic heap allocations in Titan (`omni_titan.cc`) using fixed-capacity static arrays
+    or pool allocators to match Solarus's zero-heap resilience.
+
+RANK 5: COMPREHENSIVE QEMU BOOT & RESCUE TEST SUITE
+  - Expand `test_broad_failure_detector.sh` and `test_qemu_boot.sh` to test service crash loops,
+    circuit breaker escalation, rescue shell fallback (`omniash`), and clean shutdown/reboot under QEMU.
+
+
+================================================================================
+6. `ECHELOND` & `ECHCTL` ALIASES & COMPATIBILITY SPECIFICATION
+================================================================================
+
+To align Echelon with traditional Unix daemon nomenclature (`echelond` as the daemon
+entry point and `echctl` as the control CLI entry point):
+
+1. DISPATCH ROUTING IN `omni_core.c`:
+   - `argv[0] == "echelond"` -> Dispatches directly to `omni_titan_daemon(-1, 0)`.
+   - `argv[0] == "echctl"`   -> Dispatches directly to `omni_titan_main(argc, argv)` (alias for `service`).
+
+2. MAKEFILES STAGING SYMLINKS (`Echelon/echelon_init/Makefile`):
+   Add to `make echelon_init` target:
+     `ln -sf init _install/sbin/echelond`
+     `ln -sf init _install/bin/echctl`
+
+
+================================================================================
+PART III: INIT SYSTEMS SIDE-BY-SIDE ARCHITECTURAL COMPARISON MATRIX
+================================================================================
+
+1. HISTORICAL LINEAGE & ARCHITECTURAL PRECEDENTS
+--------------------------------------------------------------------------------
+Understanding how Echelon compares to historical and modern Unix init systems:
+
+  A. Traditional SysV Init (1970s–1990s):
+     - Sequential shell script execution (`/etc/init.d/`, `/etc/inittab`).
+     - Zero awareness of daemon crashes, process readiness, or cascading failures.
+     - Prone to zombie accumulation and blocking boot scripts.
+
+  B. Runit (2000s — Gerrit Pape):
+     - Lightweight 3-stage supervision model (`stage 1` boot, `stage 2` runsvdir loop, `stage 3` halt).
+     - Individual `runsv` supervisors per daemon communicating over POSIX pipe files (`supervise/ok`).
+     - Extremely reliable, but requires fragmented separate binaries for every service.
+
+  C. BusyBox Init:
+     - Minimal monolithic C89 loop parsing `/etc/inittab` (`sysinit`, `respawn`, `askfirst`).
+     - Lacks dynamic dependency resolution, readiness pipes, or service control IPC sockets.
+
+  D. Sun Microsystems Solaris SMF (2000s — OpenSolaris / Ian Murdock):
+     - Introduced self-healing, dependency-aware service supervision.
+     - Separated core system boot from service fault detection, restarting wedged daemons automatically.
+
+  E. Systemd (2010s):
+     - Monolithic C system manager with D-Bus IPC, cgroups resource tracking, and socket activation.
+     - Heavy memory footprint, complex binary logs, and tight coupling across subsystems.
+
+  F. Upper Echelon /INIT (Omnivault):
+     - Sovereign two-tier self-healing architecture:
+         * Tier 1 (Solarus — C89 PID 1): Zero-heap, `malloc`-free, `stdio`-free metal floor.
+         * Tier 2 (Titan — C++20): Parallel DAG service supervisor connected via zero-heap AF_UNIX IPC.
+     - Operates in BOTH Sovereign Bare-Metal Mode (Root PID 1) and Host Tag-Along Mode (`PR_SET_CHILD_SUBREAPER`).
+
+
+2. OPERATIONAL MODES: SOVEREIGN vs. HOST TAG-ALONG
+--------------------------------------------------------------------------------
+  * Mode A: Sovereign Bare-Metal / CLFS Mode (PID 1 Root Apex)
+    Operating as root PID 1 (`execve("/INIT")`). Solarus mounts VFS pseudo-filesystems (`/proc`, `/sys`,
+    `/dev`, `/run`), runs netlink coldplug, pets watchdog, and supervises Titan.
+
+  * Mode B: Host Tag-Along / Parasitic Overlay Mode (Co-existence with Host OS)
+    When deployed on an existing Linux host running `systemd` or SysV, Echelon activates container
+    sub-reaper mode (`PR_SET_CHILD_SUBREAPER`). It manages user services and Omnivault applets
+    without conflicting with host PID 1.
+
+
+3. ARCHITECTURAL SIDE-BY-SIDE COMPARATIVE MATRIX
+--------------------------------------------------------------------------------
+
+Feature / Subsystem     | SysV init         | BusyBox init       | Runit (runsv)      | Systemd            | OpenSolaris SMF   | Upper Echelon (/INIT) Choice
+------------------------|-------------------|--------------------|--------------------|--------------------|-------------------|---------------------------------------
+PID 1 Language Floor    | C89 shell runner  | C89 monolithic     | Bare-metal C       | C99 heavy daemon   | C / C++ framework | Pure C89 zero-heap (`omni_solaris.c`)
+PID 1 Heap Allocation   | Dynamic malloc    | Dynamic malloc     | Low static/malloc   | Heavy dynamic heap | Heavy dynamic heap| 100% Zero-Heap (`malloc`-free)
+Supervisor Tier Split   | None (scripts)    | None (`respawn`)   | Separate `runsv`   | Monolithic PID 1    | Repository daemon | Two-tier split (Solarus PID 1 + Titan)
+Host Tag-Along Mode     | None              | None               | Standalone daemon  | Container units    | None              | Integrated sub-reaper & host overlay
+Service Supervision     | Shell scripts     | Minimal (`respawn`)| 3-Stage `runsvdir` | cgroups + D-Bus     | SMF manifest DAG  | C++20 `omni_titan.cc` DAG supervisor
+Service Definition      | `/etc/init.d/`    | `/etc/inittab`     | `/etc/runit/{1..3}`| `.service` units   | XML manifests     | Key-Value `/etc/echelon/services/*.svc`
+Dependency Resolution   | Sequential numeric| Sequential numeric | Manual ordering    | Parallel unit DAG  | Graph solver DAG   | Parallel topological DAG solver
+Circuit Breaker         | None              | Minimal (`respawn`)| Manual restart cap | RestartSec limits  | Fault quarantine  | 2-Stage / 4-Stage HFSM Fallback Ladder
+Rescue Trap             | Single user shell | `askfirst` shell   | Manual shell       | Emergency target   | Maintenance state | Embedded `omniash` POSIX rescue trap
+Control Interface       | `/etc/init.d/foo` | None               | `sv <cmd> <svc>`   | `systemctl`        | `svcadm`          | `service` / `echctl` AF_UNIX CLI
+Compression & Codecs    | External host     | External / applets | None               | External libzstd   | External          | Clean-Room C89 Layer 0 (`libarchutils.a`)
+Single Header Export    | None              | None               | None               | None               | None              | Exposes `omnivault.h` for `libomnivault.so`
+
+================================================================================
+  END OF FILE — ECHELON ARCHITECTURAL MAP & EXECUTION TRACE
+================================================================================

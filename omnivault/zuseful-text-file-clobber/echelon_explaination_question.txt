@@ -1,0 +1,78 @@
+================================================================================
+ECHELON ARCHITECTURE & UPPER-INIT AUDIT REQUEST
+File:   echelon_explaination_question.txt
+Output: Write your complete findings to a plain-text file named
+        `echelon_full_explanation.txt` in the repository root.
+        (Plain text only — no JSON, no markdown fluff, clear line-by-line
+        technical explanations suitable for taking into a design session.)
+================================================================================
+
+OBJECTIVE
+--------------------------------------------------------------------------------
+Inspect the entire Echelon repository and explain how Echelon actually works
+today—specifically tracing the handoff from the bare-metal PID 1 init floor
+into the upper init / service management / userland layers. I know the metal
+floor exists, but I need a complete, ground-truth map of everything above it
+so I can plan the next rework and integrate our new zero-dependency static
+musl Layer 0 (`arch-utils` / `libarchutils.a`).
+
+PLEASE ANALYZE AND DOCUMENT THE FOLLOWING SECTIONS IN `echelon_full_explanation.txt`:
+
+1. REPOSITORY & BUILD INVENTORY
+   - List every `.c`, `.h`, `.sh`, config, and `Makefile` in Echelon with a
+     1-2 line description of what each file actually does today.
+   - Note what is currently implemented and working vs. what is stubbed,
+     half-wired, or legacy dead code.
+   - List all current compiler flags, external library links (`-l*`), and
+     whether Echelon currently builds cleanly as a static `musl` ANSI C89
+     binary.
+
+2. FULL BOOT-TO-USERLAND EXECUTION TRACE
+   Trace the exact lifecycle step-by-step with function names and file paths:
+   - Stage A (Metal Floor / PID 1): Kernel handoff, `/proc`, `/sys`, `/dev`
+     mounts, signal setup (`SIGCHLD` reaping, `SIGINT`/`SIGTERM`), console/TTY
+     initialization, and emergency/rescue fallback behavior.
+   - Stage B (Handoff to Upper Init): Where and how does the metal floor pass
+     control to upper init? What triggers it, and what state/environment is
+     passed upward?
+   - Stage C (Upper Init / Service Supervision):
+     * How are services, daemons, or targets defined and parsed (file paths,
+       syntax, config format)?
+     * How are dependencies, ordering, runlevels, or boot stages resolved?
+     * How are child processes spawned, tracked, supervised, restarted on
+       crash, and logged?
+     * How does runtime control work (IPC sockets, pipes, CLI control tool,
+       signals)?
+   - Stage D (Shutdown / Reboot / Rescue):
+     * How does Echelon cleanly stop upper-init services, unmount filesystems,
+       sync disks, and invoke `reboot()` / poweroff?
+
+3. CURRENT GAPS, BUGS & ARCHITECTURAL FRICTION
+   - Identify race conditions, missing zombie-reaping paths, hardcoded paths,
+     buffer/error-handling weaknesses, or incomplete upper-init features.
+   - Flag any places where Echelon shells out to external host binaries
+     (`fork`/`exec` to BusyBox/coreutils) that could instead use pure C89
+     syscalls or `arch-utils`.
+
+4. INTEGRATION OPPORTUNITIES WITH NEW LAYER 0 (`arch-utils`)
+   We just completed a 100% zero-dependency, static `musl`, pure ANSI C89
+   Layer 0 `libarchutils.a` (28 units) containing:
+   - `utility_config` (flat `key=value` config parser, zero JSON)
+   - `utility_state` (deterministic C89 FSM engine)
+   - `utility_stream` + clean-room GZIP/DEFLATE, XZ/LZMA2, ZSTD codecs
+   - `utility_http_fsm` + multithreaded `utility_net`
+   - `utility_psychic` + `utility_antimatter` (root/non-root & ELF arch guards)
+   - `utility_tri_pkg_*` (primitive package fetch/unpack)
+
+   Point out specifically where Echelon's metal floor and upper init can:
+   - Replace custom/duplicate config parsing with `utility_config`.
+   - Model service lifecycle states (stopped -> starting -> running ->
+     reloading -> failed -> stopping) using `utility_state` FSMs.
+   - Leverage `arch-utils` for initramfs/rescue mode without pulling in
+     external libraries or BusyBox.
+
+5. RECOMMENDED REWORK PRIORITIES
+   - End with a ranked list (Priority 1 to 5) of the highest-impact
+     improvements to make to Echelon's upper init and metal-to-upper handoff
+     in our upcoming Google AI Studio design session.
+================================================================================

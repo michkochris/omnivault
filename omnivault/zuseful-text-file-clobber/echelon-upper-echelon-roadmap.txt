@@ -1,0 +1,75 @@
+================================================================================
+ECHELON-UPPER-ECHELON-ROADMAP.TXT — Dual-Tier Init Architectural Blueprint
+Operational Behavioral Specification, Runlevel Rungs & Roadmap Checklist
+================================================================================
+
+1. ARCHITECTURAL OVERVIEW
+--------------------------------------------------------------------------------
+This document specifies the structure, execution stages, and behavior of the dual-tier
+Omnivault Init system:
+  1. Low-Level `echelon INIT` (ISO C89 Metal Floor in omni_solaris.c)
+  2. Upper Echelon System-Wide Init (C++20 Async Supervisor in omni_titan.cc)
+
+================================================================================
+2. TIER 1: LOW-LEVEL `echelon INIT` BEHAVIOR (PURE C89)
+================================================================================
+
+A. Binary Entry & Apex Anchoring
+   * Path    : Hardlink or symbolic link at `/INIT` -> `/omnivault`.
+   * Trigger : Executed when `argv[0] == "/INIT"`, `argv[0] == "init"`, or `getpid() == 1`.
+   * Rules   : 100% Zero-Heap allocation (`malloc`-free) in PID 1 supervision path.
+
+B. Stage 0 Bootstrap Sequence
+   1. Mask non-critical signals; establish `SIGCHLD` signal handler.
+   2. Mount Virtual Filesystems:
+      - `/proc`    (procfs, flags: MS_NOSUID | MS_NOEXEC | MS_NODEV)
+      - `/sys`     (sysfs,  flags: MS_NOSUID | MS_NOEXEC | MS_NODEV)
+      - `/dev`     (devtmpfs, flags: MS_NOSUID, mode=0755)
+      - `/tmp`     (tmpfs,  flags: MS_NOSUID | MS_NODEV)
+   3. Activate Non-Blocking Zombie Reaper:
+      while ((pid = waitpid(-1, &status, WNOHANG)) > 0) { /* reaped */ }
+   4. Detect Environment (Bare-metal PID 1 vs. Host Tag-Along Container Mode):
+      - If container/host mode: Issue `prctl(PR_SET_CHILD_SUBREAPER, 1)`.
+   5. Transfer control to Stage 1 boot script `/etc/echelon/rc.boot`.
+
+C. Emergency Recovery
+   * If Stage 0 or Stage 1 boot fails, spawn single-user emergency maintenance
+     shell (`omniash`) on `/dev/console`.
+
+================================================================================
+3. TIER 2: UPPER ECHELON SYSTEM-WIDE INIT BEHAVIOR (C++20 SUPERVISOR)
+================================================================================
+
+A. Stepped Runlevel Lifecycle (/etc/echelon/)
+   * Stage 1: `rc.boot`  -> Hardware discovery, hostname, filesystem check/remount rw.
+   * Stage 2: `rc.multi` -> Launch parallel service supervision loop in `omni_titan.cc`.
+   * Stage 3: `rc.halt`  -> Graceful daemon shutdown (SIGTERM -> SIGKILL), sync, unmount.
+
+B. Parallel Async Service Supervision Engine (`omni_titan.cc`)
+   * Event Loop   : Non-blocking `epoll()` descriptor & signal file descriptor monitoring.
+   * Service Spawning: Async sub-forking (`vfork()`) with internal applet dispatch.
+   * Health Probes: Automatic service crash detection and exponential backoff restart.
+   * Service CLI  : `service start | stop | restart | status | list [service]`
+
+C. SysV & Systemd Interoperability Layer
+   * Parse legacy `/etc/init.d/` service scripts during Stage 2.
+   * Map standard systemd unit directives (`ExecStart`, `Restart=always`, `Type=simple`).
+
+================================================================================
+4. IMPLEMENTATION ROADMAP & CHECKLIST
+================================================================================
+- [x] ISO C89 PID 1 Metal Floor entry in `omni_solaris.c`
+- [x] Stage 0 VFS mount pipeline (/proc, /sys, /dev)
+- [x] Non-blocking SIGCHLD zombie reaper loop
+- [x] C++20 FFI Service CLI (`service` command in `omni_titan.cc`)
+- [ ] Container sub-reaper detection (`PR_SET_CHILD_SUBREAPER`)
+- [ ] `/etc/echelon/rc.boot`, `rc.multi`, `rc.halt` stage runner integration
+- [ ] Non-blocking `epoll()` service supervision loop in `omni_titan.cc`
+- [ ] SysV `/etc/init.d/` script compatibility runner
+
+================================================================================
+5. USER NOTES & BEHAVIORAL OVERRIDES (RESERVED FOR USER EDITING)
+================================================================================
+<!-- Add custom runlevel definitions, service hooks, or behavioral notes here -->
+
+================================================================================

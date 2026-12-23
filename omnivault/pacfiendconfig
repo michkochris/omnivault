@@ -1,0 +1,93 @@
+# -------------------------------------------------------------------------------------------------- #
+# - Filename:    pacfiendconfig
+# - Author:      <michkochris@gmail.com>
+# - Date:        2026-12-22
+# - Description: Optional Layer 2 overlay configuration for pacfiend & crackpkg (Arch / ALPM).
+#                Cascades cleanly on top of master /etc/arch-utils/arch-utils-config.
+# -------------------------------------------------------------------------------------------------- #
+
+# -------------------------------------------------------------------------------------------------- #
+
+# - The system-wide location for this optional overlay file is: /etc/pacfiend/pacfiendconfig
+# - Master Layer 0 configuration lives at:                      /etc/arch-utils/arch-utils-config
+
+# [IMPORTANT]
+# --- Master Config Overlap (Zero Hardcoded Overrides) ---
+# - pacfiend inherits EVERY setting from /etc/arch-utils/arch-utils-config first.
+# - Any key defined below cleanly overlaps the master value for pacfiend & crackpkg only.
+# - Layer 0 strictly uses /srv/lib for persistent storage (NEVER mutates /var/lib/pacman)...
+# - Do not leave a trailing forward slash (/) at the end of paths...
+
+# [IMPORTANT]
+# --------------------------- Environment Variables ------------------------------------------------ #
+# PACFIEND_CONFIG_PATH:
+#   Points to a custom location for this pacfiend overlay configuration file.
+PACFIEND_CONFIG_PATH=
+
+# [IMPORTANT]
+# --------------------------- Core Pathways (FHS /srv/lib Compliant) ------------------------------- #
+
+# [arch-utils_dir]
+# Inherited master base directory for Layer 0 binary-neutral storage.
+arch-utils_dir=/srv/lib/arch-utils_dir
+
+# [download_dir]
+# Cache directory where downloaded .pkg.tar.{zst,gz,xz} packages and source tarballs are stored.
+download_dir=/srv/lib/arch-utils_dir/download_dir
+
+# [build_dir]
+# Dedicated root-capable build workspace for crackpkg (PKGBUILD prepare/build/package staging).
+build_dir=/srv/lib/arch-utils_dir/build_dir
+crackpkg_build_dir=/srv/lib/arch-utils_dir/build_dir
+
+# [pacfiend_log_dir]
+# Transaction log directory for pacfiend operations (/srv/lib compliant).
+pacfiend_log_dir=/srv/lib/arch-utils_dir/pacfiend_logs
+
+# [target_arch]
+# Explicit target architecture and GNU triplet for multi-arch cross-staging (e.g. amd64, arm64, riscv64).
+target_arch=amd64:x86_64-linux-gnu
+#target_arch=arm64:aarch64-linux-gnu
+#target_arch=riscv64:riscv64-linux-gnu
+
+# [install_dir]
+# Indefinite target root for package installation (safety default: isolated staging directory).
+# Uncomment install_dir=/ only for intentional live-root rescue (requires --allow-live-root AND
+# ARCH_UTILS_ALLOW_LIVE_ROOT=1).
+#install_dir=/
+install_dir=/srv/lib/arch-utils_dir/install_dir
+
+# [arch-utils_db]
+# Persistent binary-neutral storage location for pacfiend (/srv/lib/arch-utils_dir/arch-utils_db/arch).
+arch-utils_db=/srv/lib/arch-utils_dir/arch-utils_db
+
+# --------------------------- Behavior Settings ---------------------------------------------------- #
+
+# [pacman_host]
+# available options: auto, none...
+# Strictly READ-ONLY coordination with host Arch Linux /var/lib/pacman/local.
+#
+# - auto: Read-only import of host /var/lib/pacman/local/*/desc into /srv/lib binary DB (--sync-host).
+#         Host /var/lib/pacman is NEVER written to or mutated.
+# - none: Isolated mode. Keeps host pacman completely untouched.
+#
+pacman_host=auto
+
+# [pacman_local_db]
+# Read-only path to host pacman local database (consulted only when pacman_host=auto).
+pacman_local_db=/var/lib/pacman/local
+
+# [max_threads]
+# Parallel worker thread count for ALPM repository fetches (1-32).
+max_threads=4
+
+# [allow_live_root]
+# Gate 1 hard safety latch for live host root '/' (0 = blocked, 1 = permitted with env latch).
+allow_live_root=0
+
+# --------------------------- Arch Linux / ALPM Repository Sources --------------------------------- #
+# HTTP-first Arch mirror for zero-OpenSSL Layer 0 rescue; swap to https:// when a TLS driver is attached.
+arch http://geo.mirror.pkgbuild.com/core/os/x86_64 core
+#arch http://geo.mirror.pkgbuild.com/extra/os/x86_64 extra
+
+# end of file...

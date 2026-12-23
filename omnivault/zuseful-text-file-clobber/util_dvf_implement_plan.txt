@@ -1,0 +1,88 @@
+================================================================================
+  IMPLEMENTATION PLAN & ARCHITECTURAL SPEC — DVF (MANAGER) + UTIL_DVF (BUILDER)
+  File:      omnivault/util_dvf_implement_plan.txt
+  Date:      2026-12-21
+  Author:    Chris Michko <michkochris@gmail.com>
+  Layer:     Layer 2 (built strictly atop Layer 0 `arch-utils` / `libarchutils.a`)
+  License:   GNU General Public License v3.0 (GPLv3)
+================================================================================
+
+0. EXECUTIVE SUMMARY & OBJECTIVE
+--------------------------------------------------------------------------------
+This document defines the master implementation plan and architectural design for
+`dvf` (Fedora/RPM binary package manager) and `util_dvf` (companion RPM/SRPM source
+builder), establishing their clean separation, host safety on WSL Fedora boxes,
+and integration with Layer 0 (`arch-utils`) binary-neutral `pkginfo.bin` /
+`autocomplete.bin` engines.
+
+
+1. ARCHITECTURAL DESIGN & HOST SAFETY ON FEDORA / WSL
+--------------------------------------------------------------------------------
+  A. The Staging & Symlink Strategy:
+     - `util_dvf` and `dvf` compile into an isolated staging directory (`_install/`)
+       by default during development.
+     - Clever symlinking (`rpm`, `dnf`, `yum` -> `dvf`) enables multi-tool emulation
+       and drop-in replacement semantics.
+
+  B. Preventing Host System Breakage on WSL Fedora:
+     - PROBLEM: If developer testing on a native or WSL Fedora environment blindly
+       overwrites `/usr/bin/rpm` or `/usr/bin/dnf` with staging symlinks, native
+       DNF/RPM workflows on the host OS can be disrupted.
+     - SOLUTION:
+       1. Default installation prefix is `/usr/local` or `/opt/omnivault`.
+       2. Symlink creation (`rpm`, `dnf`, `yum` emulation aliases) must be opt-in
+          via Makefile flags (`make install-symlinks` vs `make install`) or isolated
+          to root-prefixed chroots / container runtimes.
+       3. Live-Root Latch (`utility_tri_cfg_check_live_root()`) protects against
+          accidental destructive root-level operations outside sanctioned targets.
+
+  C. Standard Developer Testing Workflow (`sudo make install` / `make uninstall`):
+     - For maximum efficiency, the standard developer workflow remains:
+         `sudo make install` (installs binaries, configs, and manpages to prefix)
+         `sudo make uninstall` (cleanly tears down installed files and symlinks)
+       Guaranteed to be 100% non-destructive to base Fedora systems when prefix
+       isolation is respected.
+
+
+2. ARCH-UTILS BINARY-NEUTRAL INDEXING & RPM BINARY ALIGNMENT
+--------------------------------------------------------------------------------
+  A. Binary-Neutral Neutrality (`pkginfo.bin` + `autocomplete.bin`):
+     - Arch-Utils Layer 0 pioneered the separation of human-readable text metadata
+       from high-speed binary indexing.
+     - Instead of parsing `repomd.xml` or `primary.xml` text on every query,
+       `dvf` sync parses Fedora repository metadata directly into sorted, fixed-width
+       binary `pkginfo.bin` (O(log N) binary search) and prefix-compressed
+       `autocomplete.bin` (instant shell tab-completion).
+
+  B. Native RPM Binary Header Parsing:
+     - RPM files are natively binary-structured (Lead -> Signature Header ->
+       Immutable Header Index -> Payload).
+     - Layer 0 RPM parser (`utility_tri_pkg_rpm.c`) reads RPM headers directly,
+     - extracting `RPMTAG_NAME`, `RPMTAG_VERSION`, `RPMTAG_RELEASE`, `RPMTAG_ARCH`,
+     - and inspecting `RPMTAG_PAYLOADCOMPRESSOR` to automatically route payloads
+     - through Layer 0 decompressors (`zstd`, `xz`, `gzip`) into SVR4 `newc` CPIO.
+
+
+3. LAYER 0 CROSS-ARCH RESCUE & TRI-PKG UNIFICATION
+--------------------------------------------------------------------------------
+  - Layer 0 `arch-utils` provides universal cross-arch capabilities:
+    1. Zero-dependency networking (`utility_net`, `utility_http_fsm`) with atomic
+       part files, SHA-256 integrity checks, and HTTP/1.1-3 range resume.
+    2. ELF Architecture Shield (`utility_tri_pkg_check_elf_arch`) rejecting
+       cross-arch binary execution mismatches prior to disk writes.
+    3. Universal Tri-Distro Vtable (`utility_tri_pkg_get_ops`) handling DEB, RPM,
+       and ALPM through identical function pointer contracts (`inspect`, `extract`,
+       `sync_index`, `install_primitive`).
+
+
+4. PHASE-BY-PHASE EXECUTION CHECKLIST
+--------------------------------------------------------------------------------
+  [ ] Phase 1: Implement `utility_tri_pkg_rpm.c` + CPIO payload streaming in Layer 0.
+  [ ] Phase 2: Separate `dvf` binary manager from `util_dvf` source builder.
+  [ ] Phase 3: Implement cascading config (`/etc/dvf/dvfconfig` -> Layer 0).
+  [ ] Phase 4: Create standalone `Makefile.dvf` and `Makefile.util_dvf`.
+  [ ] Phase 5: Verify non-destructive `sudo make install` / `uninstall` on Fedora.
+
+================================================================================
+  END OF IMPLEMENTATION PLAN — util_dvf_implement_plan.txt
+================================================================================

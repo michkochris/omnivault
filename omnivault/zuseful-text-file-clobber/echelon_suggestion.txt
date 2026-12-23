@@ -1,0 +1,211 @@
+================================================================================
+  ECHELON INIT SYSTEM — ARCHITECTURAL SUGGESTIONS & BUILD BLUEPRINT
+  File:      omnivault/omnivault/echelon_full_suggestion.txt
+  Date:      2026-12-20
+  Scope:     Echelon vs. systemd/runit, Speed/Threading Blueprint, Hardening
+  License:   GNU General Public License v3.0 (GPLv3)
+================================================================================
+
+0. EXECUTIVE THESIS
+--------------------------------------------------------------------------------
+Echelon's two-tier split — a zero-heap C89 HFSM PID 1 (Solarus) supervising a
+parallel DAG upper daemon (Titan) over a binary SOCK_SEQPACKET heartbeat —
+occupies a rare sweet spot between systemd and runit:
+
+  - Beat `runit` with a real parallel DAG, readiness pipes, cgroups v2
+    containment, and zero shell-script spawn overhead.
+  - Beat `systemd` with a tiny, zero-heap C89 PID 1, zero external shared
+    library dependencies (`libarchutils.a`), and a true 5-level circuit-breaker
+    fallback ladder (`omniash`) that survives Tier 2 crashes without a kernel
+    panic.
+
+
+================================================================================
+1. SIDE-BY-SIDE COMPARISON: ECHELON VS. SYSTEMD VS. RUNIT
+================================================================================
+
+| Dimension        | Echelon (Solarus + Titan)           | systemd                             | runit                                |
+|------------------|-------------------------------------|-------------------------------------|--------------------------------------|
+| Architecture     | Two-tier: C89 PID 1 + Tier 2 DAG    | Monolithic C PID 1                  | 3-stage C PID 1 -> runsvdir -> runsv |
+| Threading Model  | Single-threaded epoll core          | Single-threaded sd-event (epoll)    | Single-threaded per runsv process    |
+| Boot Speed       | Parallel DAG + pidfd + direct exec  | Parallel DAG + socket activation    | Concurrent Stage 2 process spawns    |
+| Dependency Graph | Explicit DAG in Titan (.svc)        | Full DAG (Requires/After/Wants)     | None (manual `sv check` shell loops) |
+| Readiness        | Readiness pipes + pidfd + timerfd   | sd_notify (AF_UNIX) + D-Bus         | None (process-up only)               |
+| Fault Isolation  | Watchdog + heartbeat + 5-strike CB  | Watchdog + Restart=; PID 1 crash =  | runsv respawns; no structured        |
+|                  | + 5-level fallback ladder (omniash) | instant kernel panic                | fallback ladder                      |
+| Containment      | Process groups (upgrade: cgroups v2)| Mandatory cgroups v2                | Process groups (setsid)              |
+| Dependencies     | Zero external deps (libarchutils.a) | Heavy (glibc, dbus, libcap, etc.)   | Minimal POSIX C                      |
+
+
+================================================================================
+2. THE "FAST, FAST, MULTITHREADED" REALITY CHECK & SPEED BLUEPRINT
+================================================================================
+
+A. WHY THE CORE SPAWN LOOP MUST STAY SINGLE-THREADED (THE fork + pthread TRAP)
+--------------------------------------------------------------------------------
+Neither systemd nor runit is multithreaded in its core event/spawn loop for a
+hard POSIX/Linux reason: calling `fork()` from a multithreaded process only
+clones the calling thread into the child. Any mutex held by another thread
+(including internal libc locks) stays permanently locked in the child, causing
+random deadlocks in spawned services.
+
+  RULE: Solarus (PID 1) MUST remain 100% single-threaded.
+  RULE: Titan's `epoll` + process-spawning loop MUST remain single-threaded.
+
+B. WHERE MULTITHREADING *ACTUALLY* SPEEDS UP ECHELON
+--------------------------------------------------------------------------------
+Use a short-lived, bounded worker pool ONLY for CPU-bound or blocking prep work
+that joins cleanly BEFORE entering the spawn loop (or in isolated helper tasks):
+
+  1. Parallel `.svc` Parsing & ELF Validation:
+     Parse `/etc/echelon/services/*.svc` via `utility_config.h` and run
+     `utility_antimatter_validate_payload_arch()` across 2-4 worker threads at
+     boot, then join all threads before launching services.
+  2. Parallel Coldplug & Module Loading:
+     Batch `/sys/bus` and `/sys/class` coldplug probes and `omni_vanguard.c`
+     module loads across worker threads during early boot.
+  3. Parallel Archive/Initramfs Decompression:
+     Use `libarchutils.a` codecs (ZSTD/XZ/GZIP) across cores when unpacking
+     rescue or rootfs payloads.
+
+C. THE FOUR MECHANICS THAT ACTUALLY MAKE AN INIT BLAZING FAST
+--------------------------------------------------------------------------------
+  1. Replace `fork()` with `clone3()` / `vfork()`:
+     `fork()` duplicates page tables on every service launch. Using `clone3()`
+     with `CLONE_VM | CLONE_VFORK | CLONE_INTO_CGROUP` (or `posix_spawn()`)
+     avoids page-table copies and places the child straight into its cgroup in
+     microseconds.
+  2. Event-Driven `in_degree == 0` DAG Wave Firing:
+     Do not wait for an entire topological "level" to finish. Track each node's
+     unresolved dependency count (`in_degree`). The instant a `oneshot` exits 0
+     or a `longrun` signals its readiness pipe, decrement dependents' `in_degree`
+     and immediately spawn every newly unblocked service. The kernel will
+     distribute those services across all CPU cores automatically.
+  3. Zero-Shell Direct `execve()`:
+     `runit` pays a latency tax spawning `/bin/sh` for every `./run` script.
+     Keep Echelon's direct `omni_spawn_exec()` path — never wrap service
+     launches in a shell.
+  4. Optional Socket Pre-Binding (Socket Activation):
+     If Service B depends on Service A's Unix/TCP socket, Titan can `bind()`
+     and `listen()` on the socket first and pass the FD to Service A. Service B
+     can start at the exact same millisecond; its `connect()` queues in the
+     kernel until Service A calls `accept()`, turning serial chains parallel.
+
+
+================================================================================
+3. CRITICAL ARCHITECTURAL UPGRADES FOR SOLARUS & TITAN
+================================================================================
+
+1. SOLVE THE TITAN CRASH / SIGPIPE CASCADE
+--------------------------------------------------------------------------------
+- Problem: Titan's `epoll` loop holds the read ends of service stdout/stderr
+  pipes. If Solarus kills Titan (`kill(-g_titan_pid, SIGKILL)`), those pipes
+  close and running daemons die from `SIGPIPE` on their next log write.
+- Fix (pick one):
+  (a) FD-Store in Solarus: Pass service log/readiness FDs to Solarus over the
+      AF_UNIX `SOCK_SEQPACKET` socket via `SCM_RIGHTS`. Solarus keeps them open
+      across a Titan crash and hands them back on recovery.
+  (b) Dedicated Logger Processes (s6-log model): Wire each service's
+      stdout/stderr to a tiny independent ring-buffer logger so Titan never
+      sits in the I/O data path of noisy daemons.
+
+2. STATEFUL RECOVERY ACROSS `SUB_S1_SOFT_QUARANTINE`
+--------------------------------------------------------------------------------
+- Problem: When Solarus restarts Titan in recovery mode (`recover_mode=1`),
+  already-running `longrun` services were reparented to PID 1. A fresh Titan
+  has an empty DAG and no `pidfd` handles, risking port collisions if it
+  re-launches healthy daemons.
+- Fix: Maintain a small, fixed-size Solarus-owned shared memory table
+  (`/run/echelon/state.shm` or `memfd_create`) storing `{service_id, pid,
+  state, start_time}`. On `recover_mode=1`, Titan reads the table, re-opens
+  `pidfd_open(pid)` for live PIDs, and resumes supervision seamlessly.
+
+3. PROCESS CONTAINMENT WITH CGROUPS V2 (`omni_orbit.c` + `omni_spawn.c`)
+--------------------------------------------------------------------------------
+- Problem: `kill(-pid, SIGKILL)` fails whenever a daemon double-forks or calls
+  `setsid()`, leaking orphaned background workers.
+- Fix:
+  - Mount `cgroup2` at `/sys/fs/cgroup` in `omni_orbit.c`.
+  - Create `/sys/fs/cgroup/echelon/<service_name>` per service and spawn into
+    it via `clone3(CLONE_INTO_CGROUP)` or by writing to `cgroup.procs`.
+  - Teardown becomes a single atomic write (`"1"` -> `cgroup.kill`), plus you
+    gain per-service OOM caps (`memory.max`, `memory.oom.group`) to shield
+    Titan from runaway services.
+  - KERNEL GOTCHA: On kernels prior to the upstream Dec 2026 fix
+    (`torvalds/linux@8e35992`), writing `cgroup.kill` to a cgroup can cause a
+    spurious `SIGKILL` to the first child subsequently cloned into that same
+    recycled cgroup via `clone3(CLONE_INTO_CGROUP)`. Always `rmdir` and
+    re-`mkdir` the service cgroup directory on restart (or only write
+    `cgroup.kill` when `cgroup.procs` is non-empty).
+
+4. ZERO-HEAP TITAN + LAYER 0 UNIFICATION
+--------------------------------------------------------------------------------
+- Problem: Titan compiles with `-fno-exceptions -fno-rtti`, yet uses allocating
+  STL containers (`std::unordered_map`, `std::vector`, `std::string`). Under
+  OOM, a failed allocation calls `std::terminate()` and aborts Titan.
+- Fix:
+  - Ban allocating STL containers in `omni_titan.cc`. Keep C++20 for strong
+    types, `constexpr`, and `std::span` (or port Titan to C89/C11 to remove
+    `omni_bridge.h` / `omni_hfsm_bridge.h` entirely).
+  - Back the DAG with fixed-capacity static pools (`MAX_SERVICES = 256`,
+    `MAX_DEPS = 16`).
+  - Replace ad-hoc `.svc` parsing with Layer 0 `utility_config.h`
+    (`utility_tri_cfg_load_stack()`) for zero-heap `/etc` + `/run` overrides.
+  - Replace manual `enum class ServiceState` switches with Layer 0
+    `utility_state.h` (`utility_sm_t`).
+
+5. EVENT-DRIVEN SHUTDOWN IN STAGE D
+--------------------------------------------------------------------------------
+- Problem: Solarus sends `kill(-1, SIGTERM)`, sleeps a flat 2 seconds, then
+  sends `kill(-1, SIGKILL)`.
+- Fix: Replace `sleep(2)` with an `epoll_wait` / `SIGCHLD` polling loop (50ms
+  ticks up to a 5-10s deadline). Clean systems power off in ~100ms instead of
+  stalling for 2 seconds, while databases get time to flush safely.
+
+
+================================================================================
+4. BINARY HYGIENE & LAYER 0 SYNC
+================================================================================
+
+1. KEEP `/sbin/init` LEAN:
+   - `Echelon/echelon_init/_install/sbin/init` should contain ONLY:
+       Solarus (`omni_solaris.c`), Titan (`omni_titan.cc`), IPC/spawn/event
+       loop, `libarchutils.a`, and `omniash` (`SUB_S3_RESCUE_TRAP`).
+   - Keep heavy auxiliary applets (`vi`, `less`, `httpd`, `runepkg`,
+     `util_dvf`, `tictactoe`) in the master `omnivault` binary or
+     `_install/standalone/`. Smaller PID 1 = faster ELF load, fewer page
+     faults, and smaller crash surface.
+
+2. PURGE EXTERNAL COMPRESSION LIBS:
+   - Sync the 28 remastered C89 Layer 0 units (`libarchutils.a`) from
+     `omnivault` into `Echelon/echelon_init/`.
+   - Update `Echelon/echelon_init/Makefile` to `LIBS = -pthread` and remove
+     `-lz -llzma -lzstd`.
+
+
+================================================================================
+5. PHASED EXECUTION PLAN FOR GOOGLE AI STUDIO SESSION
+================================================================================
+
+PHASE 1: Sync `libarchutils.a` (28 C89 units) into `Echelon/echelon_init/` and
+         verify a clean zero-dependency build (`LIBS = -pthread`).
+PHASE 2: Add `/sys/fs/cgroup` (`cgroup2`) mount to `omni_orbit.c` and update
+         `omni_spawn.c` for cgroup placement + `clone3`/`vfork`.
+PHASE 3: Define the Solarus <-> Titan recovery contract (`/run/echelon/state.shm`
+         + `SCM_RIGHTS` FD-store or logger piping) and extend `EchelonHeartbeat`.
+PHASE 4: Refactor `omni_titan.cc` onto fixed static pools, `utility_config.h`,
+         `utility_state.h`, and `in_degree == 0` event-driven DAG wave firing.
+         Add a standalone unit test runner for the DAG topological sort & cycle
+         detector.
+PHASE 5: Expand `test_qemu_boot.sh` and `test_broad_failure_detector.sh` to
+         fault-inject:
+           [ ] Crashing `longrun` service -> backoff + clean `cgroup.kill`.
+           [ ] `SIGKILL` on Titan -> `SUB_S1_SOFT_QUARANTINE` -> re-attach to
+               running services via `pidfd_open()` without dropping daemons.
+           [ ] 5x Titan crash loop -> circuit breaker trips -> `omniash`
+               (`SUB_S3_RESCUE_TRAP`).
+           [ ] Fast Stage D shutdown/reboot without flat 2-second stall.
+
+================================================================================
+  END OF FILE — ECHELON ARCHITECTURAL SUGGESTIONS & BUILD BLUEPRINT
+================================================================================

@@ -1,0 +1,80 @@
+hello i love the tiny cube so much that you just gave me, but i want the very same exact thing for omnivault --version, a tiny cyan cube
+
+Here is the exact same 3D wireframe cube scaled down to a crisp 5-line terminal icon, using bright cyan (\033[1;36m) for the front edges and dark cyan (\033[0;36m) for the inner back edge—standard 16-color ANSI codes that render cleanly on both GUI terminals and bare-metal Linux TTYs.
+
+Visual Preview
+Plaintext
+  ┌─────┐   omnivault v0.1.0
+ /│    /│   Solarus (C89 PID 1) + Titan (C++20)
+┌─────┐ │   OMNI-SPEECH (AF_UNIX) // GPLv3
+│     │/    Clang LTO / PGO / BOLT
+└─────┘
+Drop-in C89 --version Function (UTF-8 Terminals)
+Every cube row is strictly 9 columns wide followed by a 3-space gutter (12 columns total), using standard C89 octal escapes (\033) and isatty() so piped output stays clean:
+
+C
+#include <stdio.h>
+#include <unistd.h>
+
+static void print_version(void) {
+    int color = isatty(STDOUT_FILENO);
+    const char *c_hi  = color ? "\033[1;36m" : "";
+    const char *c_dim = color ? "\033[0;36m" : "";
+    const char *c_rst = color ? "\033[0m"    : "";
+
+    printf(
+        "  %s┌─────┐%s     omnivault v0.1.0\n"
+        " %s/%s│%s    /│%s   Solarus (C89 PID 1) + Titan (C++20)\n"
+        "%s┌─────┐ │%s   OMNI-SPEECH (AF_UNIX) // GPLv3\n"
+        "%s│     │/%s    Clang LTO / PGO / BOLT\n"
+        "%s└─────┘%s\n",
+        c_hi, c_rst,
+        c_hi, c_dim, c_hi, c_rst,
+        c_hi, c_rst,
+        c_hi, c_rst,
+        c_hi, c_rst
+    );
+}
+(Note: Row 1 has 5 spaces after ┐ because the cube ends at column 9 while rows 2–3 end at column 9—wait: let's double-check that spacing!   ┌─────┐ is columns 1–9, so     (3 spaces) aligns with rows 2 and 3. Use 3 spaces on line 1, not 5.)
+
+Let's keep the exact aligned version right here so you can copy-paste without touching a single space:
+
+C
+#include <stdio.h>
+#include <unistd.h>
+
+static void print_version(void) {
+    int color = isatty(STDOUT_FILENO);
+    const char *c_hi  = color ? "\033[1;36m" : "";
+    const char *c_dim = color ? "\033[0;36m" : "";
+    const char *c_rst = color ? "\033[0m"    : "";
+
+    printf(
+        "  %s┌─────┐%s   omnivault v0.1.0\n"
+        " %s/%s│%s    /│%s   Solarus (C89 PID 1) + Titan (C++20)\n"
+        "%s┌─────┐ │%s   OMNI-SPEECH (AF_UNIX) // GPLv3\n"
+        "%s│     │/%s    Clang LTO / PGO / BOLT\n"
+        "%s└─────┘%s\n",
+        c_hi, c_rst,
+        c_hi, c_dim, c_hi, c_rst,
+        c_hi, c_rst,
+        c_hi, c_rst,
+        c_hi, c_rst
+    );
+}
+Pure 7-Bit ASCII Alternative (Rescue / Serial Consoles)
+If you want zero UTF-8 dependency for stripped-down initramfs or serial rescue shells, swap the printf format string to this identical 9-column ASCII wireframe:
+
+C
+    printf(
+        "  %s+-----+%s   omnivault v0.1.0\n"
+        " %s/%s|%s    /|%s   Solarus (C89 PID 1) + Titan (C++20)\n"
+        "%s+-----+ +%s   OMNI-SPEECH (AF_UNIX) // GPLv3\n"
+        "%s|     |/%s    Clang LTO / PGO / BOLT\n"
+        "%s+-----+%s\n",
+        c_hi, c_rst,
+        c_hi, c_dim, c_hi, c_rst,
+        c_hi, c_rst,
+        c_hi, c_rst,
+        c_hi, c_rst
+    );
