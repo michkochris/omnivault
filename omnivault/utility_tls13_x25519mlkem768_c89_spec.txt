@@ -1,0 +1,175 @@
+================================================================================
+SPECIFICATION: HYBRID POST-QUANTUM TLS 1.3 (X25519MLKEM768) IN C89
+TARGET MODULE: utility_tls13.c
+STANDARDS:     ANSI C89 / ISO C90, RFC 8446 (TLS 1.3), RFC 10024, NIST FIPS 203
+CONTEXT:       Red Hat Enterprise Linux 10.1+ / Fedora CDN & RHSM Compatibility
+================================================================================
+
+1. OVERVIEW & ARCHITECTURAL GOAL
+--------------------------------------------------------------------------------
+Red Hat Enterprise Linux (RHEL 10.1+) and Fedora enforce hybrid post-quantum
+cryptography (PQC) on CDN/subscription endpoints (e.g., cdn.redhat.com,
+subscription.rhsm.redhat.com) using the TLS 1.3 NamedGroup X25519MLKEM768.
+
+To add X25519MLKEM768 support to a standalone ANSI C89 TLS 1.3 client
+(utility_tls13.c) with zero external library dependencies and zero heap
+allocation:
+  - Add a standalone NIST FIPS 203 ML-KEM-768 module (keygen + decaps only)
+    backed by a C89 Keccak-f[1600] sponge (SHA3-256, SHA3-512, SHAKE-128,
+    SHAKE-256).
+  - Serialize the combined ML-KEM-768 + X25519 key share in ClientHello
+    alongside a classical X25519 (0x001D) fallback entry.
+  - Decapsulate the server's ML-KEM-768 ciphertext, compute the X25519 shared
+    secret, concatenate both secrets in exact wire order, and feed the 64-byte
+    result into the existing TLS 1.3 HKDF-Extract key schedule.
+
+
+2. WIRE-LEVEL CONSTANTS & BYTE LAYOUTS (RFC 10024)
+--------------------------------------------------------------------------------
+IANA NamedGroup Identifier:
+  TLS_GROUP_X25519MLKEM768 = 0x11EC  (Decimal: 4588)
+
+CRITICAL BYTE ORDERING NOTE:
+  Although the identifier puts "X25519" first in its name, the wire protocol
+  ALWAYS places ML-KEM-768 bytes BEFORE X25519 bytes in ClientHello,
+  ServerHello, and the combined shared secret derivation.
+
+  +---------------------------+----------------------------------+------------+
+  | Handshake Element         | Exact Byte Concatenation Order   | Byte Size  |
+  +---------------------------+----------------------------------+------------+
+  | supported_groups entry    | 0x11 || 0xEC                     |          2 |
+  | Client key_share entry    | mlkem768_ek (1184) || x_pub (32) |       1216 |
+  | Server key_share entry    | mlkem768_ct (1088) || x_pub (32) |       1120 |
+  | Combined Shared Secret Z  | mlkem768_ss (32)   || x_ss (32)  |         64 |
+  +---------------------------+----------------------------------+------------+
+
+ML-KEM-768 Parameter Sizes (NIST FIPS 203):
+  - Seed d (randomness)        :   32 bytes
+  - Seed z (implicit rejection):   32 bytes
+  - Encapsulation Key (ek)     : 1184 bytes (sent in ClientHello)
+  - Decapsulation Key (dk)     : 2400 bytes (kept private in client session)
+  - Ciphertext (ct)            : 1088 bytes (received in ServerHello)
+  - Shared Secret (ss)         :   32 bytes
+
+
+3. REQUIRED C89 CRYPTOGRAPHIC PRIMITIVES
+--------------------------------------------------------------------------------
+3.1 Keccak-f[1600] Sponge (keccak_c89.c / .h)
+  - Implements 24-round Keccak-f[1600] permutation on a 200-byte (25 x 64-bit)
+    state array.
+  - Note for strict C89 portability: If compiling with -std=c89 -pedantic on
+    32-bit targets without `unsigned long long`, represent 64-bit lanes as
+    `struct { unsigned long lo, hi; }` or guard `unsigned long` on LP64.
+  - Required sponge wrappers:
+      * sha3_256()  : rate = 136 bytes, domain suffix = 0x06, out = 32 bytes
+      * sha3_512()  : rate = 72 bytes,  domain suffix = 0x06, out = 64 bytes
+      * shake128()  : rate = 168 bytes, domain suffix = 0x1F, XOF stream
+      * shake256()  : rate = 136 bytes, domain suffix = 0x1F, XOF stream
+
+3.2 ML-KEM-768 Client Operations (mlkem768_c89.c / .h)
+  - Must conform to final NIST FIPS 203 (August 2024), NOT pre-standard
+    CRYSTALS-Kyber Round 3 (domain separation hashes differ).
+  - Ring parameters: n = 256, q = 3329, k = 3, eta1 = 2, eta2 = 2,
+    du = 10, dv = 4.
+  - Required functions (client does NOT need mlkem768_encaps):
+      1) int mlkem768_keygen(unsigned char ek[1184],
+                             unsigned char dk[2400],
+                             const unsigned char d[32],
+                             const unsigned char z[32]);
+      2) int mlkem768_decaps(unsigned char ss[32],
+                             const unsigned char ct[1088],
+                             const unsigned char dk[2400]);
+  - Input validation (FIPS 203 Section 7.3):
+      * Verify encapsulation key modulus bounds during keygen/decaps.
+      * Perform constant-time re-encryption comparison in mlkem768_decaps()
+        and return implicit rejection secret J(z || ct) on ciphertext mismatch
+        without branching on secret data.
+
+
+4. HANDSHAKE STATE MACHINE CHANGES IN utility_tls13.c
+--------------------------------------------------------------------------------
+4.1 Session Context Structure Updates
+  Add ephemeral PQC state to the TLS 1.3 handshake context struct:
+    struct tls13_hs_ctx {
+        /* Existing fields ... */
+        unsigned char x25519_priv[32];
+        unsigned char x25519_pub[32];
+        unsigned char mlkem768_dk[2400];
+        unsigned char mlkem768_ek[1184];
+        unsigned short negotiated_group;
+    };
+
+4.2 ClientHello Construction
+  1) Draw 64 cryptographically secure random bytes (d[32], z[32]).
+  2) Call mlkem768_keygen(ctx->mlkem768_ek, ctx->mlkem768_dk, d, z).
+  3) Scrub d[32] and z[32] immediately from stack.
+  4) Generate classical X25519 keypair (ctx->x25519_priv, ctx->x25519_pub).
+  5) In Extension `supported_groups` (0x000A):
+       - Advertise 0x11EC (X25519MLKEM768) first, followed by 0x001D (x25519).
+  6) In Extension `key_share` (0x0033):
+       - Entry 1:
+           group          = 0x11EC (2 bytes, big-endian)
+           key_exchange_len = 0x04C0 (2 bytes, big-endian = 1216)
+           key_exchange   = ctx->mlkem768_ek[0..1183] || ctx->x25519_pub[0..31]
+       - Entry 2 (Classical Fallback):
+           group          = 0x001D (2 bytes, big-endian)
+           key_exchange_len = 0x0020 (2 bytes, big-endian = 32)
+           key_exchange   = ctx->x25519_pub[0..31]
+       (Including 0x001D avoids an extra HelloRetryRequest round-trip when
+        connecting to non-PQC servers.)
+
+4.3 ServerHello Parsing & Key Schedule Integration
+  1) Parse Extension `key_share` (0x0033) from ServerHello.
+  2) Read 2-byte `server_group`:
+     - Case 0x11EC (X25519MLKEM768):
+         a) Verify `key_exchange_len == 1120` (0x0460). Abort with
+            `illegal_parameter` alert if length mismatches.
+         b) Slice server key_exchange payload:
+              server_ct  = payload + 0     (1088 bytes)
+              server_xpk = payload + 1088  (32 bytes)
+         c) Run mlkem768_decaps(ss_mlkem, server_ct, ctx->mlkem768_dk).
+         d) Run x25519_shared_secret(ss_x25519, ctx->x25519_priv, server_xpk).
+            Verify ss_x25519 is not all-zero (RFC 7748 contributor check).
+         e) Assemble 64-byte combined secret:
+              memcpy(shared_secret,      ss_mlkem,  32);
+              memcpy(shared_secret + 32, ss_x25519, 32);
+         f) Feed `shared_secret` (len = 64) into TLS 1.3 Key Schedule:
+              Handshake_Secret = HKDF-Extract(Derive-Secret(Early_Secret,
+                                              "derived", ""),
+                                              shared_secret[0..63]);
+     - Case 0x001D (x25519 fallback):
+         a) Verify `key_exchange_len == 32` (0x0020).
+         b) Run standard 32-byte X25519 derivation as before.
+  3) Immediately zero `ctx->mlkem768_dk` (2400 bytes), `ctx->x25519_priv`
+     (32 bytes), `ss_mlkem`, `ss_x25519`, and `shared_secret` after
+     Handshake_Secret is derived.
+
+
+5. C89 IMPLEMENTATION CAVEATS & HARDENING CHECKLIST
+--------------------------------------------------------------------------------
+[ ] Handshake Buffer Capacity:
+    ClientHello increases from ~350 bytes to ~1,650-1,850 bytes due to the
+    1,216-byte hybrid key share + 32-byte fallback share. Ensure ClientHello
+    serialization buffers are at least 4096 bytes (do NOT use 1024- or
+    1500-byte fixed buffers).
+
+[ ] Multi-Segment TCP Socket I/O:
+    Because ClientHello (>1,460 bytes TCP MSS) spans multiple Ethernet frames,
+    verify that socket write loops handle partial send() returns and socket
+    read loops accumulate full TLS records across multiple recv() calls.
+
+[ ] HelloRetryRequest (HRR) Handling:
+    If a server sends HelloRetryRequest requesting group 0x11EC (e.g., if
+    client initially sent only 0x001D), generate fresh ML-KEM-768 and X25519
+    keypairs for the retried ClientHello and include the HRR transcript hash.
+
+[ ] Compiler-Safe Secret Zeroization:
+    Standard memset() on stack/struct arrays before return can be optimized
+    out by GCC/Clang (-O2/-O3) via dead-store elimination. Use a volatile
+    function pointer or volatile byte loop to scrub all 2,400 bytes of
+    mlkem768_dk and the 64-byte combined shared secret.
+
+[ ] Known Answer Test (KAT) Verification:
+    Validate keccak_c89 and mlkem768_c89 against NIST ACVP / FIPS 203 test
+    vectors (d, z -> ek, dk, ct -> ss) prior to live TLS handshake testing.
+================================================================================
