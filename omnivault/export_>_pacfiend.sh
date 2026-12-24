@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# CANONICAL LAYER 2 EXPORTER: omnivault/ -> pacfiend/
-# Exports isolated Layer 0 (layer0/) + clean pacfiend_* & crackpkg_* modules
-# plus pacfiendconfig. Zero omni_* / runepkg_* / util_dvf_* leakage.
+# CANONICAL LAYER 2 EXPORTER: omnivault/omnivault -> ../../pacfiend/pacfiend
+# Exports isolated Layer 0 (layer0/) + pacfiend_* & crackpkg_* + Makefile.pacfiend
 # ==============================================================================
 set -e
 C_RESET="\033[0m"
@@ -28,8 +27,10 @@ if command -v git >/dev/null 2>&1 && [ -d "$TARGET_DIR/../.git" ]; then
     fi
 fi
 
-# Purge any leaked upper-layer or flat Layer 0 files
-rm -f "$TARGET_DIR"/omni_* "$TARGET_DIR"/runepkg_* "$TARGET_DIR"/util_dvf_* "$TARGET_DIR"/utility_*.c "$TARGET_DIR"/utility_*.h 2>/dev/null || true
+# Purge leaked upper-layer files, flat Layer 0 files, and any stray root executables
+rm -f "$TARGET_DIR"/omni_* "$TARGET_DIR"/runepkg_* "$TARGET_DIR"/util_dvf_* \
+      "$TARGET_DIR"/utility_*.c "$TARGET_DIR"/utility_*.h \
+      "$TARGET_DIR"/pacfiend "$TARGET_DIR"/crackpkg "$TARGET_DIR"/*.exe 2>/dev/null || true
 rm -f "$LAYER0_OUT"/utility_*.c "$LAYER0_OUT"/utility_*.h 2>/dev/null || true
 
 layer0_count=0
@@ -42,7 +43,9 @@ for src in "$SCRIPT_DIR"/utility_*.c "$SCRIPT_DIR"/utility_*.h "$SCRIPT_DIR"/arc
 done
 
 pf_count=0
-for src in "$SCRIPT_DIR"/pacfiend_*.c "$SCRIPT_DIR"/pacfiend_*.h "$SCRIPT_DIR"/crackpkg*.c "$SCRIPT_DIR"/crackpkg*.h "$SCRIPT_DIR"/pacfiendconfig; do
+for src in "$SCRIPT_DIR"/pacfiend_*.c "$SCRIPT_DIR"/pacfiend_*.h \
+           "$SCRIPT_DIR"/crackpkg*.c "$SCRIPT_DIR"/crackpkg*.h \
+           "$SCRIPT_DIR"/pacfiendconfig "$SCRIPT_DIR"/omnivault.h; do
     if [ -f "$src" ]; then
         filename="$(basename "$src")"
         cp -f "$src" "$TARGET_DIR/$filename"
@@ -50,5 +53,11 @@ for src in "$SCRIPT_DIR"/pacfiend_*.c "$SCRIPT_DIR"/pacfiend_*.h "$SCRIPT_DIR"/c
     fi
 done
 
-printf "${C_GREEN}${C_BOLD}==> Export Successful! Staged %d Layer 0 modules in layer0/ and %d pacfiend/crackpkg files into '%s'.${C_RESET}\n" \
+# Export flat plug-in Makefile.pacfiend and downstream main Makefile
+cp -f "$SCRIPT_DIR/Makefile.pacfiend" "$TARGET_DIR/Makefile.pacfiend"
+cat << 'EOF' > "$TARGET_DIR/Makefile"
+include Makefile.pacfiend
+EOF
+
+printf "${C_GREEN}${C_BOLD}==> Export Successful! Staged %d Layer 0 modules in layer0/, %d pacfiend/crackpkg files + Makefile.pacfiend into '%s'.${C_RESET}\n" \
     "$layer0_count" "$pf_count" "$TARGET_DIR"

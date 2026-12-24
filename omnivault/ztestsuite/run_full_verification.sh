@@ -54,13 +54,13 @@ echo "--- _install/bin/omnivault ---"
 file _install/bin/omnivault
 ldd _install/bin/omnivault || true
 
-echo "--- runepkg ---"
-file runepkg
-ldd runepkg || true
+echo "--- _install/bin/runepkg ---"
+file _install/bin/runepkg
+ldd _install/bin/runepkg || true
 
-echo "--- runas ---"
-file runas
-ldd runas || true
+echo "--- _install/bin/runas ---"
+file _install/bin/runas
+ldd _install/bin/runas || true
 
 # ------------------------------------------------------------------------------
 # PHASE 2: 55-APPLET DISPATCH & SMOKE TESTING

@@ -1,0 +1,166 @@
+================================================================================
+OMNIVAULT MULTI-REPO PLUG-IN MAKEFILE & EXPORT SYSTEM WALKTHROUGH
+================================================================================
+Location:   omnivault/new_export_system_walkthrough.txt
+Updated:    2026-12-23
+Applies To: omnivault, arch-utils, echelon, pacfiend, runepkg, util_dvf
+License:    GPLv3
+
+--------------------------------------------------------------------------------
+1. DIRECTORY LAYOUT & RELATIVE EXPORT PATH CONTRACT (../../<repo>/<repo>)
+--------------------------------------------------------------------------------
+All repositories sit side-by-side in the user's Linux home directory, each using
+the nested `<repo>/<repo>` convention:
+
+  /home/<user>/
+  ├── omnivault/omnivault/       <-- Master source of truth (SCRIPT_DIR)
+  ├── arch-utils/arch-utils/     <-- Layer 0 pure ANSI C89 rescue & tri-pkg
+  ├── echelon/echelon/           <-- Layer 4 Solarus PID 1 + Titan C++20 init
+  ├── pacfiend/pacfiend/         <-- Layer 2 Arch ALPM + crackpkg
+  ├── runepkg/runepkg/           <-- Layer 2 Debian .deb + runas
+  └── util_dvf/util_dvf/         <-- Layer 2 Fedora/RHEL RPM/CPIO
+
+From `omnivault/omnivault/`, two levels up (`../..`) resolves to `/home/<user>/`.
+Every export script defaults to `$SCRIPT_DIR/../../<repo>/<repo>` and supports
+an environment variable override:
+
+  Exporter Script             Default Target                      Env Override
+  --------------------------  ----------------------------------  ---------------
+  export_>_arch-utils.sh      ../../arch-utils/arch-utils         ARCH_UTILS_DIR
+  export_>_echelon.sh         ../../echelon/echelon               ECHELON_DIR
+  export_>_pacfiend.sh        ../../pacfiend/pacfiend             PACFIEND_DIR
+  export_>_runepkg.sh         ../../runepkg/runepkg               RUNEPKG_DIR
+  export_>_util_dvf.sh        ../../util_dvf/util_dvf             UTIL_DVF_DIR
+
+NOTE: Because the exporter filenames contain `>`, always quote them when
+invoking from bash or Makefiles:
+  bash './export_>_arch-utils.sh' --force
+
+--------------------------------------------------------------------------------
+2. FLAT PLUG-IN MAKEFILES (NO NESTED SINGLE-MAKEFILE SUBDIRECTORIES)
+--------------------------------------------------------------------------------
+All plug-in Makefiles live flat inside `omnivault/omnivault/` alongside the
+master `Makefile`. The old single-file subdirectories (`arch-utils/`,
+`echelon/`, `pacfiend/`, `runepkg/`, `util_dvf/`) have been removed to eliminate
+drift and duplication.
+
+  Master & Plug-In Makefiles in omnivault/omnivault/:
+  - Makefile              (Master Omnivault multi-call binary + libomnivault.so)
+  - Makefile.arch-utils   (Exported as ../../arch-utils/arch-utils/Makefile)
+  - Makefile.echelon      (Exported as ../../echelon/echelon/Makefile)
+  - Makefile.pacfiend     (Exported as ../../pacfiend/pacfiend/Makefile)
+  - Makefile.runepkg      (Exported as ../../runepkg/runepkg/Makefile)
+  - Makefile.util_dvf     (Exported as ../../util_dvf/util_dvf/Makefile)
+
+Dual-Mode Operation:
+  1. In-Tree: Run `make -f Makefile.<repo> all` (or `make plugin-<repo>`)
+     directly inside `omnivault/omnivault/`. Each plug-in uses unique object
+     suffixes (`.l0.o`, `.el0.o`/`.ech.o`, `.pfl0.o`/`.pf.o`/`.ck.o`,
+     `.rl0.o`/`.rt1.o`/`.rt2.o`, `.dvfl0.o`/`.dvf.o`) so in-tree builds never
+     collide.
+  2. Exported Standalone: Each `export_>_<repo>.sh` script automatically copies
+     `Makefile.<repo>` to `<target>/Makefile`. Downstream repos that isolate
+     Layer 0 under `layer0/` (pacfiend, runepkg, util_dvf) are auto-detected via:
+       LAYER0_DIR := $(if $(wildcard layer0/utility_config.c),layer0,.)
+
+Toolchain Auto-Detection:
+  All Makefiles support `TOOLCHAIN=auto|clang|gcc` and `STATIC=0|1`, and safely
+  fall back to standard `ar` / `ranlib` whenever `llvm-ar` or `gcc-ar` is not
+  installed on the host.
+
+--------------------------------------------------------------------------------
+3. DEDICATED _install/ STAGING CONTRACT (ZERO STRAY ROOT EXECUTABLES)
+--------------------------------------------------------------------------------
+Every Makefile builds and links all final outputs strictly inside `_install/`:
+
+  Repo / Makefile         Staged Artifacts in _install/
+  ----------------------  ------------------------------------------------------
+  Makefile (omnivault)    _install/bin/omnivault
+                          _install/lib/libomnivault.so
+                          _install/include/{omnivault.h,omni_bridge.h}
+                          (also _install/lib/libarchutils.a, _install/bin/arch-utils,
+                           _install/sbin/echelon for optional in-tree targets)
+
+  Makefile.arch-utils     _install/bin/arch-utils
+                          _install/lib/{libarchutils.a,libarchutils.so}
+                          _install/include/{utility_*.h,omnivault.h}
+
+  Makefile.echelon        _install/sbin/echelon
+                          _install/bin/{echelond,echctl}
+                          _install/lib/libarchutils.a
+                          _install/include/omnivault.h
+
+  Makefile.pacfiend       _install/bin/{pacfiend,crackpkg}
+                          _install/include/omnivault.h
+
+  Makefile.runepkg        _install/bin/{runepkg,runas}
+                          _install/lib/libarchutils.a
+                          _install/include/omnivault.h
+
+  Makefile.util_dvf       _install/bin/util_dvf
+                          _install/lib/{libutil_dvf.a,libutil_dvf.so}
+                          _install/include/util_dvf_*.h
+
+No compiled binaries or `.a`/`.so` archives are dropped in the source root, and
+export scripts explicitly purge any legacy stray root executables before copying
+fresh sources.
+
+--------------------------------------------------------------------------------
+4. ZERO SYMLINKS POLICY (WSL COREUTILS SAFE)
+--------------------------------------------------------------------------------
+All `ln -sf` symlink creation has been removed from every Makefile (both build
+staging and `make install`).
+
+  - `make install` (default `PREFIX=/usr/local`, supports `DESTDIR=...`) copies
+    ONLY real compiled executables using their explicit project names:
+      omnivault, arch-utils, echelon, echelond, echctl, pacfiend, crackpkg,
+      runepkg, runas, util_dvf
+  - Coreutils names (`ls`, `cp`, `rm`, `mv`, `cat`, `sh`, `mount`, `rpm`, `dnf`,
+    `yum`, `/sbin/init`, `service`) are NEVER shadowed by symlinks on WSL or
+    host Linux systems.
+
+--------------------------------------------------------------------------------
+5. CLEAN / CLEAN-ALL & GIT PUSH HYGIENE
+--------------------------------------------------------------------------------
+Every Makefile enforces the same two-tier cleanup contract:
+
+  - `make clean`
+      Removes all intermediate object files (`*.o`, `*.so.o`, `*.pic.o`,
+      `*.l0.o`, `*.ech.o`, `*.pf.o`, `*.ck.o`, `*.rt1.o`, `*.rt2.o`, `*.dvf.o`,
+      `*.d`, `*.gcda`, `*.gcno`, `.compile.stamp`) AND any stray root binaries
+      while keeping `_install/` intact.
+
+  - `make clean-all`
+      Runs `clean` AND completely removes `_install/`, `_build_stage_*`,
+      `build_qemu/`, `omni_pgo_gcc/`, `*.profdata`, `*.profraw`, and `*.log`.
+      Always run `make clean-all` before committing or pushing.
+
+Root `.gitignore` also blocks `_install/`, `_build_stage_*/`, all object
+suffixes, PGO profiles, and stray root binary names so accidental artifacts
+cannot be pushed to git.
+
+--------------------------------------------------------------------------------
+6. COMMON DAY-TO-DAY COMMANDS
+--------------------------------------------------------------------------------
+From `omnivault/omnivault/`:
+
+  # Build Omnivault master binary + shared library into _install/
+  make all
+
+  # Build any downstream repo in-tree using its flat plug-in Makefile
+  make -f Makefile.arch-utils all
+  make -f Makefile.echelon all
+  make -f Makefile.pacfiend all
+  make -f Makefile.runepkg all
+  make -f Makefile.util_dvf all
+  # (Or use convenience targets: make plugin-arch-utils, plugin-echelon, etc.)
+
+  # Export all 5 downstream repos (sources + Makefile) via ../../<repo>/<repo>
+  make export-all
+
+  # Full end-to-end export + clean-all + rebuild of all 5 downstream repos
+  bash ./sync_and_build_all.sh
+
+  # Deep clean before git push
+  make clean-all
+================================================================================

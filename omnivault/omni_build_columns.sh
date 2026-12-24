@@ -18,6 +18,12 @@ CFLAGS="${CFLAGS:--std=c89 -Wall -Wextra -O3 -DNDEBUG -fno-semantic-interpositio
 CXXFLAGS="${CXXFLAGS:--std=c++20 -Wall -Wextra -O3 -DNDEBUG -fno-exceptions -fno-rtti -flto=thin}"
 SO_CFLAGS="${SO_CFLAGS:-$CFLAGS -fPIC -fvisibility=hidden -DOMNIVAULT_BUILD_SHARED}"
 SO_CXXFLAGS="${SO_CXXFLAGS:-$CXXFLAGS -fPIC -fvisibility=hidden -DOMNIVAULT_BUILD_SHARED}"
+TLS_HYBRID="${TLS_HYBRID:-0}"
+if [ "$TLS_HYBRID" = "1" ]; then
+    TLS_DRIVER_ENTRY="utility_tls13_hybrid.c:0"
+else
+    TLS_DRIVER_ENTRY="utility_tls13.c:0"
+fi
 
 left_sources=(
     "omni_core.c:0"
@@ -47,9 +53,6 @@ left_sources=(
     "omni_beacon.c:0"
     "omni_http_fsm.c:0"
     "omni_stream.c:0"
-)
-
-right_sources=(
     "utility_antimatter.c:0"
     "utility_defensive.c:0"
     "utility_utilities.c:0"
@@ -62,6 +65,9 @@ right_sources=(
     "utility_h2.c:0"
     "utility_h3.c:0"
     "utility_deflate.c:0"
+)
+
+right_sources=(
     "utility_xz.c:0"
     "utility_zstd.c:0"
     "utility_cpio.c:0"
@@ -69,7 +75,9 @@ right_sources=(
     "utility_tri_pkg_deb.c:0"
     "utility_tri_pkg_rpm.c:0"
     "utility_tri_pkg_alpm.c:0"
-    "utility_tls13.c:0"
+    "utility_keccak.c:0"
+    "utility_mlkem768.c:0"
+    "$TLS_DRIVER_ENTRY"
     "runepkg_config.c:0"
     "utility_host.c:0"
     "runepkg_storage.c:0"

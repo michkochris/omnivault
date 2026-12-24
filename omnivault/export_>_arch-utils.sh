@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# CANONICAL LAYER 0 EXPORTER: omnivault/ -> arch-utils/
-# Single master downward export direction for pure ANSI C89 Layer 0 modules.
+# CANONICAL LAYER 0 EXPORTER: omnivault/omnivault -> ../../arch-utils/arch-utils
+# Exports pure ANSI C89 Layer 0 modules + unified plug-in Makefile.arch-utils
 # ==============================================================================
 set -e
 C_RESET="\033[0m"
@@ -27,15 +27,27 @@ if command -v git >/dev/null 2>&1 && [ -d "$TARGET_DIR/../.git" ]; then
     fi
 fi
 
+# Purge any stray root binaries or legacy build artifacts before export
+rm -f "$TARGET_DIR"/arch-utils "$TARGET_DIR"/test_layer0 "$TARGET_DIR"/test_tls13_hybrid \
+      "$TARGET_DIR"/libarchutils.a "$TARGET_DIR"/libarchutils.so "$TARGET_DIR"/*.exe 2>/dev/null || true
+
 copied_count=0
 for src in "$SCRIPT_DIR"/utility_*.c "$SCRIPT_DIR"/utility_*.h \
            "$SCRIPT_DIR"/arch_utils_main.c "$SCRIPT_DIR"/test_layer0.c \
-           "$SCRIPT_DIR"/arch-utils-config; do
+           "$SCRIPT_DIR"/test_tls13_hybrid.c "$SCRIPT_DIR"/test_tls13_hybrid_live.sh \
+           "$SCRIPT_DIR"/arch-utils-config "$SCRIPT_DIR"/omnivault.h; do
     if [ -f "$src" ]; then
         filename="$(basename "$src")"
         cp -f "$src" "$TARGET_DIR/$filename"
         copied_count=$((copied_count + 1))
     fi
 done
+chmod 755 "$TARGET_DIR"/test_tls13_hybrid_live.sh 2>/dev/null || true
 
-printf "${C_GREEN}${C_BOLD}==> Export Successful! Copied %d Layer 0 ANSI C89 modules into '%s'.${C_RESET}\n" "$copied_count" "$TARGET_DIR"
+# Export flat plug-in Makefile.arch-utils and downstream main Makefile
+cp -f "$SCRIPT_DIR/Makefile.arch-utils" "$TARGET_DIR/Makefile.arch-utils"
+cat << 'EOF' > "$TARGET_DIR/Makefile"
+include Makefile.arch-utils
+EOF
+
+printf "${C_GREEN}${C_BOLD}==> Export Successful! Copied %d Layer 0 modules + Makefile.arch-utils into '%s'.${C_RESET}\n" "$copied_count" "$TARGET_DIR"

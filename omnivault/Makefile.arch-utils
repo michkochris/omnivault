@@ -1,0 +1,192 @@
+# ==============================================================================
+# Makefile.arch-utils — Layer 0 Bare-Metal Rescue & Tri-Distro Engine
+# Works both in-tree (`make -f Makefile.arch-utils`) and exported as `Makefile`
+# Staged exclusively in _install/ | Zero symlinks | Pure ANSI C89
+# ==============================================================================
+
+# --- COLOR DEFINITIONS ---
+C_RESET   = \033[0m
+C_BOLD    = \033[1m
+C_BLUE    = \033[1;34m
+C_CYAN    = \033[1;36m
+C_AZURE   = \033[38;5;39m
+C_SKY     = \033[38;5;117m
+C_GREEN   = \033[1;32m
+C_YELLOW  = \033[1;33m
+C_RED     = \033[1;31m
+
+# --- TOOLCHAIN AUTO-DETECTION ---
+TOOLCHAIN  ?= auto
+STATIC     ?= 0
+TLS_HYBRID ?= 0
+PREFIX     ?= /usr/local
+DESTDIR    ?=
+ETCDIR     ?= /etc
+
+ifeq ($(TOOLCHAIN),auto)
+  ifneq ($(shell command -v clang 2>/dev/null),)
+    EFFECTIVE_TOOLCHAIN := clang
+  else
+    EFFECTIVE_TOOLCHAIN := gcc
+  endif
+else
+  EFFECTIVE_TOOLCHAIN := $(TOOLCHAIN)
+endif
+
+ifeq ($(EFFECTIVE_TOOLCHAIN),clang)
+  CC     ?= clang
+  AR     := $(if $(shell command -v llvm-ar 2>/dev/null),llvm-ar,ar)
+  RANLIB := $(if $(shell command -v llvm-ranlib 2>/dev/null),llvm-ranlib,ranlib)
+else
+  CC     ?= gcc
+  AR     := $(if $(shell command -v gcc-ar 2>/dev/null),gcc-ar,ar)
+  RANLIB := $(if $(shell command -v gcc-ranlib 2>/dev/null),gcc-ranlib,ranlib)
+endif
+
+ifeq ($(STATIC),1)
+  CC           := musl-gcc
+  STATIC_FLAGS := -static
+else
+  STATIC_FLAGS :=
+endif
+
+CFLAGS   = -std=c89 -D_POSIX_C_SOURCE=200809L -D_XOPEN_SOURCE=700 \
+           -Wall -Wextra -Wpedantic -Werror -Wshadow -Wundef \
+           -O3 -DNDEBUG -I. $(STATIC_FLAGS)
+SO_FLAGS = -fPIC -fvisibility=hidden
+LIBS     = -pthread $(STATIC_FLAGS)
+
+# --- DEDICATED STAGING DIRECTORY (_install/) ---
+INSTALL_DIR = _install
+BIN_DIR     = $(INSTALL_DIR)/bin
+LIB_DIR     = $(INSTALL_DIR)/lib
+INC_DIR     = $(INSTALL_DIR)/include
+
+# Pure ANSI C89 Layer 0 canonical source inventory (mutual-exclusion TLS driver toggle)
+TLS_EXCLUDE = $(if $(filter 1,$(TLS_HYBRID)),utility_tls13.c,utility_tls13_hybrid.c)
+C_SOURCES   = $(filter-out arch_utils_main.c test_layer0.c test_tls13_hybrid.c utility_md5sums.c $(TLS_EXCLUDE), $(sort $(notdir $(wildcard utility_*.c))))
+
+STD_OBJS  = $(C_SOURCES:.c=.l0.o)
+PIC_OBJS  = $(C_SOURCES:.c=.l0pic.o)
+
+TARGET_BIN = $(BIN_DIR)/arch-utils
+TARGET_A   = $(LIB_DIR)/libarchutils.a
+TARGET_SO  = $(LIB_DIR)/libarchutils.so
+
+.DEFAULT_GOAL := all
+.PHONY: all shared static binary arch-utils check-purity audit-layer0 test-layer0 test-tls13-hybrid test-zstd-real clean clean-all install uninstall
+
+all: check-purity static shared binary
+	@printf "$(C_GREEN)$(C_BOLD)==> [Arch-Utils] Pure C89 Suite Built & Staged in $(INSTALL_DIR)/ (Zero Symlinks)!$(C_RESET)\n"
+
+check-purity:
+	@printf "$(C_AZURE)$(C_BOLD)==> [Arch-Utils] Verifying Zero External Library Header Purity Contract...$(C_RESET)\n"
+	@if grep -rnE '#include *[<"](stdbool|zlib|lzma|zstd)\.h[">]' utility_*.c utility_*.h arch_utils_main.c 2>/dev/null; then \
+		printf "$(C_RED)$(C_BOLD)ERROR: Forbidden external library headers detected in arch-utils!$(C_RESET)\n"; exit 1; \
+	fi
+
+%.l0.o: %.c
+	@printf "$(C_BLUE)  [CC]     $(C_SKY)%-30s$(C_RESET)\n" "$<"
+	@$(CC) $(CFLAGS) -c $< -o $@
+
+%.l0pic.o: %.c
+	@printf "$(C_BLUE)  [CC-PIC] $(C_SKY)%-30s$(C_RESET)\n" "$<"
+	@$(CC) $(CFLAGS) $(SO_FLAGS) -c $< -o $@
+
+$(TARGET_A): $(STD_OBJS)
+	@mkdir -p $(LIB_DIR)
+	@printf "$(C_CYAN)$(C_BOLD)==> [LINK-AR] Creating Static Library ($@, TLS_HYBRID=$(TLS_HYBRID))...$(C_RESET)\n"
+	@rm -f $@ && $(AR) rcs $@ $(STD_OBJS)
+	@$(RANLIB) $@
+
+$(TARGET_SO): $(PIC_OBJS)
+	@mkdir -p $(LIB_DIR)
+	@printf "$(C_CYAN)$(C_BOLD)==> [LINK-SO] Creating Shared Library ($@)...$(C_RESET)\n"
+	@$(CC) -shared $(PIC_OBJS) -o $@ $(LIBS)
+
+$(TARGET_BIN): arch_utils_main.c $(TARGET_A)
+	@mkdir -p $(BIN_DIR) $(INC_DIR)
+	@printf "$(C_CYAN)$(C_BOLD)==> [LINK-BIN] Linking Standalone arch-utils Executable ($@)...$(C_RESET)\n"
+	@$(CC) $(CFLAGS) arch_utils_main.c $(TARGET_A) $(LIBS) -o $@
+	@chmod 755 $@
+	@cp -f utility_*.h $(INC_DIR)/ 2>/dev/null || true
+	@if [ -f omnivault.h ]; then cp -f omnivault.h $(INC_DIR)/omnivault.h; fi
+
+static: $(TARGET_A)
+shared: $(TARGET_SO)
+binary: $(TARGET_BIN)
+arch-utils: $(TARGET_BIN)
+
+audit-layer0: $(TARGET_A)
+	@printf "$(C_CYAN)$(C_BOLD)==> Auditing $(TARGET_A) undefined symbols (nm -u)...$(C_RESET)\n"
+	@nm -g --defined-only $(TARGET_A) | awk 'NF>=3{print $$3}' | sort -u > /tmp/.au_def.txt
+	@nm -u $(TARGET_A) | awk 'NF>=2{print $$2}' | sort -u > /tmp/.au_undef.txt
+	@comm -23 /tmp/.au_undef.txt /tmp/.au_def.txt | tee /tmp/.au_ext.txt
+	@if grep -E '^(inflate|deflate|crc32|lzma_|ZSTD_|g_target_|g_system_|g_install_|g_verbose_)' /tmp/.au_ext.txt; then \
+		printf "$(C_RED)$(C_BOLD)AUDIT FAILED: Forbidden external lib or extern global symbol detected!$(C_RESET)\n"; exit 1; \
+	fi
+	@rm -f /tmp/.au_def.txt /tmp/.au_undef.txt /tmp/.au_ext.txt
+	@printf "$(C_GREEN)$(C_BOLD)==> AUDIT PASSED: Zero external compression libs, zero extern global leaks!$(C_RESET)\n"
+
+test-layer0: test_layer0.c $(TARGET_A)
+	@mkdir -p $(BIN_DIR)
+	@printf "$(C_CYAN)$(C_BOLD)==> Building & running Layer 0 standalone test suite...$(C_RESET)\n"
+	@$(CC) $(CFLAGS) test_layer0.c $(TARGET_A) $(LIBS) -o $(BIN_DIR)/test_layer0
+	@$(BIN_DIR)/test_layer0
+	@rm -f $(BIN_DIR)/test_layer0
+	@printf "$(C_GREEN)$(C_BOLD)ALL LAYER 0 ARCH-UTILS TESTS PASSED!$(C_RESET)\n"
+
+test-tls13-hybrid: test_tls13_hybrid.c
+	@mkdir -p $(BIN_DIR)
+	@printf "$(C_CYAN)$(C_BOLD)==> Building & running Hybrid PQC TLS 1.3 (FIPS 202/203 + RFC 10024) test suite...$(C_RESET)\n"
+	@$(MAKE) --no-print-directory -f $(firstword $(MAKEFILE_LIST)) TLS_HYBRID=1 $(TARGET_A)
+	@$(CC) $(CFLAGS) test_tls13_hybrid.c $(TARGET_A) $(LIBS) -o $(BIN_DIR)/test_tls13_hybrid
+	@$(BIN_DIR)/test_tls13_hybrid
+	@rm -f $(BIN_DIR)/test_tls13_hybrid
+	@printf "$(C_GREEN)$(C_BOLD)ALL HYBRID PQC TLS 1.3 TESTS PASSED!$(C_RESET)\n"
+
+test-zstd-real: $(TARGET_BIN)
+	@printf "$(C_CYAN)$(C_BOLD)==> Cross-testing clean-room ZSTD decoder against host zstd (-1, -3, -19)...$(C_RESET)\n"
+	@command -v zstd >/dev/null 2>&1 || { printf "$(C_RED)zstd CLI not found on host.$(C_RESET)\n"; exit 1; }
+	@for lvl in 1 3 19; do \
+		zstd -q -f -$$lvl /bin/sh -o /tmp/au_sh_$$lvl.zst && \
+		$(TARGET_BIN) zstd -dc /tmp/au_sh_$$lvl.zst > /tmp/au_sh_$$lvl.out && \
+		cmp -s /bin/sh /tmp/au_sh_$$lvl.out && \
+		printf "  $(C_GREEN)[PASS] host zstd -$$lvl /bin/sh -> arch-utils zstd -dc$(C_RESET)\n"; \
+	done
+	@$(TARGET_BIN) zstd -c /bin/sh > /tmp/au_sh_our.zst && \
+	 zstd -q -dc /tmp/au_sh_our.zst > /tmp/au_sh_our.out && \
+	 cmp -s /bin/sh /tmp/au_sh_our.out && \
+	 printf "  $(C_GREEN)[PASS] arch-utils zstd -c -> host zstd -dc$(C_RESET)\n"
+	@rm -f /tmp/au_sh_*.zst /tmp/au_sh_*.out
+
+clean:
+	@printf "$(C_YELLOW)==> [Arch-Utils] Cleaning object files and stray root binaries...$(C_RESET)\n"
+	@rm -f *.o *.l0.o *.l0pic.o *.pic.o *.d *.gcda *.gcno \
+	       arch-utils test_layer0 test_tls13_hybrid libarchutils.a libarchutils.so *.exe
+
+clean-all: clean
+	@printf "$(C_RED)==> [Arch-Utils] Deep cleaning $(INSTALL_DIR)/ and legacy staging dirs...$(C_RESET)\n"
+	@rm -rf $(INSTALL_DIR) _build_stage_* *.log *.profdata *.profraw
+
+install: all
+	@mkdir -p $(DESTDIR)$(PREFIX)/bin $(DESTDIR)$(PREFIX)/lib $(DESTDIR)$(PREFIX)/include/archutils $(DESTDIR)$(ETCDIR)/arch-utils
+	@cp -f $(TARGET_BIN) $(DESTDIR)$(PREFIX)/bin/arch-utils
+	@chmod 755 $(DESTDIR)$(PREFIX)/bin/arch-utils
+	@cp -f $(TARGET_A) $(TARGET_SO) $(DESTDIR)$(PREFIX)/lib/
+	@chmod 644 $(DESTDIR)$(PREFIX)/lib/libarchutils.a
+	@chmod 755 $(DESTDIR)$(PREFIX)/lib/libarchutils.so
+	@cp -f $(INC_DIR)/*.h $(DESTDIR)$(PREFIX)/include/archutils/ 2>/dev/null || true
+	@if [ -f arch-utils-config ]; then \
+		cp -f arch-utils-config $(DESTDIR)$(ETCDIR)/arch-utils/arch-utils-config; \
+		chmod 644 $(DESTDIR)$(ETCDIR)/arch-utils/arch-utils-config; \
+	fi
+	@printf "$(C_GREEN)==> [Arch-Utils] Installed cleanly under $(DESTDIR)$(PREFIX) (Zero Symlinks).$(C_RESET)\n"
+
+uninstall:
+	@rm -f $(DESTDIR)$(PREFIX)/bin/arch-utils
+	@rm -f $(DESTDIR)$(PREFIX)/lib/libarchutils.a $(DESTDIR)$(PREFIX)/lib/libarchutils.so $(DESTDIR)$(PREFIX)/lib/libarchutils.so.1
+	@rm -rf $(DESTDIR)$(PREFIX)/include/archutils
+	@rm -f $(DESTDIR)$(ETCDIR)/arch-utils/arch-utils-config
+	@rmdir $(DESTDIR)$(ETCDIR)/arch-utils 2>/dev/null || true
+	@printf "$(C_GREEN)==> [Arch-Utils] Uninstallation complete.$(C_RESET)\n"

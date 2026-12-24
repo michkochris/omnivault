@@ -1,14 +1,8 @@
-# ******************************************************************************
-# * Filename:    Makefile.runepkg
-# * Author:      Christopher Michael Michko <michkochris@gmail.com> & Gemini AI
-# * Description: Standalone & In-Tree Build System for runepkg + runas
-# *              Step 1: Layer 0 arch-utils (libarchutils.a)
-# *              Step 2: Tier 1 Pure ANSI C89 runepkg core
-# *              Step 3: Tier 2 C++20 FFI extensions & companion runas
-# *
-# * Copyright (c) 2026 runepkg (Runar Linux) All rights reserved.
-# * GPLv3
-# ******************************************************************************/
+# ==============================================================================
+# Makefile.runepkg — Layer 2 Debian Package Engine (runepkg + runas)
+# Works both in-tree (`make -f Makefile.runepkg`) and exported as `Makefile`
+# Staged exclusively in _install/ | Zero symlinks | Dual Toolchain (Clang/GCC)
+# ==============================================================================
 
 TOOLCHAIN ?= auto
 
@@ -23,19 +17,24 @@ else
 endif
 
 ifeq ($(EFFECTIVE_TOOLCHAIN),clang)
-  CC  ?= clang
-  CXX ?= clang++
-  AR  = llvm-ar
+  CC     ?= clang
+  CXX    ?= clang++
+  AR     := $(if $(shell command -v llvm-ar 2>/dev/null),llvm-ar,ar)
+  RANLIB := $(if $(shell command -v llvm-ranlib 2>/dev/null),llvm-ranlib,ranlib)
 else
-  CC  ?= gcc
-  CXX ?= g++
-  AR  = llvm-ar
+  CC     ?= gcc
+  CXX    ?= g++
+  AR     := $(if $(shell command -v gcc-ar 2>/dev/null),gcc-ar,ar)
+  RANLIB := $(if $(shell command -v gcc-ranlib 2>/dev/null),gcc-ranlib,ranlib)
 endif
 
-PREFIX  ?= /usr/local
-DESTDIR ?=
-ETCDIR  ?= /etc
-V       ?= 0
+PREFIX     ?= /usr/local
+DESTDIR    ?=
+ETCDIR     ?= /etc
+V          ?= 0
+TLS_HYBRID ?= 0
+
+TLS_DRIVER_SRC := $(if $(filter 1,$(TLS_HYBRID)),utility_tls13_hybrid.c,utility_tls13.c)
 
 # Auto-detect isolated layer0/ directory (exported standalone repo) or flat in-tree layout
 LAYER0_DIR := $(if $(wildcard layer0/utility_config.c),layer0,.)
@@ -45,6 +44,12 @@ INC_FLAGS  = -I. -I$(LAYER0_DIR)
 C89_FLAGS  = -std=c89 -Wall -Wextra $(OPT_FLAGS) $(INC_FLAGS) -D_GNU_SOURCE -D_XOPEN_SOURCE=700
 CXX_FLAGS  = -std=c++20 -Wall -Wextra $(OPT_FLAGS) $(INC_FLAGS) -D_GNU_SOURCE
 LDFLAGS    = -pthread
+
+# --- DEDICATED STAGING DIRECTORY (_install/) ---
+INSTALL_DIR = _install
+BIN_DIR     = $(INSTALL_DIR)/bin
+LIB_DIR     = $(INSTALL_DIR)/lib
+INC_DIR     = $(INSTALL_DIR)/include
 
 # --- Color Definitions ---
 ESC    := $(shell printf '\033')
@@ -96,9 +101,10 @@ LAYER0_CORE_NAMES = \
 	utility_submatter.c \
 	utility_exomatter.c \
 	utility_nullmatter.c \
-	utility_tls13.c
+	utility_keccak.c \
+	utility_mlkem768.c \
+	$(TLS_DRIVER_SRC)
 
-# Extended Layer 0 utility modules used by runepkg (isolated inside $(LAYER0_DIR))
 LAYER0_SUPPORT_NAMES = \
 	utility_utilities.c \
 	utility_exec.c \
@@ -110,9 +116,9 @@ LAYER0_SUPPORT_NAMES = \
 	utility_protomatter.c \
 	utility_graymatter.c
 
-LAYER0_OBJS          = $(LAYER0_CORE_NAMES:.c=.l0.o)
-LAYER0_SUP_T1_OBJS   = $(LAYER0_SUPPORT_NAMES:.c=.l0t1.o)
-LAYER0_SUP_T2_OBJS   = $(LAYER0_SUPPORT_NAMES:.c=.l0t2.o)
+LAYER0_OBJS        = $(LAYER0_CORE_NAMES:.c=.rl0.o)
+LAYER0_SUP_T1_OBJS = $(LAYER0_SUPPORT_NAMES:.c=.rl0t1.o)
+LAYER0_SUP_T2_OBJS = $(LAYER0_SUPPORT_NAMES:.c=.rl0t2.o)
 
 # ------------------------------------------------------------------------------
 # TIER 1: Domain-Pure ANSI C89 runepkg Core (ZERO omni_* files)
@@ -128,8 +134,8 @@ RUNEPKG_C_SOURCES = \
 	runepkg_crypto.c \
 	runepkg_host.c
 
-RUNEPKG_T1_OBJS = $(RUNEPKG_C_SOURCES:.c=.t1.o)
-RUNEPKG_T2_OBJS = $(RUNEPKG_C_SOURCES:.c=.t2.o)
+RUNEPKG_T1_OBJS = $(RUNEPKG_C_SOURCES:.c=.rt1.o)
+RUNEPKG_T2_OBJS = $(RUNEPKG_C_SOURCES:.c=.rt2.o)
 
 # ------------------------------------------------------------------------------
 # TIER 2: Optional C++20 FFI Extensions & Companion `runas`
@@ -143,33 +149,39 @@ TIER2_CXX_SOURCES = \
 	runepkg_ext_resolver.cc \
 	runepkg_ext_network.cc
 
-TIER2_CXX_OBJS = $(TIER2_CXX_SOURCES:.cc=.t2.o)
+TIER2_CXX_OBJS = $(TIER2_CXX_SOURCES:.cc=.rt2.o)
 
 RUNAS_CXX_SOURCES = runas_main.cc
-RUNAS_CXX_OBJS    = $(RUNAS_CXX_SOURCES:.cc=.t2.o)
-RUNAS_C_OBJS      = $(filter-out runepkg_cli.t2.o,$(RUNEPKG_T2_OBJS)) $(LAYER0_SUP_T2_OBJS)
+RUNAS_CXX_OBJS    = $(RUNAS_CXX_SOURCES:.cc=.rt2.o)
+RUNAS_C_OBJS      = $(filter-out runepkg_cli.rt2.o,$(RUNEPKG_T2_OBJS)) $(LAYER0_SUP_T2_OBJS)
+
+TARGET_LIB     = $(LIB_DIR)/libarchutils.a
+TARGET_RUNEPKG = $(BIN_DIR)/runepkg
+TARGET_RUNAS   = $(BIN_DIR)/runas
 
 .DEFAULT_GOAL := build
-.PHONY: build all runepkg runepkg-ext runas musl-all static-musl clean clean-all install install-runas layer0 build-banner-core build-banner-ext
+.PHONY: build all runepkg runepkg-ext runas musl-all static-musl clean clean-all install install-runas uninstall layer0 build-banner-core build-banner-ext
 
 # ------------------------------------------------------------------------------
-# LAYER 0 FOUNDATION ARCHIVE (libarchutils.a)
+# LAYER 0 FOUNDATION ARCHIVE (_install/lib/libarchutils.a)
 # ------------------------------------------------------------------------------
-%.l0.o: $(LAYER0_DIR)/%.c
+%.rl0.o: $(LAYER0_DIR)/%.c
 	$(E) "  $(CYAN)[layer0]$(RESET)  Compiling arch-utils: $(notdir $<)"
 	$(Q)$(CC) $(C89_FLAGS) -D_POSIX_C_SOURCE=200809L -c $< -o $@
 
-libarchutils.a: $(LAYER0_OBJS)
-	$(E) "  $(CYAN)[archive]$(RESET) Creating Layer 0 Archive: $@"
-	$(Q)$(AR) rcs $@ $(LAYER0_OBJS)
+$(TARGET_LIB): $(LAYER0_OBJS)
+	@mkdir -p $(LIB_DIR)
+	$(E) "  $(CYAN)[archive]$(RESET) Creating Layer 0 Archive: $@ (TLS_HYBRID=$(TLS_HYBRID))"
+	$(Q)rm -f $@ && $(AR) rcs $@ $(LAYER0_OBJS)
+	$(Q)$(RANLIB) $@
 
-layer0: libarchutils.a
+layer0: $(TARGET_LIB)
 
-%.l0t1.o: $(LAYER0_DIR)/%.c
+%.rl0t1.o: $(LAYER0_DIR)/%.c
 	$(E) "  $(CYAN)[layer0]$(RESET)  Compiling arch-utils support (C89): $(notdir $<)"
 	$(Q)$(CC) $(C89_FLAGS) -DRUNEPKG_STANDALONE_BUILD -c $< -o $@
 
-%.l0t2.o: $(LAYER0_DIR)/%.c
+%.rl0t2.o: $(LAYER0_DIR)/%.c
 	$(E) "  $(CYAN)[layer0]$(RESET)  Compiling arch-utils support (FFI): $(notdir $<)"
 	$(Q)$(CC) $(C89_FLAGS) -DRUNEPKG_STANDALONE_BUILD -DRUNEPKG_EXTENDED_FFI -DENABLE_CPP_FFI -c $< -o $@
 
@@ -181,17 +193,19 @@ build-banner-core:
 	@echo "$(BOLD)$(CYAN)  Unearthing Runes: Compiling runepkg v1.0.4$(RESET)"
 	@echo "$(BOLD)$(CYAN)--------------------------------------------------------$(RESET)"
 	@echo "  Toolchain:  $(CYAN)$(EFFECTIVE_TOOLCHAIN) ($(CC))$(RESET) | Layer 0: $(LAYER0_DIR)"
-	@echo "  Build Mode: $(BLUE)Tier 1 Core (Pure ANSI C89)$(RESET)"
+	@echo "  Build Mode: $(BLUE)Tier 1 Core (Pure ANSI C89) -> $(INSTALL_DIR)/$(RESET)"
 	@echo ""
 
-%.t1.o: %.c
+%.rt1.o: %.c
 	$(E) "  $(BLUE)[forge]$(RESET)   Compiling C Rune: $<"
 	$(Q)$(CC) $(C89_FLAGS) -DRUNEPKG_STANDALONE_BUILD -c $< -o $@
 
-runepkg: build-banner-core libarchutils.a $(LAYER0_SUP_T1_OBJS) $(RUNEPKG_T1_OBJS)
-	$(E) "  $(GREEN)[link]$(RESET)    Linking binary: runepkg"
-	$(Q)$(CC) $(C89_FLAGS) $(RUNEPKG_T1_OBJS) $(LAYER0_SUP_T1_OBJS) libarchutils.a -o runepkg $(LDFLAGS)
-	@echo "$(BOLD)$(GREEN)⚡ runepkg Tier 1 core build complete: runepkg$(RESET)"
+runepkg: build-banner-core $(TARGET_LIB) $(LAYER0_SUP_T1_OBJS) $(RUNEPKG_T1_OBJS)
+	@mkdir -p $(BIN_DIR)
+	$(E) "  $(GREEN)[link]$(RESET)    Linking binary: $(TARGET_RUNEPKG)"
+	$(Q)$(CC) $(C89_FLAGS) $(RUNEPKG_T1_OBJS) $(LAYER0_SUP_T1_OBJS) $(TARGET_LIB) -o $(TARGET_RUNEPKG) $(LDFLAGS)
+	$(Q)chmod 755 $(TARGET_RUNEPKG)
+	@echo "$(BOLD)$(GREEN)runepkg Tier 1 core build complete: $(TARGET_RUNEPKG)$(RESET)"
 
 # ------------------------------------------------------------------------------
 # TIER 2: Enhanced C++20 FFI Engine & Companion `runas` (`make` / `make all`)
@@ -201,76 +215,91 @@ build-banner-ext:
 	@echo "$(BOLD)$(CYAN)  Unearthing Runes: Compiling runepkg v1.0.4$(RESET)"
 	@echo "$(BOLD)$(CYAN)--------------------------------------------------------$(RESET)"
 	@echo "  Toolchain:  $(CYAN)$(EFFECTIVE_TOOLCHAIN) ($(CC) / $(CXX))$(RESET) | Layer 0: $(LAYER0_DIR)"
-	@echo "  Build Mode: $(PURPLE)Tier 2 Extended (C++20 FFI + runas)$(RESET)"
+	@echo "  Build Mode: $(PURPLE)Tier 2 Extended (C++20 FFI + runas) -> $(INSTALL_DIR)/$(RESET)"
 	@echo ""
 
-%.t2.o: %.c
+%.rt2.o: %.c
 	$(E) "  $(BLUE)[forge]$(RESET)   Compiling C Rune: $<"
 	$(Q)$(CC) $(C89_FLAGS) -DRUNEPKG_STANDALONE_BUILD -DRUNEPKG_EXTENDED_FFI -DENABLE_CPP_FFI -c $< -o $@
 
-%.t2.o: %.cc
+%.rt2.o: %.cc
 	$(E) "  $(PURPLE)[ritual]$(RESET)  Compiling C++ Rune: $<"
 	$(Q)$(CXX) $(CXX_FLAGS) -DRUNEPKG_EXTENDED_FFI -DENABLE_CPP_FFI -c $< -o $@
 
-runepkg-ext: libarchutils.a $(LAYER0_SUP_T2_OBJS) $(RUNEPKG_T2_OBJS) $(TIER2_CXX_OBJS)
-	$(E) "  $(GREEN)[link]$(RESET)    Linking binary: runepkg"
-	$(Q)$(CXX) $(CXX_FLAGS) $(RUNEPKG_T2_OBJS) $(LAYER0_SUP_T2_OBJS) $(TIER2_CXX_OBJS) libarchutils.a -o runepkg $(LDFLAGS)
+runepkg-ext: $(TARGET_LIB) $(LAYER0_SUP_T2_OBJS) $(RUNEPKG_T2_OBJS) $(TIER2_CXX_OBJS)
+	@mkdir -p $(BIN_DIR) $(INC_DIR)
+	$(E) "  $(GREEN)[link]$(RESET)    Linking binary: $(TARGET_RUNEPKG)"
+	$(Q)$(CXX) $(CXX_FLAGS) $(RUNEPKG_T2_OBJS) $(LAYER0_SUP_T2_OBJS) $(TIER2_CXX_OBJS) $(TARGET_LIB) -o $(TARGET_RUNEPKG) $(LDFLAGS)
+	$(Q)chmod 755 $(TARGET_RUNEPKG)
+	@if [ -f omnivault.h ]; then cp -f omnivault.h $(INC_DIR)/omnivault.h; fi
 
-runas: libarchutils.a $(RUNAS_C_OBJS) $(TIER2_CXX_OBJS) $(RUNAS_CXX_OBJS)
-	$(E) "  $(GREEN)[link]$(RESET)    Linking binary: runas"
-	$(Q)$(CXX) $(CXX_FLAGS) $(RUNAS_C_OBJS) $(TIER2_CXX_OBJS) $(RUNAS_CXX_OBJS) libarchutils.a -o runas $(LDFLAGS)
+runas: $(TARGET_LIB) $(RUNAS_C_OBJS) $(TIER2_CXX_OBJS) $(RUNAS_CXX_OBJS)
+	@mkdir -p $(BIN_DIR)
+	$(E) "  $(GREEN)[link]$(RESET)    Linking binary: $(TARGET_RUNAS)"
+	$(Q)$(CXX) $(CXX_FLAGS) $(RUNAS_C_OBJS) $(TIER2_CXX_OBJS) $(RUNAS_CXX_OBJS) $(TARGET_LIB) -o $(TARGET_RUNAS) $(LDFLAGS)
+	$(Q)chmod 755 $(TARGET_RUNAS)
 
 all: build-banner-ext runepkg-ext runas
-	@echo "$(BOLD)$(GREEN)⚡ runepkg suite build complete: runepkg runas$(RESET)"
+	@echo "$(BOLD)$(GREEN)runepkg suite build complete in $(INSTALL_DIR)/bin/: runepkg runas (Zero Symlinks)$(RESET)"
 
 build: all
 
 # ------------------------------------------------------------------------------
-# INDESTRUCTIBLE STATIC MUSL BUILD (`make musl-all` / `make static-musl`)
+# STATIC MUSL BUILD (`make musl-all` / `make static-musl`)
 # ------------------------------------------------------------------------------
 musl-all:
 	@echo "$(BOLD)$(CYAN)--------------------------------------------------------$(RESET)"
-	@echo "$(BOLD)$(CYAN)   runepkg: The Grand Ritual of the Static Binary      $(RESET)"
+	@echo "$(BOLD)$(CYAN)   runepkg: Static Binary Build -> $(INSTALL_DIR)/      $(RESET)"
 	@echo "$(BOLD)$(CYAN)--------------------------------------------------------$(RESET)"
 	@if command -v musl-gcc >/dev/null 2>&1; then \
-		$(MAKE) clean >/dev/null && \
-		$(MAKE) CC="musl-gcc" C89_FLAGS="$(C89_FLAGS)" libarchutils.a && \
-		$(MAKE) CC="musl-gcc" CXX="$(CXX)" C89_FLAGS="$(C89_FLAGS)" CXX_FLAGS="$(CXX_FLAGS)" LDFLAGS="-static -pthread" all; \
-		echo "$(BOLD)$(GREEN)✅ The Grand Ritual is Complete: runepkg runas$(RESET)"; \
+		$(MAKE) -f $(firstword $(MAKEFILE_LIST)) clean >/dev/null && \
+		$(MAKE) -f $(firstword $(MAKEFILE_LIST)) CC="musl-gcc" C89_FLAGS="$(C89_FLAGS)" layer0 && \
+		$(MAKE) -f $(firstword $(MAKEFILE_LIST)) CC="musl-gcc" CXX="$(CXX)" C89_FLAGS="$(C89_FLAGS)" CXX_FLAGS="$(CXX_FLAGS)" LDFLAGS="-static -pthread" all; \
 	else \
 		echo "$(YELLOW)Warning: musl-gcc not found; attempting static build with host toolchain...$(RESET)"; \
-		$(MAKE) clean >/dev/null && \
-		$(MAKE) LDFLAGS="-static -pthread" all; \
+		$(MAKE) -f $(firstword $(MAKEFILE_LIST)) clean >/dev/null && \
+		$(MAKE) -f $(firstword $(MAKEFILE_LIST)) LDFLAGS="-static -pthread" all; \
 	fi
 
 static-musl: musl-all
 
 # ------------------------------------------------------------------------------
-# CLEANUP & INSTALLATION
+# CLEANUP & INSTALLATION (ZERO SYMLINKS, ZERO STRAY ROOT BINARIES)
 # ------------------------------------------------------------------------------
 clean:
-	@echo "$(YELLOW)Cleaning up build artifacts and unearthed runes...$(RESET)"
-	$(Q)rm -f *.o *.l0.o *.l0t1.o *.l0t2.o *.t1.o *.t2.o libarchutils.a runepkg runas *.exe
-	@echo "$(GREEN)🧹 Clean complete. The forge is reset.$(RESET)"
+	@echo "$(YELLOW)==> [RunePKG] Cleaning object files and stray root binaries...$(RESET)"
+	$(Q)rm -f *.o *.l0.o *.l0t1.o *.l0t2.o *.t1.o *.t2.o *.rl0.o *.rl0t1.o *.rl0t2.o *.rt1.o *.rt2.o \
+	          *.d *.gcda *.gcno libarchutils.a runepkg runas *.exe
+	@echo "$(GREEN)==> Clean complete.$(RESET)"
 
 clean-all: clean
-	@echo "$(RED)Deep cleaning all intermediates and staging directories...$(RESET)"
-	$(Q)rm -rf _install build_qemu *.log *.profdata
+	@echo "$(RED)==> [RunePKG] Deep cleaning $(INSTALL_DIR)/ and temporary artifacts...$(RESET)"
+	$(Q)rm -rf $(INSTALL_DIR) build_qemu *.log *.profdata *.profraw
 
 install: all
-	@echo "$(CYAN)Installing runepkg & runas to $(DESTDIR)$(PREFIX)/bin...$(RESET)"
-	$(Q)mkdir -p $(DESTDIR)$(PREFIX)/bin
-	$(Q)cp -f runepkg $(DESTDIR)$(PREFIX)/bin/runepkg
+	@echo "$(CYAN)Installing runepkg & runas from $(BIN_DIR)/ to $(DESTDIR)$(PREFIX)/bin...$(RESET)"
+	$(Q)mkdir -p $(DESTDIR)$(PREFIX)/bin $(DESTDIR)$(ETCDIR)/runepkg
+	$(Q)cp -f $(TARGET_RUNEPKG) $(DESTDIR)$(PREFIX)/bin/runepkg
 	$(Q)chmod 755 $(DESTDIR)$(PREFIX)/bin/runepkg
-	$(Q)if [ -f runas ]; then \
-		cp -f runas $(DESTDIR)$(PREFIX)/bin/runas; \
+	$(Q)if [ -f $(TARGET_RUNAS) ]; then \
+		cp -f $(TARGET_RUNAS) $(DESTDIR)$(PREFIX)/bin/runas; \
 		chmod 755 $(DESTDIR)$(PREFIX)/bin/runas; \
 	fi
-	@echo "$(GREEN)🧙 runepkg installation complete!$(RESET)"
+	$(Q)if [ -f runepkgconfig ]; then \
+		cp -f runepkgconfig $(DESTDIR)$(ETCDIR)/runepkg/runepkgconfig; \
+		chmod 644 $(DESTDIR)$(ETCDIR)/runepkg/runepkgconfig; \
+	fi
+	@echo "$(GREEN)==> [RunePKG] Installation complete under $(DESTDIR)$(PREFIX) (Zero Symlinks).$(RESET)"
 
 install-runas: runas
-	@echo "$(CYAN)Installing runas to $(DESTDIR)$(PREFIX)/bin...$(RESET)"
+	@echo "$(CYAN)Installing runas from $(BIN_DIR)/ to $(DESTDIR)$(PREFIX)/bin...$(RESET)"
 	$(Q)mkdir -p $(DESTDIR)$(PREFIX)/bin
-	$(Q)cp -f runas $(DESTDIR)$(PREFIX)/bin/runas
+	$(Q)cp -f $(TARGET_RUNAS) $(DESTDIR)$(PREFIX)/bin/runas
 	$(Q)chmod 755 $(DESTDIR)$(PREFIX)/bin/runas
-	@echo "$(GREEN)🧙 runas installation complete!$(RESET)"
+	@echo "$(GREEN)==> [RunePKG] runas installation complete.$(RESET)"
+
+uninstall:
+	$(Q)rm -f $(DESTDIR)$(PREFIX)/bin/runepkg $(DESTDIR)$(PREFIX)/bin/runas
+	$(Q)rm -f $(DESTDIR)$(ETCDIR)/runepkg/runepkgconfig
+	$(Q)rmdir $(DESTDIR)$(ETCDIR)/runepkg 2>/dev/null || true
+	@echo "$(RED)==> [RunePKG] Uninstallation complete.$(RESET)"

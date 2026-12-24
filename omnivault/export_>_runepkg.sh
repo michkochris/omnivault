@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# CANONICAL LAYER 2 EXPORTER: omnivault/ -> runepkg/runepkg/
-# Exports isolated Layer 0 (layer0/) + clean domain-pure runepkg_* & runas_*
-# ZERO omni_* files, ZERO runepkg_*matter.h shims, ZERO loose utility_* clutter.
+# CANONICAL LAYER 2 EXPORTER: omnivault/omnivault -> ../../runepkg/runepkg
+# Exports isolated Layer 0 (layer0/) + runepkg_* & runas_* + Makefile.runepkg
 # ==============================================================================
 set -e
 C_RESET="\033[0m"
@@ -30,7 +29,7 @@ if command -v git >/dev/null 2>&1 && [ -d "$TARGET_DIR/../.git" ]; then
     fi
 fi
 
-# 1. Purge ALL leaked omni_* files, dead runepkg_*matter shims, and flat utility_* clutter from root
+# 1. Purge leaked omni_* files, dead shims, flat utility_* clutter, and stray root executables
 rm -f \
     "$TARGET_DIR"/omni_* \
     "$TARGET_DIR"/utility_*.c \
@@ -44,13 +43,17 @@ rm -f \
     "$TARGET_DIR"/runepkg_md5sums.h \
     "$TARGET_DIR"/runepkg_pack.h \
     "$TARGET_DIR"/runepkg_portable.h \
-    "$TARGET_DIR"/runepkg_psychic.h 2>/dev/null || true
+    "$TARGET_DIR"/runepkg_psychic.h \
+    "$TARGET_DIR"/runepkg \
+    "$TARGET_DIR"/runas \
+    "$TARGET_DIR"/libarchutils.a \
+    "$TARGET_DIR"/*.exe 2>/dev/null || true
 
 rm -f "$LAYER0_OUT"/utility_*.c "$LAYER0_OUT"/utility_*.h 2>/dev/null || true
 
 # 2. Export Layer 0 arch-utils substrate cleanly into layer0/
 layer0_count=0
-for src in "$SCRIPT_DIR"/utility_*.c "$SCRIPT_DIR"/utility_*.h; do
+for src in "$SCRIPT_DIR"/utility_*.c "$SCRIPT_DIR"/utility_*.h "$SCRIPT_DIR"/arch-utils-config; do
     if [ -f "$src" ]; then
         filename="$(basename "$src")"
         cp -f "$src" "$LAYER0_OUT/$filename"
@@ -66,7 +69,9 @@ for src in \
     "$SCRIPT_DIR"/runepkg_ext_*.cc \
     "$SCRIPT_DIR"/runepkg_ext_*.hpp \
     "$SCRIPT_DIR"/runas_main.cc \
-    "$SCRIPT_DIR"/runas_engine.hpp; do
+    "$SCRIPT_DIR"/runas_engine.hpp \
+    "$SCRIPT_DIR"/runepkgconfig \
+    "$SCRIPT_DIR"/omnivault.h; do
     if [ -f "$src" ]; then
         filename="$(basename "$src")"
         cp -f "$src" "$TARGET_DIR/$filename"
@@ -74,8 +79,11 @@ for src in \
     fi
 done
 
-# 4. Export unified dual-toolchain Makefile
-cp -f "$SCRIPT_DIR/Makefile.runepkg" "$TARGET_DIR/Makefile"
+# 4. Export flat plug-in Makefile.runepkg and downstream main Makefile
+cp -f "$SCRIPT_DIR/Makefile.runepkg" "$TARGET_DIR/Makefile.runepkg"
+cat << 'EOF' > "$TARGET_DIR/Makefile"
+include Makefile.runepkg
+EOF
 
-printf "${C_GREEN}${C_BOLD}==> Export Successful! Staged %d Layer 0 modules in layer0/ and %d pure runepkg/runas sources into '%s'.${C_RESET}\n" \
+printf "${C_GREEN}${C_BOLD}==> Export Successful! Staged %d Layer 0 modules in layer0/, %d runepkg/runas sources + Makefile.runepkg into '%s'.${C_RESET}\n" \
     "$layer0_count" "$runepkg_count" "$TARGET_DIR"

@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# CANONICAL LAYER 2 EXPORTER: omnivault/ -> util_dvf/util_dvf/
-# Exports isolated Layer 0 (layer0/) + clean util_dvf_* RPM/CPIO modules.
-# Preserves Layer 0 utility_config & utility_state; zero omni_* leakage.
+# CANONICAL LAYER 2 EXPORTER: omnivault/omnivault -> ../../util_dvf/util_dvf
+# Exports isolated Layer 0 (layer0/) + util_dvf_* RPM/CPIO + Makefile.util_dvf
 # ==============================================================================
 set -e
 C_RESET="\033[0m"
@@ -29,8 +28,11 @@ if command -v git >/dev/null 2>&1 && [ -d "$TARGET_DIR/../.git" ]; then
     fi
 fi
 
-# Purge leaked omni_* / runepkg_* and obsolete flat utility_* files
-rm -f "$TARGET_DIR"/omni_* "$TARGET_DIR"/runepkg_* "$TARGET_DIR"/utility_*.c "$TARGET_DIR"/utility_*.h 2>/dev/null || true
+# Purge leaked omni_* / runepkg_*, flat utility_* files, and any stray root executables
+rm -f "$TARGET_DIR"/omni_* "$TARGET_DIR"/runepkg_* \
+      "$TARGET_DIR"/utility_*.c "$TARGET_DIR"/utility_*.h \
+      "$TARGET_DIR"/util_dvf "$TARGET_DIR"/libutil_dvf.a "$TARGET_DIR"/libutil_dvf.so \
+      "$TARGET_DIR"/*.exe 2>/dev/null || true
 rm -f "$LAYER0_OUT"/utility_*.c "$LAYER0_OUT"/utility_*.h 2>/dev/null || true
 
 layer0_count=0
@@ -51,5 +53,11 @@ for src in "$SCRIPT_DIR"/util_dvf_*.c "$SCRIPT_DIR"/util_dvf_*.h; do
     fi
 done
 
-printf "${C_GREEN}${C_BOLD}==> Export Successful! Staged %d Layer 0 modules in layer0/ and %d util_dvf modules into '%s'.${C_RESET}\n" \
+# Export flat plug-in Makefile.util_dvf and downstream main Makefile
+cp -f "$SCRIPT_DIR/Makefile.util_dvf" "$TARGET_DIR/Makefile.util_dvf"
+cat << 'EOF' > "$TARGET_DIR/Makefile"
+include Makefile.util_dvf
+EOF
+
+printf "${C_GREEN}${C_BOLD}==> Export Successful! Staged %d Layer 0 modules in layer0/, %d util_dvf modules + Makefile.util_dvf into '%s'.${C_RESET}\n" \
     "$layer0_count" "$dvf_count" "$TARGET_DIR"

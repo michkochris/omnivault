@@ -23,6 +23,9 @@ SIZE_OPT     ?= 0
 STRICT_ALIAS ?= 0
 LAYER0_LTO   ?= 0
 IPA_PTA      ?= 1
+TLS_HYBRID   ?= 0
+
+TLS_DRIVER_SRC := $(if $(filter 1,$(TLS_HYBRID)),utility_tls13_hybrid.c,utility_tls13.c)
 
 # --- FIRST-CLASS DUAL TOOLCHAIN DETECTION (CLANG <-> GCC) ---
 ifeq ($(TOOLCHAIN),auto)
@@ -169,7 +172,7 @@ C_SOURCES   = omni_core.c omni_cli.c omni_solaris.c omni_orbit.c omni_vanguard.c
               omni_ipc.c omni_broker.c omni_spawn.c omni_event_loop.c \
               omni_beacon.c omni_http_fsm.c omni_stream.c \
               utility_config.c utility_state.c utility_stream.c utility_http_fsm.c utility_net.c utility_h2.c utility_h3.c utility_deflate.c utility_xz.c utility_zstd.c utility_cpio.c \
-              utility_tri_pkg.c utility_tri_pkg_deb.c utility_tri_pkg_rpm.c utility_tri_pkg_alpm.c utility_tls13.c
+              utility_tri_pkg.c utility_tri_pkg_deb.c utility_tri_pkg_rpm.c utility_tri_pkg_alpm.c utility_keccak.c utility_mlkem768.c $(TLS_DRIVER_SRC)
 
 # --- STANDALONE LAYER 0 ARCH-UTILS INVENTORY (PURE ANSI C89, ZERO EXTERNAL LIBS) ---
 LAYER0_LTO_OPT = $(if $(filter 1,$(LAYER0_LTO)),$(LTO_FLAGS) -ffat-lto-objects,)
@@ -177,7 +180,7 @@ LAYER0_CFLAGS  = -std=c89 -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Wpedantic -We
 LAYER0_SOURCES = utility_config.c utility_state.c utility_stream.c utility_http_fsm.c utility_net.c \
                  utility_h2.c utility_h3.c utility_cpio.c \
                  utility_tri_pkg.c utility_tri_pkg_deb.c utility_tri_pkg_rpm.c utility_tri_pkg_alpm.c \
-                 utility_tls13.c \
+                 utility_keccak.c utility_mlkem768.c $(TLS_DRIVER_SRC) \
                  utility_digestion.c utility_defensive.c utility_host.c utility_antimatter.c \
                  utility_deflate.c utility_xz.c utility_zstd.c \
                  utility_truematter.c utility_rawmatter.c utility_neomatter.c utility_voidmatter.c \
@@ -204,9 +207,12 @@ TARGET_BIN  = omnivault
 TARGET_SO   = libomnivault.so
 PREFIX     ?= /usr/local
 
-# --- MASTER BUILD TARGETS ---
-.compile.stamp: $(C_SOURCES) $(CXX_SOURCES) $(wildcard *.h)
-	@TOOLCHAIN="$(EFFECTIVE_TOOLCHAIN)" CC="$(CC)" CXX="$(CXX)" CFLAGS="$(CFLAGS)" CXXFLAGS="$(CXXFLAGS)" SO_CFLAGS="$(SO_CFLAGS)" SO_CXXFLAGS="$(SO_CXXFLAGS)" bash ./omni_build_columns.sh
+# --- MASTER BUILD TARGETS (DEDICATED _install/ STAGING, ZERO SYMLINKS) ---
+.tls_hybrid.mode: FORCE
+	@printf '%s\n' "$(TLS_HYBRID)" | cmp -s - $@ 2>/dev/null || printf '%s\n' "$(TLS_HYBRID)" > $@
+
+.compile.stamp: $(C_SOURCES) $(CXX_SOURCES) $(wildcard *.h) .tls_hybrid.mode
+	@TLS_HYBRID="$(TLS_HYBRID)" TOOLCHAIN="$(EFFECTIVE_TOOLCHAIN)" CC="$(CC)" CXX="$(CXX)" CFLAGS="$(CFLAGS)" CXXFLAGS="$(CXXFLAGS)" SO_CFLAGS="$(SO_CFLAGS)" SO_CXXFLAGS="$(SO_CXXFLAGS)" bash ./omni_build_columns.sh
 	@touch .compile.stamp
 
 compile: .compile.stamp
@@ -215,6 +221,7 @@ $(BIN_DIR)/$(TARGET_BIN): .compile.stamp
 	@mkdir -p $(BIN_DIR)
 	@printf "$(C_CYAN)$(C_BOLD)==> Linking master multi-call binary ($(TARGET_BIN))...$(C_RESET)\n"
 	@$(CXX) $(LDFLAGS) $(C_OBJS) $(CXX_OBJS) -o $(BIN_DIR)/$(TARGET_BIN) $(LIBS)
+	@chmod 755 $(BIN_DIR)/$(TARGET_BIN)
 
 binary: $(BIN_DIR)/$(TARGET_BIN)
 
@@ -223,22 +230,11 @@ $(LIB_DIR)/$(TARGET_SO): .compile.stamp
 	@printf "$(C_CYAN)$(C_BOLD)==> Linking shared systems library ($(TARGET_SO))...$(C_RESET)\n"
 	@$(CXX) $(SO_LDFLAGS) $(SO_C_OBJS) $(SO_CXX_OBJS) -o $(LIB_DIR)/$(TARGET_SO) $(LIBS)
 	@cp -f omnivault.h $(INC_DIR)/omnivault.h
+	@if [ -f omni_bridge.h ]; then cp -f omni_bridge.h $(INC_DIR)/omni_bridge.h; fi
 
 shared: $(LIB_DIR)/$(TARGET_SO)
 
-applets-links: $(BIN_DIR)/$(TARGET_BIN) $(LIB_DIR)/$(TARGET_SO)
-	@mkdir -p $(BIN_DIR)
-	@printf "$(C_YELLOW)==> Generating standalone applet symlinks inside $(BIN_DIR)/...$(C_RESET)\n"
-	@cd $(BIN_DIR) && \
-	 rm -f $(APPLETS) && \
-	 for applet in $(APPLETS); do \
-		ln -sf omnivault $$applet; \
-	 done
-	@printf "$(C_GREEN)==> Standalone applet symlinks created successfully in $(BIN_DIR)/.$(C_RESET)\n"
-
-applets: applets-links
-
-standalone-execs: .compile.stamp applets-links
+standalone-execs: .compile.stamp
 	@mkdir -p $(STANDALONE_DIR)
 	@printf "$(C_CYAN)$(C_BOLD)==> Compiling individual standalone applet executables into $(STANDALONE_DIR)/...$(C_RESET)\n"
 	@for applet in $(APPLETS); do \
@@ -249,8 +245,11 @@ standalone-execs: .compile.stamp applets-links
 
 standalone: standalone-execs
 
-all: binary shared applets-links standalone-execs
-	@printf "$(C_GREEN)$(C_BOLD)==> [Sci-Fi Sovereign] Full Omnivault Suite Built & Staged Successfully in $(INSTALL_DIR)/!$(C_RESET)\n"
+all: binary shared
+	@printf "$(C_GREEN)$(C_BOLD)==> [Sci-Fi Sovereign] Omnivault Built & Staged in $(INSTALL_DIR)/ (Zero Symlinks)!$(C_RESET)\n"
+
+all-standalone: all standalone
+	@printf "$(C_GREEN)$(C_BOLD)==> [Sci-Fi Sovereign] All Omnivault Master & Standalone Applets Staged in $(INSTALL_DIR)/ (Zero Symlinks)!$(C_RESET)\n"
 
 # --- DUAL-TOOLCHAIN PGO (GCC & CLANG PROFILE-GUIDED OPTIMIZATION) ---
 pgo:
@@ -335,25 +334,32 @@ analyze:
 %.so.o: %.cc
 	@# Handled by omni_build_columns.sh dashboard
 
-# --- STANDALONE LAYER 0 ARCH-UTILS TARGETS ---
+# --- STANDALONE LAYER 0 ARCH-UTILS TARGETS (STAGED IN _install/) ---
 %.l0.o: %.c
 	@$(CC) $(LAYER0_CFLAGS) -c $< -o $@
 
-libarchutils.a: $(LAYER0_OBJS)
-	@printf "$(C_CYAN)$(C_BOLD)==> Archiving standalone Layer 0 foundation (libarchutils.a via $(AR))...$(C_RESET)\n"
-	@$(AR) rcs $@ $(LAYER0_OBJS)
+$(LIB_DIR)/libarchutils.a: $(LAYER0_OBJS)
+	@mkdir -p $(LIB_DIR)
+	@printf "$(C_CYAN)$(C_BOLD)==> Archiving standalone Layer 0 foundation ($@ via $(AR), TLS_HYBRID=$(TLS_HYBRID))...$(C_RESET)\n"
+	@rm -f $@ && $(AR) rcs $@ $(LAYER0_OBJS)
 	@$(RANLIB) $@
-	@printf "$(C_GREEN)==> libarchutils.a built cleanly (pure ANSI C89, TOOLCHAIN=$(EFFECTIVE_TOOLCHAIN), zero external libs).$(C_RESET)\n"
+	@printf "$(C_GREEN)==> $(LIB_DIR)/libarchutils.a built cleanly (pure ANSI C89, TOOLCHAIN=$(EFFECTIVE_TOOLCHAIN), TLS_HYBRID=$(TLS_HYBRID), zero external libs).$(C_RESET)\n"
 
-arch-utils: libarchutils.a arch_utils_main.c
-	@printf "$(C_CYAN)$(C_BOLD)==> Linking standalone multi-call Layer 0 binary (arch-utils)...$(C_RESET)\n"
-	@$(CC) $(LAYER0_CFLAGS) arch_utils_main.c libarchutils.a -o arch-utils
-	@printf "$(C_GREEN)==> arch-utils built cleanly (STATIC=$(STATIC), zero external compression libs).$(C_RESET)\n"
+libarchutils.a: $(LIB_DIR)/libarchutils.a
 
-audit-layer0: libarchutils.a
-	@printf "$(C_CYAN)$(C_BOLD)==> Auditing libarchutils.a undefined symbols (nm -u)...$(C_RESET)\n"
-	@nm -g --defined-only libarchutils.a | awk 'NF>=3{print $$3}' | sort -u > /tmp/.au_def.txt
-	@nm -u libarchutils.a | awk 'NF>=2{print $$2}' | sort -u > /tmp/.au_undef.txt
+$(BIN_DIR)/arch-utils: $(LIB_DIR)/libarchutils.a arch_utils_main.c
+	@mkdir -p $(BIN_DIR)
+	@printf "$(C_CYAN)$(C_BOLD)==> Linking standalone multi-call Layer 0 binary ($@)...$(C_RESET)\n"
+	@$(CC) $(LAYER0_CFLAGS) arch_utils_main.c $(LIB_DIR)/libarchutils.a -o $@
+	@chmod 755 $@
+	@printf "$(C_GREEN)==> $@ built cleanly (STATIC=$(STATIC), zero external compression libs).$(C_RESET)\n"
+
+arch-utils: $(BIN_DIR)/arch-utils
+
+audit-layer0: $(LIB_DIR)/libarchutils.a
+	@printf "$(C_CYAN)$(C_BOLD)==> Auditing $(LIB_DIR)/libarchutils.a undefined symbols (nm -u)...$(C_RESET)\n"
+	@nm -g --defined-only $(LIB_DIR)/libarchutils.a | awk 'NF>=3{print $$3}' | sort -u > /tmp/.au_def.txt
+	@nm -u $(LIB_DIR)/libarchutils.a | awk 'NF>=2{print $$2}' | sort -u > /tmp/.au_undef.txt
 	@comm -23 /tmp/.au_undef.txt /tmp/.au_def.txt | tee /tmp/.au_ext.txt
 	@if grep -E '^(inflate|deflate|crc32|lzma_|ZSTD_|utility_|omni_|runepkg_|g_target_|g_system_|g_install_|g_verbose_)' /tmp/.au_ext.txt; then \
 		printf "$(C_RED)==> AUDIT FAILED: Forbidden external symbol detected!$(C_RESET)\n"; exit 1; \
@@ -361,28 +367,37 @@ audit-layer0: libarchutils.a
 	@rm -f /tmp/.au_def.txt /tmp/.au_undef.txt /tmp/.au_ext.txt
 	@printf "$(C_GREEN)==> AUDIT PASSED: Zero external compression libs, zero extern global leaks!$(C_RESET)\n"
 
-test-layer0: libarchutils.a test_layer0.c
-	@printf "$(C_CYAN)$(C_BOLD)==> Building & running Layer 0 standalone test suite (test_layer0)...$(C_RESET)\n"
-	@$(CC) $(LAYER0_CFLAGS) test_layer0.c libarchutils.a -o test_layer0
-	@./test_layer0
-	@rm -f test_layer0
+test-layer0: $(LIB_DIR)/libarchutils.a test_layer0.c
+	@mkdir -p $(BIN_DIR)
+	@printf "$(C_CYAN)$(C_BOLD)==> Building & running Layer 0 standalone test suite...$(C_RESET)\n"
+	@$(CC) $(LAYER0_CFLAGS) test_layer0.c $(LIB_DIR)/libarchutils.a -o $(BIN_DIR)/test_layer0
+	@$(BIN_DIR)/test_layer0
+	@rm -f $(BIN_DIR)/test_layer0
 
-test-zstd-real: arch-utils
+test-tls13-hybrid: test_tls13_hybrid.c
+	@mkdir -p $(BIN_DIR)
+	@printf "$(C_CYAN)$(C_BOLD)==> Building & running Hybrid PQC TLS 1.3 (FIPS 202/203 + RFC 10024) test suite...$(C_RESET)\n"
+	@$(MAKE) --no-print-directory TLS_HYBRID=1 $(LIB_DIR)/libarchutils.a
+	@$(CC) $(LAYER0_CFLAGS) test_tls13_hybrid.c $(LIB_DIR)/libarchutils.a -o $(BIN_DIR)/test_tls13_hybrid
+	@$(BIN_DIR)/test_tls13_hybrid
+	@rm -f $(BIN_DIR)/test_tls13_hybrid
+
+test-zstd-real: $(BIN_DIR)/arch-utils
 	@printf "$(C_CYAN)$(C_BOLD)==> Cross-testing clean-room ZSTD decoder against host zstd (-1, -3, -19)...$(C_RESET)\n"
 	@command -v zstd >/dev/null 2>&1 || { printf "$(C_RED)zstd CLI not found on host.$(C_RESET)\n"; exit 1; }
 	@for lvl in 1 3 19; do \
 		zstd -q -f -$$lvl /bin/sh -o /tmp/au_real_sh.zst && \
-		./arch-utils zstd -dc /tmp/au_real_sh.zst > /tmp/au_real_sh.out && \
+		$(BIN_DIR)/arch-utils zstd -dc /tmp/au_real_sh.zst > /tmp/au_real_sh.out && \
 		cmp -s /bin/sh /tmp/au_real_sh.out && \
 		printf "$(C_GREEN)  [PASS] host zstd -$$lvl /bin/sh ELF -> clean-room arch-utils zstd -dc$(C_RESET)\n"; \
 	done
-	@./arch-utils zstd -c /bin/sh > /tmp/au_pack_sh.zst && \
+	@$(BIN_DIR)/arch-utils zstd -c /bin/sh > /tmp/au_pack_sh.zst && \
 	 zstd -q -dc /tmp/au_pack_sh.zst > /tmp/au_pack_sh.out && \
 	 cmp -s /bin/sh /tmp/au_pack_sh.out && \
 	 printf "$(C_GREEN)  [PASS] clean-room arch-utils zstd -c -> host zstd -dc$(C_RESET)\n"
 	@rm -f /tmp/au_real_sh.zst /tmp/au_real_sh.out /tmp/au_pack_sh.zst /tmp/au_pack_sh.out
 
-# --- LEAN SOVEREIGN ECHELON /INIT TARGET (SOLARUS + TITAN + LAYER 0, ZERO PKG BLOAT) ---
+# --- LEAN SOVEREIGN ECHELON /INIT TARGET (SOLARUS + TITAN + LAYER 0, ZERO SYMLINKS) ---
 ECHELON_C_SOURCES   = omni_solaris.c omni_orbit.c omni_spawn.c omni_event_loop.c omni_ipc.c omni_broker.c
 ECHELON_CXX_SOURCES = omni_titan.cc
 ECHELON_C_OBJS      = $(ECHELON_C_SOURCES:.c=.ech.o)
@@ -394,15 +409,14 @@ ECHELON_CXX_OBJS    = $(ECHELON_CXX_SOURCES:.cc=.ech.o)
 %.ech.o: %.cc
 	@$(CXX) $(CXXFLAGS) -c $< -o $@
 
-echelon-init: libarchutils.a $(ECHELON_C_OBJS) $(ECHELON_CXX_OBJS)
+echelon-init: $(LIB_DIR)/libarchutils.a $(ECHELON_C_OBJS) $(ECHELON_CXX_OBJS)
 	@mkdir -p $(INSTALL_DIR)/sbin
 	@printf "$(C_CYAN)$(C_BOLD)==> Compiling lean Echelon /INIT core modules (Solarus + Titan + Layer 0)...$(C_RESET)\n"
 	@printf "$(C_GREEN)==> Echelon /INIT objects verified cleanly (zero external compression libs, -pthread only).$(C_RESET)\n"
 
-# --- STANDALONE ECHELON /INIT BINARY (-DECHELON_STANDALONE, GOLD PERSONALITY, ZERO PKG BLOAT) ---
-ECHELON_STANDALONE_C_SOURCES   = echelon_main.c $(ECHELON_C_SOURCES)
-ECHELON_STANDALONE_C_OBJS      = $(ECHELON_STANDALONE_C_SOURCES:.c=.echs.o)
-ECHELON_STANDALONE_CXX_OBJS    = $(ECHELON_CXX_SOURCES:.cc=.echs.o)
+ECHELON_STANDALONE_C_SOURCES = echelon_main.c $(ECHELON_C_SOURCES)
+ECHELON_STANDALONE_C_OBJS    = $(ECHELON_STANDALONE_C_SOURCES:.c=.echs.o)
+ECHELON_STANDALONE_CXX_OBJS  = $(ECHELON_CXX_SOURCES:.cc=.echs.o)
 
 %.echs.o: %.c omni_echelon_branding.h omni_echelon_shm.h
 	@$(CC) $(CFLAGS) -DECHELON_STANDALONE -c $< -o $@
@@ -410,64 +424,64 @@ ECHELON_STANDALONE_CXX_OBJS    = $(ECHELON_CXX_SOURCES:.cc=.echs.o)
 %.echs.o: %.cc omni_echelon_branding.h omni_echelon_shm.h
 	@$(CXX) $(CXXFLAGS) -DECHELON_STANDALONE -c $< -o $@
 
-echelon-standalone: libarchutils.a $(ECHELON_STANDALONE_C_OBJS) $(ECHELON_STANDALONE_CXX_OBJS)
+echelon-standalone: $(LIB_DIR)/libarchutils.a $(ECHELON_STANDALONE_C_OBJS) $(ECHELON_STANDALONE_CXX_OBJS)
 	@mkdir -p $(INSTALL_DIR)/sbin
-	@printf "$(C_YELLOW)$(C_BOLD)==> Linking standalone Echelon /INIT binary (-DECHELON_STANDALONE, zero pkg bloat)...$(C_RESET)\n"
-	@$(CXX) $(ECHELON_STANDALONE_C_OBJS) $(ECHELON_STANDALONE_CXX_OBJS) libarchutils.a $(LDFLAGS) -o $(INSTALL_DIR)/sbin/echelon
-	@ln -sf echelon $(INSTALL_DIR)/sbin/init
-	@ln -sf echelon $(INSTALL_DIR)/sbin/echelond
-	@ln -sf echelon $(INSTALL_DIR)/sbin/echctl
-	@ln -sf echelon $(INSTALL_DIR)/sbin/service
-	@printf "$(C_GREEN)==> Standalone Echelon built cleanly at $(INSTALL_DIR)/sbin/echelon (+ init/echelond/echctl/service symlinks).$(C_RESET)\n"
+	@printf "$(C_YELLOW)$(C_BOLD)==> Linking standalone Echelon /INIT binary (-DECHELON_STANDALONE, zero symlinks)...$(C_RESET)\n"
+	@$(CXX) $(ECHELON_STANDALONE_C_OBJS) $(ECHELON_STANDALONE_CXX_OBJS) $(LIB_DIR)/libarchutils.a $(LDFLAGS) -o $(INSTALL_DIR)/sbin/echelon
+	@chmod 755 $(INSTALL_DIR)/sbin/echelon
+	@printf "$(C_GREEN)==> Standalone Echelon built cleanly at $(INSTALL_DIR)/sbin/echelon (Zero Symlinks).$(C_RESET)\n"
 
-test-titan-dag: libarchutils.a omni_spawn.c omni_titan.cc test_titan_dag.cc omni_echelon_shm.h omni_echelon_branding.h
+test-titan-dag: $(LIB_DIR)/libarchutils.a omni_spawn.c omni_titan.cc test_titan_dag.cc omni_echelon_shm.h omni_echelon_branding.h
+	@mkdir -p $(BIN_DIR)
 	@printf "$(C_CYAN)$(C_BOLD)==> Building & running Titan DAG / FSM / A-B SHM unit test suite...$(C_RESET)\n"
 	@$(CC) -std=c89 -Wall -Wextra -Wpedantic -D_GNU_SOURCE -D_XOPEN_SOURCE=700 -c omni_spawn.c -o omni_spawn.test.o
-	@$(CXX) -std=c++20 -Wall -Wextra -fno-exceptions -fno-rtti -DECHELON_UNIT_TEST -O2 test_titan_dag.cc omni_spawn.test.o libarchutils.a -pthread -o test_titan_dag
-	@./test_titan_dag
-	@rm -f test_titan_dag omni_spawn.test.o
+	@$(CXX) -std=c++20 -Wall -Wextra -fno-exceptions -fno-rtti -DECHELON_UNIT_TEST -O2 test_titan_dag.cc omni_spawn.test.o $(LIB_DIR)/libarchutils.a -pthread -o $(BIN_DIR)/test_titan_dag
+	@$(BIN_DIR)/test_titan_dag
+	@rm -f $(BIN_DIR)/test_titan_dag omni_spawn.test.o
 
 test-precise-failure: echelon-standalone test_precise_failure.sh
 	@printf "$(C_YELLOW)$(C_BOLD)==> Running Echelon Precise Failure fault-injection suite (PF-01 .. PF-08)...$(C_RESET)\n"
 	@bash ./test_precise_failure.sh
 
-# --- CLEANUP & UNINSTALL TARGETS ---
+# --- CLEANUP & WSL-SAFE INSTALLATION (ZERO SYMLINKS, ZERO STRAY BINARIES) ---
 clean:
-	@printf "$(C_YELLOW)==> Cleaning intermediate object files (*.o, *.so.o, *.d, omni_pgo_gcc/, build_qemu/)...$(C_RESET)\n"
-	@rm -rf *.o *.so.o *.a *.d *.gcda *.gcno omni_pgo_gcc .compile.stamp build_qemu arch-utils runas runepkg omnivault libomnivault.so *.exe
+	@printf "$(C_YELLOW)==> Cleaning all intermediate objects and any stray root executables...$(C_RESET)\n"
+	@rm -rf *.o *.so.o *.pic.o *.l0.o *.l0pic.o *.el0.o *.ech.o *.echs.o *.echtest.o \
+	        *.pfl0.o *.pf.o *.ck.o *.rl0.o *.rl0t1.o *.rl0t2.o *.rt1.o *.rt2.o \
+	        *.dvfl0.o *.dvf.o *.dvfpic.o *.test.o *.d *.gcda *.gcno .compile.stamp .tls_hybrid.mode \
+	        omnivault arch-utils echelon echelond echctl init service \
+	        pacfiend crackpkg runepkg runas util_dvf test_layer0 test_titan_dag test_tls13_hybrid \
+	        libomnivault.so libarchutils.a libarchutils.so libutil_dvf.a libutil_dvf.so *.exe
 
-clean-all:
-	@printf "$(C_RED)==> Deep cleaning all intermediates, PGO profiles, build_qemu/, and staging directory ($(INSTALL_DIR)/)...$(C_RESET)\n"
-	@rm -rf $(INSTALL_DIR) build_qemu omni_pgo_gcc *.o *.so.o *.a *.d *.gcda *.gcno *.profdata .compile.stamp omnivault arch-utils libomnivault.so omni.profdata $(BIN_DIR)/default.profraw runas runepkg *.exe
+clean-all: clean
+	@printf "$(C_RED)==> Deep cleaning staging directory ($(INSTALL_DIR)/), PGO profiles, and temporary builds...$(C_RESET)\n"
+	@rm -rf $(INSTALL_DIR) _build_stage_* build_qemu omni_pgo_gcc *.profdata *.profraw *.log
 
-PREFIX ?= /usr
+DESTDIR ?=
 
 install: all
-	@printf "$(C_BLUE)==> Installing Omnivault binaries and libraries to $(PREFIX)...$(C_RESET)\n"
-	@mkdir -p $(PREFIX)/bin $(PREFIX)/lib $(PREFIX)/include
-	@if [ -f $(BIN_DIR)/omnivault ]; then cp -f $(BIN_DIR)/omnivault $(PREFIX)/bin/omnivault && chmod 755 $(PREFIX)/bin/omnivault; fi
-	@if [ -f $(LIB_DIR)/libomnivault.so ]; then cp -f $(LIB_DIR)/libomnivault.so $(PREFIX)/lib/libomnivault.so && chmod 755 $(PREFIX)/lib/libomnivault.so; fi
-	@if [ -f omni_bridge.h ]; then cp -f omni_bridge.h $(PREFIX)/include/omni_bridge.h && chmod 644 $(PREFIX)/include/omni_bridge.h; fi
-	@printf "$(C_GREEN)==> Omnivault installation complete!$(C_RESET)\n"
+	@printf "$(C_BLUE)==> Installing Omnivault binary, shared library & headers to $(DESTDIR)$(PREFIX) (Zero Symlinks)...$(C_RESET)\n"
+	@mkdir -p $(DESTDIR)$(PREFIX)/bin $(DESTDIR)$(PREFIX)/lib $(DESTDIR)$(PREFIX)/include
+	@cp -f $(BIN_DIR)/omnivault $(DESTDIR)$(PREFIX)/bin/omnivault && chmod 755 $(DESTDIR)$(PREFIX)/bin/omnivault
+	@cp -f $(LIB_DIR)/libomnivault.so $(DESTDIR)$(PREFIX)/lib/libomnivault.so && chmod 755 $(DESTDIR)$(PREFIX)/lib/libomnivault.so
+	@cp -f omnivault.h $(DESTDIR)$(PREFIX)/include/omnivault.h && chmod 644 $(DESTDIR)$(PREFIX)/include/omnivault.h
+	@if [ -f omni_bridge.h ]; then cp -f omni_bridge.h $(DESTDIR)$(PREFIX)/include/omni_bridge.h && chmod 644 $(DESTDIR)$(PREFIX)/include/omni_bridge.h; fi
+	@printf "$(C_GREEN)==> Omnivault installation complete (WSL coreutils untouched)!$(C_RESET)\n"
 
 uninstall:
-	@printf "$(C_RED)==> Removing installed Omnivault binaries and libraries from $(PREFIX)...$(C_RESET)\n"
-	@rm -f $(PREFIX)/bin/omnivault
-	@rm -f $(PREFIX)/lib/libomnivault.so
-	@rm -f $(PREFIX)/include/omni_bridge.h
+	@printf "$(C_RED)==> Removing installed Omnivault binaries and libraries from $(DESTDIR)$(PREFIX)...$(C_RESET)\n"
+	@rm -f $(DESTDIR)$(PREFIX)/bin/omnivault
+	@rm -f $(DESTDIR)$(PREFIX)/lib/libomnivault.so
+	@rm -f $(DESTDIR)$(PREFIX)/include/omnivault.h
+	@rm -f $(DESTDIR)$(PREFIX)/include/omni_bridge.h
 	@printf "$(C_GREEN)==> Uninstallation complete.$(C_RESET)\n"
 
-# --- TWO-TIER RUNEPKG & RUNAS CONVENIENCE TARGETS ---
-runepkg:
-	@$(MAKE) -f Makefile.runepkg runepkg
+# --- FLAT PLUG-IN EXPORT ALL TARGET ---
+export-all:
+	@bash './export_>_arch-utils.sh' --force
+	@bash './export_>_echelon.sh' --force
+	@bash './export_>_pacfiend.sh' --force
+	@bash './export_>_runepkg.sh' --force
+	@bash './export_>_util_dvf.sh' --force
 
-runepkg-all:
-	@$(MAKE) -f Makefile.runepkg all
-
-runas:
-	@$(MAKE) -f Makefile.runepkg runas
-
-runepkg-clean:
-	@$(MAKE) -f Makefile.runepkg clean
-
-.PHONY: all compile binary shared applets applets-links standalone standalone-execs pgo pgo-binary bolt analyze clean clean-all install uninstall libarchutils.a arch-utils audit-layer0 test-layer0 test-zstd-real echelon-init echelon-standalone test-titan-dag test-precise-failure runepkg runepkg-all runas runepkg-clean
+.PHONY: FORCE all all-standalone compile binary shared standalone standalone-execs pgo pgo-binary bolt analyze clean clean-all install uninstall libarchutils.a arch-utils audit-layer0 test-layer0 test-tls13-hybrid test-zstd-real echelon-init echelon-standalone test-titan-dag test-precise-failure export-all

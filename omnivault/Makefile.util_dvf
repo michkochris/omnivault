@@ -1,0 +1,161 @@
+# ==============================================================================
+# Makefile.util_dvf — Layer 2 C89 RPM/CPIO Package Engine (util_dvf)
+# Works both in-tree (`make -f Makefile.util_dvf`) and exported as `Makefile`
+# Staged exclusively in _install/ | Zero symlinks | Pure ANSI C89
+# ==============================================================================
+
+# --- VAMPIRIC NIGHT COLOR DEFINITIONS ---
+C_RESET   = \033[0m
+C_BOLD    = \033[1m
+C_BLOOD   = \033[1;31m
+C_CRIMSON = \033[38;5;160m
+C_GOTHIC  = \033[1;35m
+C_SHADOW  = \033[1;30m
+C_GOLD    = \033[1;33m
+C_GREEN   = \033[1;32m
+
+# --- TOOLCHAIN AUTO-DETECTION ---
+TOOLCHAIN  ?= auto
+STATIC     ?= 0
+TLS_HYBRID ?= 0
+PREFIX     ?= /usr/local
+DESTDIR    ?=
+ETCDIR     ?= /etc
+
+ifeq ($(TOOLCHAIN),auto)
+  ifneq ($(shell command -v clang 2>/dev/null),)
+    EFFECTIVE_TOOLCHAIN := clang
+  else
+    EFFECTIVE_TOOLCHAIN := gcc
+  endif
+else
+  EFFECTIVE_TOOLCHAIN := $(TOOLCHAIN)
+endif
+
+ifeq ($(EFFECTIVE_TOOLCHAIN),clang)
+  CC     ?= clang
+  AR     := $(if $(shell command -v llvm-ar 2>/dev/null),llvm-ar,ar)
+  RANLIB := $(if $(shell command -v llvm-ranlib 2>/dev/null),llvm-ranlib,ranlib)
+else
+  CC     ?= gcc
+  AR     := $(if $(shell command -v gcc-ar 2>/dev/null),gcc-ar,ar)
+  RANLIB := $(if $(shell command -v gcc-ranlib 2>/dev/null),gcc-ranlib,ranlib)
+endif
+
+ifeq ($(STATIC),1)
+  CC           := musl-gcc
+  STATIC_FLAGS := -static
+else
+  STATIC_FLAGS :=
+endif
+
+# Auto-detect exported layer0/ directory or flat in-tree omnivault/ layout
+LAYER0_DIR := $(if $(wildcard layer0/utility_config.c),layer0,.)
+
+SQLITE3_AVAILABLE := $(shell pkg-config --exists sqlite3 2>/dev/null && echo 1 || (echo "int main(void){return 0;}" | $(CC) -x c - -lsqlite3 -o /dev/null >/dev/null 2>&1 && echo 1 || echo 0))
+
+BASE_CFLAGS = -std=c89 -Wall -Wextra -Wpedantic -Werror -Wno-stringop-truncation -O2 -DNDEBUG \
+              -fno-semantic-interposition -D_GNU_SOURCE -D_XOPEN_SOURCE=700 \
+              -DUTIL_DVF_STANDALONE_BUILD -I. -I$(LAYER0_DIR) $(STATIC_FLAGS)
+
+LIBS = -pthread $(STATIC_FLAGS)
+ifeq ($(SQLITE3_AVAILABLE),1)
+  BASE_CFLAGS += -DUTIL_DVF_HAVE_SQLITE3
+  LIBS        += -lsqlite3
+endif
+
+CFLAGS   := $(BASE_CFLAGS) $(CFLAGS)
+SO_FLAGS  = -fPIC -fvisibility=hidden
+
+# --- DEDICATED STAGING DIRECTORY (_install/) ---
+INSTALL_DIR = _install
+BIN_DIR     = $(INSTALL_DIR)/bin
+LIB_DIR     = $(INSTALL_DIR)/lib
+INC_DIR     = $(INSTALL_DIR)/include
+
+# --- SOURCES & OBJECTS ---
+TLS_EXCLUDE  = $(if $(filter 1,$(TLS_HYBRID)),utility_tls13.c,utility_tls13_hybrid.c)
+LAYER0_NAMES = $(filter-out utility_md5sums.c $(TLS_EXCLUDE), $(sort $(notdir $(wildcard $(LAYER0_DIR)/utility_*.c))))
+LAYER0_OBJS  = $(LAYER0_NAMES:.c=.dvfl0.o)
+
+DVF_SOURCES  = util_dvf_cli.c util_dvf_config.c util_dvf_auto.c util_dvf_fsm.c util_dvf_db.c util_dvf_rpm.c
+DVF_STD_OBJS = $(DVF_SOURCES:.c=.dvf.o)
+DVF_PIC_OBJS = $(DVF_SOURCES:.c=.dvfpic.o)
+
+ALL_STD_OBJS = $(DVF_STD_OBJS) $(LAYER0_OBJS)
+ALL_PIC_OBJS = $(DVF_PIC_OBJS) $(LAYER0_OBJS)
+
+TARGET_BIN = $(BIN_DIR)/util_dvf
+TARGET_A   = $(LIB_DIR)/libutil_dvf.a
+TARGET_SO  = $(LIB_DIR)/libutil_dvf.so
+
+.DEFAULT_GOAL := all
+.PHONY: all shared static libutil_dvf util_dvf util-dvf clean clean-all install uninstall
+
+all: static shared util_dvf
+	@printf "$(C_BLOOD)$(C_BOLD)==> [Util_DVF] RPM engine binary & libraries staged in $(INSTALL_DIR)/ (Zero Symlinks)!$(C_RESET)\n"
+
+%.dvfl0.o: $(LAYER0_DIR)/%.c
+	@printf "$(C_SHADOW)  CC  [VAMP-L0]  $(notdir $<)$(C_RESET)\n"
+	@$(CC) $(CFLAGS) $(SO_FLAGS) -c $< -o $@
+
+%.dvfpic.o: %.c
+	@$(CC) $(CFLAGS) $(SO_FLAGS) -c $< -o $@
+
+%.dvf.o: %.c
+	@printf "$(C_GOTHIC)  CC  [VAMP-STD] $<$(C_RESET)\n"
+	@$(CC) $(CFLAGS) -c $< -o $@
+
+$(TARGET_A): $(ALL_STD_OBJS)
+	@mkdir -p $(LIB_DIR)
+	@printf "$(C_BLOOD)$(C_BOLD)==> [Vampire Forge] Creating static RPM library ($@, TLS_HYBRID=$(TLS_HYBRID))...$(C_RESET)\n"
+	@rm -f $@ && $(AR) rcs $@ $(ALL_STD_OBJS)
+	@$(RANLIB) $@
+
+$(TARGET_SO): $(ALL_PIC_OBJS)
+	@mkdir -p $(LIB_DIR)
+	@printf "$(C_BLOOD)$(C_BOLD)==> [Vampire Forge] Linking shared RPM library ($@)...$(C_RESET)\n"
+	@$(CC) -shared $(ALL_PIC_OBJS) -o $@ $(LIBS)
+
+$(TARGET_BIN): $(DVF_STD_OBJS) $(TARGET_A)
+	@mkdir -p $(BIN_DIR) $(INC_DIR)
+	@printf "$(C_BLOOD)$(C_BOLD)==> [Vampire Forge] Linking standalone util_dvf binary ($@)...$(C_RESET)\n"
+	@$(CC) $(CFLAGS) $(DVF_STD_OBJS) $(TARGET_A) $(LIBS) -o $@
+	@chmod 755 $@
+	@cp -f util_dvf_*.h $(INC_DIR)/ 2>/dev/null || true
+
+static: $(TARGET_A)
+shared: $(TARGET_SO)
+libutil_dvf: static shared
+util_dvf: $(TARGET_BIN)
+util-dvf: $(TARGET_BIN)
+
+clean:
+	@printf "$(C_GOLD)==> [Util_DVF] Cleaning object files and stray root binaries...$(C_RESET)\n"
+	@rm -f *.o *.dvf.o *.dvfpic.o *.dvfl0.o *.pic.o *.d *.gcda *.gcno \
+	       layer0/*.o layer0/*.l0.o libutil_dvf.a libutil_dvf.so util_dvf *.exe
+
+clean-all: clean
+	@printf "$(C_BLOOD)==> [Util_DVF] Deep cleaning $(INSTALL_DIR)/...$(C_RESET)\n"
+	@rm -rf $(INSTALL_DIR) bin *.log *.profdata *.profraw
+
+install: all
+	@mkdir -p $(DESTDIR)$(PREFIX)/bin $(DESTDIR)$(PREFIX)/lib $(DESTDIR)$(PREFIX)/include/util_dvf $(DESTDIR)$(ETCDIR)/dvf
+	@cp -f $(TARGET_BIN) $(DESTDIR)$(PREFIX)/bin/util_dvf
+	@chmod 755 $(DESTDIR)$(PREFIX)/bin/util_dvf
+	@cp -f $(TARGET_A) $(TARGET_SO) $(DESTDIR)$(PREFIX)/lib/
+	@chmod 644 $(DESTDIR)$(PREFIX)/lib/libutil_dvf.a
+	@chmod 755 $(DESTDIR)$(PREFIX)/lib/libutil_dvf.so
+	@cp -f util_dvf_*.h $(DESTDIR)$(PREFIX)/include/util_dvf/ 2>/dev/null || true
+	@if [ -f dvfconfig ]; then \
+		cp -f dvfconfig $(DESTDIR)$(ETCDIR)/dvf/dvfconfig; \
+		chmod 644 $(DESTDIR)$(ETCDIR)/dvf/dvfconfig; \
+	fi
+	@printf "$(C_GREEN)==> [Util_DVF] Installed cleanly under $(DESTDIR)$(PREFIX) (Zero Symlinks).$(C_RESET)\n"
+
+uninstall:
+	@rm -f $(DESTDIR)$(PREFIX)/bin/util_dvf
+	@rm -f $(DESTDIR)$(PREFIX)/lib/libutil_dvf.a $(DESTDIR)$(PREFIX)/lib/libutil_dvf.so $(DESTDIR)$(PREFIX)/lib/libutil_dvf.so.1
+	@rm -rf $(DESTDIR)$(PREFIX)/include/util_dvf
+	@rm -rf $(DESTDIR)$(ETCDIR)/dvf
+	@printf "$(C_GREEN)==> [Util_DVF] Uninstallation complete.$(C_RESET)\n"
