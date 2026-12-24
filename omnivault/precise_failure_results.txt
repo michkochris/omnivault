@@ -1,0 +1,17 @@
+================================================================================
+ECHELON /INIT — PRECISE FAILURE FAULT-INJECTION VERIFICATION REPORT
+Timestamp : 2026-12-24 01:27:08 UTC
+Mode      : unshare (timeout=15s per case)
+Binary    : /home/michko/omnivault/omnivault/_install/sbin/echelon
+================================================================================
+[PASS] PF-01 | Empty /etc/echelon/services | Solarus reached SUB_S0_NOMINAL; Titan served 0 units cleanly without panic
+[PASS] PF-02 | Read-only /run mount (EROFS) | Detected EROFS & mounted fallback writable tmpfs ([ ! ] [Echelon /INIT] /run is read-only (EROFS) -- mounting fallback tmpfs)
+[PASS] PF-03 | Corrupt / non-ELF binary (/sbin/bad_svc) | Rejected bad_svc (ECHELON_HEALTH_ELF_INVALID / BAD_ELF [ ! ]) while good_svc stayed READY
+[PASS] PF-04 | Dependency cycle (svc_a <-> svc_b) | Kahn DAG isolated svc_a/svc_b with ELOOP while good_root booted READY
+[PASS] PF-05 | Frozen daemon (watchdog_ms=1000) | Watchdog detected stall & self-healed via backoff ([ ! ] [Titan] Watchdog timeout on 'frozen_svc' (pid=29, age=1499ms > 1000ms) — self-healing restart)
+[PASS] PF-06 | Sudden SIGKILL on Titan mid-run | Solarus PID 1 survived SIGKILL(pid=28), respawned Titan & re-attached steady_svc pid=29
+[PASS] PF-07 | Torn A/B state.shm write (CRC32 fallback) | CRC32 rejected torn active slot & read intact alternate slot ([OK] Pulse nominal: 1/1 services held for 1s)
+[PASS] PF-08 | echctl pulse 5 catches live PF-05 stall | Exited rc=1 with [ ! ] fault naming frozen_svc and zero planet emoji ([ ! ] Pulse fault detected on 'frozen_svc' during 5s soak)
+================================================================================
+SUMMARY: 8 passed, 0 failed (mode=unshare)
+================================================================================

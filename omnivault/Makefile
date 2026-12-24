@@ -399,12 +399,37 @@ echelon-init: libarchutils.a $(ECHELON_C_OBJS) $(ECHELON_CXX_OBJS)
 	@printf "$(C_CYAN)$(C_BOLD)==> Compiling lean Echelon /INIT core modules (Solarus + Titan + Layer 0)...$(C_RESET)\n"
 	@printf "$(C_GREEN)==> Echelon /INIT objects verified cleanly (zero external compression libs, -pthread only).$(C_RESET)\n"
 
-test-titan-dag: libarchutils.a omni_spawn.c omni_titan.cc test_titan_dag.cc omni_echelon_shm.h
+# --- STANDALONE ECHELON /INIT BINARY (-DECHELON_STANDALONE, GOLD PERSONALITY, ZERO PKG BLOAT) ---
+ECHELON_STANDALONE_C_SOURCES   = echelon_main.c $(ECHELON_C_SOURCES)
+ECHELON_STANDALONE_C_OBJS      = $(ECHELON_STANDALONE_C_SOURCES:.c=.echs.o)
+ECHELON_STANDALONE_CXX_OBJS    = $(ECHELON_CXX_SOURCES:.cc=.echs.o)
+
+%.echs.o: %.c omni_echelon_branding.h omni_echelon_shm.h
+	@$(CC) $(CFLAGS) -DECHELON_STANDALONE -c $< -o $@
+
+%.echs.o: %.cc omni_echelon_branding.h omni_echelon_shm.h
+	@$(CXX) $(CXXFLAGS) -DECHELON_STANDALONE -c $< -o $@
+
+echelon-standalone: libarchutils.a $(ECHELON_STANDALONE_C_OBJS) $(ECHELON_STANDALONE_CXX_OBJS)
+	@mkdir -p $(INSTALL_DIR)/sbin
+	@printf "$(C_YELLOW)$(C_BOLD)==> Linking standalone Echelon /INIT binary (-DECHELON_STANDALONE, zero pkg bloat)...$(C_RESET)\n"
+	@$(CXX) $(ECHELON_STANDALONE_C_OBJS) $(ECHELON_STANDALONE_CXX_OBJS) libarchutils.a $(LDFLAGS) -o $(INSTALL_DIR)/sbin/echelon
+	@ln -sf echelon $(INSTALL_DIR)/sbin/init
+	@ln -sf echelon $(INSTALL_DIR)/sbin/echelond
+	@ln -sf echelon $(INSTALL_DIR)/sbin/echctl
+	@ln -sf echelon $(INSTALL_DIR)/sbin/service
+	@printf "$(C_GREEN)==> Standalone Echelon built cleanly at $(INSTALL_DIR)/sbin/echelon (+ init/echelond/echctl/service symlinks).$(C_RESET)\n"
+
+test-titan-dag: libarchutils.a omni_spawn.c omni_titan.cc test_titan_dag.cc omni_echelon_shm.h omni_echelon_branding.h
 	@printf "$(C_CYAN)$(C_BOLD)==> Building & running Titan DAG / FSM / A-B SHM unit test suite...$(C_RESET)\n"
 	@$(CC) -std=c89 -Wall -Wextra -Wpedantic -D_GNU_SOURCE -D_XOPEN_SOURCE=700 -c omni_spawn.c -o omni_spawn.test.o
 	@$(CXX) -std=c++20 -Wall -Wextra -fno-exceptions -fno-rtti -DECHELON_UNIT_TEST -O2 test_titan_dag.cc omni_spawn.test.o libarchutils.a -pthread -o test_titan_dag
 	@./test_titan_dag
 	@rm -f test_titan_dag omni_spawn.test.o
+
+test-precise-failure: echelon-standalone test_precise_failure.sh
+	@printf "$(C_YELLOW)$(C_BOLD)==> Running Echelon Precise Failure fault-injection suite (PF-01 .. PF-08)...$(C_RESET)\n"
+	@bash ./test_precise_failure.sh
 
 # --- CLEANUP & UNINSTALL TARGETS ---
 clean:
@@ -445,4 +470,4 @@ runas:
 runepkg-clean:
 	@$(MAKE) -f Makefile.runepkg clean
 
-.PHONY: all compile binary shared applets applets-links standalone standalone-execs pgo pgo-binary bolt analyze clean clean-all install uninstall libarchutils.a arch-utils audit-layer0 test-layer0 test-zstd-real echelon-init test-titan-dag runepkg runepkg-all runas runepkg-clean
+.PHONY: all compile binary shared applets applets-links standalone standalone-execs pgo pgo-binary bolt analyze clean clean-all install uninstall libarchutils.a arch-utils audit-layer0 test-layer0 test-zstd-real echelon-init echelon-standalone test-titan-dag test-precise-failure runepkg runepkg-all runas runepkg-clean

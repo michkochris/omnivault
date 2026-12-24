@@ -172,6 +172,7 @@
 #include "omni_spawn.h"
 #include "omni_event_loop.h"
 #include "omni_echelon_shm.h"
+#include "omni_echelon_branding.h"
 
 /* C89 -> C++20 FFI entry point (defined in omni_titan.cc) */
 extern int omni_titan_daemon(int ipc_fd, int recover_mode);
@@ -191,8 +192,8 @@ extern int omni_titan_daemon(int ipc_fd, int recover_mode);
 #define VFS_TMPFS_MAGIC        0x01021994L
 #define VFS_CGROUP2_MAGIC      0x63677270L
 
-/* PID 1 FD-store capacity & RLIMIT_NOFILE target (Guardrail #2) */
-#define SOLARIS_FD_STORE_CAP   (ECHELON_MAX_SERVICES * 2)
+/* PID 1 FD-store capacity (READY + LISTEN + WATCHDOG) & RLIMIT_NOFILE target */
+#define SOLARIS_FD_STORE_CAP   (ECHELON_MAX_SERVICES * 3)
 #define SOLARIS_NOFILE_TARGET  8192UL
 #define SOLARIS_NOFILE_FALLBK  4096UL
 #define SHUTDOWN_DRAIN_MAX_MS  5000L
@@ -444,54 +445,104 @@ static void open_watchdog(void) {
 /* -------------------------------------------------------------------------- */
 
 static void write_solaris_banner(void) {
-    const char *c_hi  = "\033[1;36m";
-    const char *c_dim = "\033[0;36m";
-    const char *c_rst = "\033[0m";
+    ech_ui_style_t st;
+    st = ech_detect_style(1);
 
-    write_str(1, "  ");
-    write_str(1, c_hi);
-    write_str(1, "┌─────┐");
-    write_str(1, c_rst);
-    write_str(1, "   omnivault v1.0.0-NOS /INIT\n");
+    if (st.standalone) {
+        char title[192];
+        const char *c_gold = st.use_color ? ECH_GOLD   : "";
+        const char *c_org  = st.use_color ? ECH_ORANGE : "";
+        const char *c_dim  = st.use_color ? ECH_DIM    : "";
+        const char *c_rst  = st.use_color ? ECH_RST    : "";
 
-    write_str(1, " ");
-    write_str(1, c_hi);
-    write_str(1, "/");
-    write_str(1, c_dim);
-    write_str(1, "│");
-    write_str(1, c_hi);
-    write_str(1, "    /│");
-    write_str(1, c_rst);
-    write_str(1, "   Solarus (C89 PID 1) + Titan (C++20)\n");
+        ech_fmt_title_line(title, sizeof(title), &st,
+                           "ECHELON /INIT — Solarus (C89 PID 1) + Titan (C++20)", 0);
+        write_str(1, title);
+        write_str(1, "\n");
+        write_str(1, c_org);
+        write_str(1, "  ------------------------------------------------------------\n");
+        write_str(1, c_rst);
+        write_str(1, c_gold);
+        write_str(1, "  Metal Floor : ");
+        write_str(1, c_rst);
+        write_str(1, "Pure ANSI C89 (zero-heap HFSM, signalfd + epoll)\n");
+        write_str(1, c_gold);
+        write_str(1, "  Supervisor  : ");
+        write_str(1, c_rst);
+        write_str(1, "Titan C++20 DAG / A-B state.shm v2 / cgroup v2\n");
+        write_str(1, c_dim);
+        write_str(1, "  IPC Bus     : OMNI-SPEECH (AF_UNIX) // GPLv3\n");
+        write_str(1, c_rst);
+    } else {
+        const char *c_hi  = st.use_color ? ECH_CYAN_BOLD : "";
+        const char *c_dim = st.use_color ? ECH_CYAN_DIM  : "";
+        const char *c_rst = st.use_color ? ECH_RST       : "";
 
-    write_str(1, c_hi);
-    write_str(1, "┌─────┐ │");
-    write_str(1, c_rst);
-    write_str(1, "   OMNI-SPEECH (AF_UNIX) // GPLv3\n");
+        write_str(1, "  ");
+        write_str(1, c_hi);
+        write_str(1, "┌─────┐");
+        write_str(1, c_rst);
+        write_str(1, "   omnivault v1.0.0-NOS /INIT\n");
 
-    write_str(1, c_hi);
-    write_str(1, "│     │/");
-    write_str(1, c_rst);
-    write_str(1, "    Clang LTO / PGO / BOLT\n");
+        write_str(1, " ");
+        write_str(1, c_hi);
+        write_str(1, "/");
+        write_str(1, c_dim);
+        write_str(1, "│");
+        write_str(1, c_hi);
+        write_str(1, "    /│");
+        write_str(1, c_rst);
+        write_str(1, "   Solarus (C89 PID 1) + Titan (C++20)\n");
 
-    write_str(1, c_hi);
-    write_str(1, "└─────┘");
-    write_str(1, c_rst);
-    write_str(1, "     GCC LTO / IPA-PTA / PGO\n");
+        write_str(1, c_hi);
+        write_str(1, "┌─────┐ │");
+        write_str(1, c_rst);
+        write_str(1, "   OMNI-SPEECH (AF_UNIX) // GPLv3\n");
+
+        write_str(1, c_hi);
+        write_str(1, "│     │/");
+        write_str(1, c_rst);
+        write_str(1, "    Clang LTO / PGO / BOLT\n");
+
+        write_str(1, c_hi);
+        write_str(1, "└─────┘");
+        write_str(1, c_rst);
+        write_str(1, "     GCC LTO / IPA-PTA / PGO\n");
+    }
 }
 
 static void log_mount_progress(const char *target, int status) {
-    const char *c_arrow = "\033[1;36m-->\033[0m";
-    const char *c_bold  = "\033[1m";
-    const char *c_rst   = "\033[0m";
+    ech_ui_style_t st;
+    const char *c_arrow;
+    const char *c_bold;
+    const char *c_ok;
+    const char *c_mnt;
+    const char *c_fail;
+    const char *c_rst;
     size_t len;
     size_t target_col;
     size_t i;
 
+    st         = ech_detect_style(1);
     target_col = 38;
+    c_bold     = st.use_color ? ECH_BOLD : "";
+    c_rst      = st.use_color ? ECH_RST  : "";
+    if (st.standalone) {
+        c_arrow = st.use_color ? ECH_ORANGE      : "";
+        c_ok    = st.use_color ? ECH_GOLD        : "";
+        c_mnt   = st.use_color ? ECH_ORANGE      : "";
+        c_fail  = st.use_color ? ECH_YELLOW_BOLD : "";
+    } else {
+        c_arrow = st.use_color ? ECH_CYAN_BOLD   : "";
+        c_ok    = st.use_color ? ECH_GREEN_BOLD  : "";
+        c_mnt   = st.use_color ? ECH_BLUE_BOLD   : "";
+        c_fail  = st.use_color ? ECH_RED_BOLD    : "";
+    }
 
     write_str(1, "  ");
     write_str(1, c_arrow);
+    write_str(1, "-->");
+    write_str(1, c_rst);
     write_str(1, " Mounting ");
     write_str(1, c_bold);
     write_str(1, target ? target : "");
@@ -507,11 +558,20 @@ static void log_mount_progress(const char *target, int status) {
     write_str(1, " ");
 
     if (status == 0) {
-        write_str(1, "\033[1;32m[  OK  ]\033[0m\n");
+        write_str(1, c_ok);
+        write_str(1, "[  OK  ]");
+        write_str(1, c_rst);
+        write_str(1, "\n");
     } else if (status == 1) {
-        write_str(1, "\033[1;34m[MOUNTED]\033[0m\n");
+        write_str(1, c_mnt);
+        write_str(1, "[MOUNTED]");
+        write_str(1, c_rst);
+        write_str(1, "\n");
     } else {
-        write_str(1, "\033[1;31m[FAILED ]\033[0m\n");
+        write_str(1, c_fail);
+        write_str(1, "[ ! ] FAILED");
+        write_str(1, c_rst);
+        write_str(1, "\n");
     }
 }
 
@@ -593,6 +653,19 @@ static int verify_and_mount_vfs(int is_pid1) {
                         MS_NOSUID | MS_NODEV, "mode=0755",
                         VFS_TMPFS_MAGIC) < 0 && is_pid1) {
         failures++;
+    }
+
+    /* PF-02 resilience: if /run is already mounted read-only (EROFS), overlay a writable tmpfs */
+    if (access("/run", W_OK) != 0 && errno == EROFS) {
+        write_str(2, "[ ! ] [Echelon /INIT] /run is read-only (EROFS) -- mounting fallback tmpfs\n");
+        if (mount("tmpfs", "/run", "tmpfs",
+                  MS_NOSUID | MS_NODEV, "mode=0755") == 0 ||
+            mount(NULL, "/run", NULL,
+                  MS_REMOUNT | MS_NOSUID | MS_NODEV, "mode=0755") == 0) {
+            write_str(2, "  --> Fallback /run tmpfs ........... [MOUNTED]\n");
+        } else {
+            write_str(2, "[ ! ] [Echelon /INIT] Fallback tmpfs on /run denied (continuing degraded)\n");
+        }
     }
 
     if (!g_vfs_logged) {
@@ -1808,6 +1881,17 @@ int omni_solaris_main(int argc, char **argv) {
         } else {
             write_str(1, "[Echelon /INIT] Running in non-PID 1 test mode.\n");
         }
+        {
+            ech_ui_style_t bst;
+            bst = ech_detect_style(1);
+            if (bst.standalone) {
+                char foot[160];
+                ech_fmt_nominal_footer(foot, sizeof(foot), &bst,
+                                       "Stage 0 Metal Floor nominal; handing off to Titan");
+                write_str(1, foot);
+                write_str(1, "\n");
+            }
+        }
         hfsm_transition(&sm, SUPER_ACTIVE_CYCLE, SUB_S0_NOMINAL);
     }
 
@@ -1936,10 +2020,17 @@ int omni_solaris_main(int argc, char **argv) {
         sync();
         mount(NULL, "/", NULL, MS_REMOUNT | MS_RDONLY, NULL);
 
-        if (sm.shutdown_mode == 2) {
-            reboot(RB_AUTOBOOT);
-        } else {
-            reboot(RB_POWER_OFF);
+        {
+            int rrc;
+            if (sm.shutdown_mode == 2) {
+                rrc = reboot(RB_AUTOBOOT);
+            } else {
+                rrc = reboot(RB_POWER_OFF);
+            }
+            /* Unprivileged PID namespace / container: clean exit after Stage D drain */
+            if (rrc < 0 && errno == EPERM) {
+                return 0;
+            }
         }
 
         for (;;) {

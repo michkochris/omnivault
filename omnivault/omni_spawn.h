@@ -43,9 +43,18 @@ typedef struct omni_spawn_opts {
     int                pass_listen_fd; /* 1 = dup2(listen_fd_src->listen_fd_dst)*/
     int                listen_fd_src;  /* Pre-bound socket activation FD        */
     int                listen_fd_dst;  /* Target FD inside child (e.g. 3 or 5)  */
-    int                pass_log_fd;    /* 1 = wire log_fd_src to stdout/stderr  */
-    int                log_fd_src;     /* Write end of log pipe                 */
+    int                pass_log_fd;       /* 1 = wire log_fd_src to stdout/stderr  */
+    int                log_fd_src;        /* Write end of log pipe                 */
+    int                pass_watchdog_fd;  /* 1 = dup2(watchdog_fd_src->dst)        */
+    int                watchdog_fd_src;   /* Write end of watchdog heartbeat pipe  */
+    int                watchdog_fd_dst;   /* Target FD inside child (e.g. 3..64)   */
 } omni_spawn_opts_t;
+
+typedef struct omni_cgroup_limits {
+    const char        *memory_max; /* Written to memory.max (optional) */
+    const char        *cpu_max;    /* Written to cpu.max    (optional) */
+    const char        *pids_max;   /* Written to pids.max   (optional) */
+} omni_cgroup_limits_t;
 
 typedef struct omni_spawn_result {
     pid_t pid;      /* Child PID (> 0 on success)                    */
@@ -56,7 +65,10 @@ typedef struct omni_spawn_result {
 /* Spawns child cleanly via clone3(CLONE_INTO_CGROUP) without CLONE_VM (or fork fallback). */
 int omni_spawn_exec(const omni_spawn_opts_t *opts, omni_spawn_result_t *out);
 
-/* Prepares a cgroup2 leaf directory with rmdir()+mkdir() recycling (torvalds/linux@8e35992). */
+/* Prepares a cgroup2 leaf directory with memory.max / cpu.max / pids.max limits. */
+int omni_cgroup_prepare_limits(const char *cgroup_dir, const omni_cgroup_limits_t *limits);
+
+/* Backward-compatible cgroup2 helper (memory.max only). */
 int omni_cgroup_prepare(const char *cgroup_dir, const char *memory_max);
 
 /* Kills any remaining procs in cgroup2 leaf (if cgroup.procs non-empty) and recycles dir. */

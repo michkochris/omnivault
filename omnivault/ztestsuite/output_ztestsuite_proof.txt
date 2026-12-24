@@ -3794,3 +3794,590 @@ runas: ELF 64-bit LSB pie executable, x86-64, version 1 (GNU/Linux), dynamically
  All 55 Applets Dispatch & Function Cleanly with ZERO External Dependencies.
  Proof File Written to: /home/michkochris/omnivault/omnivault/ztestsuite/output_ztestsuite_proof.txt
 ==============================================================================
+==============================================================================
+ OMNIVAULT SOVEREIGN 55-APPLET & LAYER 0 VERIFICATION PROOF
+ Timestamp: Thu Dec 24 01:34:11 AM UTC 2026
+ Host Kernel: Linux 6.18.58.1-microsoft-standard-WSL2
+ Architecture: x86_64
+==============================================================================
+
+[PHASE 1] Building and Auditing Layer 0 Foundation (libarchutils.a)...
+[1;36m[1m==> Archiving standalone Layer 0 foundation (libarchutils.a via gcc-ar)...[0m
+[1;32m==> libarchutils.a built cleanly (pure ANSI C89, TOOLCHAIN=gcc, zero external libs).[0m
+[1;36m[1m==> Auditing libarchutils.a undefined symbols (nm -u)...[0m
+calloc
+chmod
+chown
+close
+closedir
+connect
+__ctype_b_loc
+__ctype_tolower_loc
+__errno_location
+fchmod
+fclose
+fcntl
+ferror
+fflush
+fgets
+fileno
+fopen
+fprintf
+fputs
+fread
+free
+freeaddrinfo
+fseek
+fstat
+fsync
+ftell
+futimens
+fwrite
+getaddrinfo
+getcwd
+getenv
+geteuid
+getpid
+getsockopt
+_GLOBAL_OFFSET_TABLE_
+isatty
+lchown
+link
+lseek
+lstat
+malloc
+memcmp
+memcpy
+memmove
+memset
+mkdir
+mmap
+munmap
+open
+opendir
+poll
+printf
+pthread_create
+pthread_join
+pthread_mutex_destroy
+pthread_mutex_init
+pthread_mutex_lock
+pthread_mutex_unlock
+puts
+qsort
+read
+readdir
+readlink
+realloc
+recv
+rename
+rewind
+rmdir
+send
+setrlimit
+snprintf
+socket
+sprintf
+stat
+stderr
+stdout
+strchr
+strcmp
+strcpy
+strlen
+strncmp
+strncpy
+strnlen
+strrchr
+strstr
+strtol
+strtoul
+symlink
+time
+unlink
+unsetenv
+utimensat
+vfprintf
+vsnprintf
+write
+__xpg_basename
+[1;32m==> AUDIT PASSED: Zero external compression libs, zero extern global leaks![0m
+[1;36m[1m==> Building & running Layer 0 standalone test suite (test_layer0)...[0m
+ALL 29 LAYER 0 ARCH-UTILS TESTS PASSED (TRI-DISTRO DEB + RPM + ARCH/ALPM + UNIFIED AUTOCOMPLETE VERIFIED)
+
+[PHASE 1.1] Verifying GCC & Clang Multi-Toolchain Master Binary Builds...
+[1;36m[1m==> [Sci-Fi Sovereign] Symmetrical Two-Column Build Dashboard (gcc / gcc + g++)[0m
+[1;34m[1m  [COLUMN A (27 modules)]                  [1;35m[1m[COLUMN B (49 modules)][0m
+[1;36m---------------------------------------------------------------------------[0m
+[1;34mCC   omni_core.c                      [0m [1;34mCC   utility_antimatter.c[0m
+[1;34mCC   omni_cli.c                       [0m [1;34mCC   utility_defensive.c[0m
+[1;34mCC   omni_solaris.c                   [0m [1;34mCC   utility_utilities.c[0m
+[1;34mCC   omni_orbit.c                     [0m [1;34mCC   utility_exec.c[0m
+[1;34mCC   omni_vanguard.c                  [0m [1;34mCC   utility_config.c[0m
+[1;34mCC   omni_vector.c                    [0m [1;34mCC   utility_state.c[0m
+[1;34mCC   omni_matrix.c                    [0m [1;34mCC   utility_stream.c[0m
+[1;34mCC   utility_truematter.c             [0m [1;34mCC   utility_http_fsm.c[0m
+[1;34mCC   utility_rawmatter.c              [0m [1;34mCC   utility_net.c[0m
+[1;34mCC   utility_neomatter.c              [0m [1;34mCC   utility_h2.c[0m
+[1;34mCC   utility_voidmatter.c             [0m [1;34mCC   utility_h3.c[0m
+[1;34mCC   utility_mirrormatter.c           [0m [1;34mCC   utility_deflate.c[0m
+[1;34mCC   utility_spinmatter.c             [0m [1;34mCC   utility_xz.c[0m
+[1;34mCC   utility_darkmatter.c             [0m [1;34mCC   utility_zstd.c[0m
+[1;34mCC   utility_fluxmatter.c             [0m [1;34mCC   utility_cpio.c[0m
+[1;34mCC   utility_oddmatter.c              [0m [1;34mCC   utility_tri_pkg.c[0m
+[1;34mCC   utility_submatter.c              [0m [1;34mCC   utility_tri_pkg_deb.c[0m
+[1;34mCC   utility_exomatter.c              [0m [1;34mCC   utility_tri_pkg_rpm.c[0m
+[1;34mCC   utility_digestion.c              [0m [1;34mCC   utility_tri_pkg_alpm.c[0m
+[1;34mCC   utility_redmatter.c              [0m [1;34mCC   utility_tls13.c[0m
+[1;34mCC   utility_protomatter.c            [0m [1;34mCC   runepkg_config.c[0m
+[1;34mCC   utility_graymatter.c             [0m [1;34mCC   utility_host.c[0m
+[1;34mCC   utility_nullmatter.c             [0m [1;34mCC   runepkg_storage.c[0m
+[1;34mCC   utility_psychic.c                [0m [1;34mCC   utility_hashtable.c[0m
+[1;34mCC   omni_beacon.c                    [0m [1;34mCC   utility_package.c[0m
+[1;34mCC   omni_http_fsm.c                  [0m [1;34mCC   runepkg_completion.c[0m
+[1;34mCC   omni_stream.c                    [0m [1;34mCC   runepkg_state.c[0m
+                                      [0m [1;34mCC   runepkg_handle.c[0m
+                                      [0m [1;34mCC   runepkg_crypto.c[0m
+                                      [0m [1;34mCC   runepkg_install.c[0m
+                                      [0m [1;34mCC   runepkg_cli.c[0m
+                                      [0m [1;34mCC   util_dvf_cli.c[0m
+                                      [0m [1;34mCC   util_dvf_auto.c[0m
+                                      [0m [1;34mCC   util_dvf_config.c[0m
+                                      [0m [1;34mCC   util_dvf_db.c[0m
+                                      [0m [1;34mCC   util_dvf_fsm.c[0m
+                                      [0m [1;34mCC   util_dvf_rpm.c[0m
+                                      [0m [1;34mCC   omni_ipc.c[0m
+                                      [0m [1;34mCC   omni_broker.c[0m
+                                      [0m [1;34mCC   omni_spawn.c[0m
+                                      [0m [1;34mCC   omni_event_loop.c[0m
+                                      [0m [1;35mCXX  omni_nebula.cc[0m
+                                      [0m [1;35mCXX  omni_pulsar.cc[0m
+                                      [0m [1;35mCXX  omni_quasar.cc[0m
+                                      [0m [1;35mCXX  omni_horizon.cc[0m
+                                      [0m [1;35mCXX  omni_ion.cc[0m
+                                      [0m [1;35mCXX  omni_titan.cc[0m
+                                      [0m [1;35mCXX  omni_index.cc[0m
+                                      [0m [1;35mCXX  omni_tui.cc[0m
+[1;32m[1m==> Perfectly symmetrical two-column parallel compilation completed successfully![0m
+[1;36m[1m==> Linking master multi-call binary (omnivault)...[0m
+[1;36m[1m==> Linking shared systems library (libomnivault.so)...[0m
+make: Nothing to be done for 'binary'.
+make: Nothing to be done for 'shared'.
+
+[PHASE 1.2] Verifying Two-Tier RunePKG & Companion Runas Builds...
+[1;33mCleaning up build artifacts and unearthed runes...[0m
+[1;32m🧹 Clean complete. The forge is reset.[0m
+[1m[1;36m--------------------------------------------------------[0m
+[1m[1;36m  Unearthing Runes: Compiling runepkg v1.0.4[0m
+[1m[1;36m--------------------------------------------------------[0m
+  Toolchain:  [1;36mgcc (cc)[0m | Layer 0: .
+  Build Mode: [1;34mTier 1 Core (Pure ANSI C89)[0m
+
+  [1;36m[layer0][0m  Compiling arch-utils: utility_config.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_state.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_stream.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_http_fsm.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_net.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_h2.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_h3.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_cpio.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_tri_pkg.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_tri_pkg_deb.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_tri_pkg_rpm.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_tri_pkg_alpm.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_digestion.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_defensive.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_host.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_antimatter.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_deflate.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_xz.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_zstd.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_truematter.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_rawmatter.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_neomatter.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_voidmatter.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_mirrormatter.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_spinmatter.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_darkmatter.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_fluxmatter.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_oddmatter.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_submatter.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_exomatter.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_nullmatter.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_tls13.c
+  [1;36m[archive][0m Creating Layer 0 Archive: libarchutils.a
+make: llvm-ar: No such file or directory
+make: *** [Makefile.runepkg:164: libarchutils.a] Error 127
+==============================================================================
+ OMNIVAULT SOVEREIGN 55-APPLET & LAYER 0 VERIFICATION PROOF
+ Timestamp: Thu Dec 24 01:37:41 AM UTC 2026
+ Host Kernel: Linux 6.18.58.1-microsoft-standard-WSL2
+ Architecture: x86_64
+==============================================================================
+
+[PHASE 1] Building and Auditing Layer 0 Foundation (libarchutils.a)...
+[1;36m[1m==> Archiving standalone Layer 0 foundation (libarchutils.a via llvm-ar)...[0m
+[1;32m==> libarchutils.a built cleanly (pure ANSI C89, TOOLCHAIN=clang, zero external libs).[0m
+[1;36m[1m==> Auditing libarchutils.a undefined symbols (nm -u)...[0m
+calloc
+chmod
+chown
+close
+closedir
+connect
+__ctype_b_loc
+__ctype_tolower_loc
+__errno_location
+fchmod
+fclose
+fcntl
+ferror
+fflush
+fgets
+fileno
+fopen
+fprintf
+fputs
+fread
+free
+freeaddrinfo
+fseek
+fstat
+fsync
+ftell
+futimens
+fwrite
+getaddrinfo
+getcwd
+getenv
+geteuid
+getpid
+getsockopt
+isatty
+lchown
+link
+lseek
+lstat
+malloc
+memcmp
+memcpy
+memmove
+memset
+mkdir
+mmap
+munmap
+open
+opendir
+poll
+printf
+pthread_create
+pthread_join
+pthread_mutex_destroy
+pthread_mutex_init
+pthread_mutex_lock
+pthread_mutex_unlock
+puts
+qsort
+read
+readdir
+readlink
+realloc
+recv
+rename
+rewind
+rmdir
+send
+setrlimit
+snprintf
+socket
+sprintf
+stat
+stderr
+stdout
+strchr
+strcmp
+strcpy
+strlen
+strncmp
+strncpy
+strnlen
+strrchr
+strstr
+strtol
+strtoul
+symlink
+time
+unlink
+unsetenv
+utimensat
+vfprintf
+vsnprintf
+write
+__xpg_basename
+[1;32m==> AUDIT PASSED: Zero external compression libs, zero extern global leaks![0m
+[1;36m[1m==> Building & running Layer 0 standalone test suite (test_layer0)...[0m
+ALL 29 LAYER 0 ARCH-UTILS TESTS PASSED (TRI-DISTRO DEB + RPM + ARCH/ALPM + UNIFIED AUTOCOMPLETE VERIFIED)
+
+[PHASE 1.1] Verifying GCC & Clang Multi-Toolchain Master Binary Builds...
+[1;36m[1m==> [Sci-Fi Sovereign] Symmetrical Two-Column Build Dashboard (gcc / gcc + g++)[0m
+[1;34m[1m  [COLUMN A (27 modules)]                  [1;35m[1m[COLUMN B (49 modules)][0m
+[1;36m---------------------------------------------------------------------------[0m
+[1;34mCC   omni_core.c                      [0m [1;34mCC   utility_antimatter.c[0m
+[1;34mCC   omni_cli.c                       [0m [1;34mCC   utility_defensive.c[0m
+[1;34mCC   omni_solaris.c                   [0m [1;34mCC   utility_utilities.c[0m
+[1;34mCC   omni_orbit.c                     [0m [1;34mCC   utility_exec.c[0m
+[1;34mCC   omni_vanguard.c                  [0m [1;34mCC   utility_config.c[0m
+[1;34mCC   omni_vector.c                    [0m [1;34mCC   utility_state.c[0m
+[1;34mCC   omni_matrix.c                    [0m [1;34mCC   utility_stream.c[0m
+[1;34mCC   utility_truematter.c             [0m [1;34mCC   utility_http_fsm.c[0m
+[1;34mCC   utility_rawmatter.c              [0m [1;34mCC   utility_net.c[0m
+[1;34mCC   utility_neomatter.c              [0m [1;34mCC   utility_h2.c[0m
+[1;34mCC   utility_voidmatter.c             [0m [1;34mCC   utility_h3.c[0m
+[1;34mCC   utility_mirrormatter.c           [0m [1;34mCC   utility_deflate.c[0m
+[1;34mCC   utility_spinmatter.c             [0m [1;34mCC   utility_xz.c[0m
+[1;34mCC   utility_darkmatter.c             [0m [1;34mCC   utility_zstd.c[0m
+[1;34mCC   utility_fluxmatter.c             [0m [1;34mCC   utility_cpio.c[0m
+[1;34mCC   utility_oddmatter.c              [0m [1;34mCC   utility_tri_pkg.c[0m
+[1;34mCC   utility_submatter.c              [0m [1;34mCC   utility_tri_pkg_deb.c[0m
+[1;34mCC   utility_exomatter.c              [0m [1;34mCC   utility_tri_pkg_rpm.c[0m
+[1;34mCC   utility_digestion.c              [0m [1;34mCC   utility_tri_pkg_alpm.c[0m
+[1;34mCC   utility_redmatter.c              [0m [1;34mCC   utility_tls13.c[0m
+[1;34mCC   utility_protomatter.c            [0m [1;34mCC   runepkg_config.c[0m
+[1;34mCC   utility_graymatter.c             [0m [1;34mCC   utility_host.c[0m
+[1;34mCC   utility_nullmatter.c             [0m [1;34mCC   runepkg_storage.c[0m
+[1;34mCC   utility_psychic.c                [0m [1;34mCC   utility_hashtable.c[0m
+[1;34mCC   omni_beacon.c                    [0m [1;34mCC   utility_package.c[0m
+[1;34mCC   omni_http_fsm.c                  [0m [1;34mCC   runepkg_completion.c[0m
+[1;34mCC   omni_stream.c                    [0m [1;34mCC   runepkg_state.c[0m
+                                      [0m [1;34mCC   runepkg_handle.c[0m
+                                      [0m [1;34mCC   runepkg_crypto.c[0m
+                                      [0m [1;34mCC   runepkg_install.c[0m
+                                      [0m [1;34mCC   runepkg_cli.c[0m
+                                      [0m [1;34mCC   util_dvf_cli.c[0m
+                                      [0m [1;34mCC   util_dvf_auto.c[0m
+                                      [0m [1;34mCC   util_dvf_config.c[0m
+                                      [0m [1;34mCC   util_dvf_db.c[0m
+                                      [0m [1;34mCC   util_dvf_fsm.c[0m
+                                      [0m [1;34mCC   util_dvf_rpm.c[0m
+                                      [0m [1;34mCC   omni_ipc.c[0m
+                                      [0m [1;34mCC   omni_broker.c[0m
+                                      [0m [1;34mCC   omni_spawn.c[0m
+                                      [0m [1;34mCC   omni_event_loop.c[0m
+                                      [0m [1;35mCXX  omni_nebula.cc[0m
+                                      [0m [1;35mCXX  omni_pulsar.cc[0m
+                                      [0m [1;35mCXX  omni_quasar.cc[0m
+                                      [0m [1;35mCXX  omni_horizon.cc[0m
+                                      [0m [1;35mCXX  omni_ion.cc[0m
+                                      [0m [1;35mCXX  omni_titan.cc[0m
+                                      [0m [1;35mCXX  omni_index.cc[0m
+                                      [0m [1;35mCXX  omni_tui.cc[0m
+[1;32m[1m==> Perfectly symmetrical two-column parallel compilation completed successfully![0m
+[1;36m[1m==> Linking master multi-call binary (omnivault)...[0m
+[1;36m[1m==> Linking shared systems library (libomnivault.so)...[0m
+make: Nothing to be done for 'binary'.
+make: Nothing to be done for 'shared'.
+
+[PHASE 1.2] Verifying Two-Tier RunePKG & Companion Runas Builds...
+[1;33mCleaning up build artifacts and unearthed runes...[0m
+[1;32m🧹 Clean complete. The forge is reset.[0m
+[1m[1;36m--------------------------------------------------------[0m
+[1m[1;36m  Unearthing Runes: Compiling runepkg v1.0.4[0m
+[1m[1;36m--------------------------------------------------------[0m
+  Toolchain:  [1;36mclang (cc)[0m | Layer 0: .
+  Build Mode: [1;34mTier 1 Core (Pure ANSI C89)[0m
+
+  [1;36m[layer0][0m  Compiling arch-utils: utility_config.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_state.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_stream.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_http_fsm.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_net.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_h2.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_h3.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_cpio.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_tri_pkg.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_tri_pkg_deb.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_tri_pkg_rpm.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_tri_pkg_alpm.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_digestion.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_defensive.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_host.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_antimatter.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_deflate.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_xz.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_zstd.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_truematter.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_rawmatter.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_neomatter.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_voidmatter.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_mirrormatter.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_spinmatter.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_darkmatter.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_fluxmatter.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_oddmatter.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_submatter.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_exomatter.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_nullmatter.c
+  [1;36m[layer0][0m  Compiling arch-utils: utility_tls13.c
+  [1;36m[archive][0m Creating Layer 0 Archive: libarchutils.a
+  [1;36m[layer0][0m  Compiling arch-utils support (C89): utility_utilities.c
+  [1;36m[layer0][0m  Compiling arch-utils support (C89): utility_exec.c
+  [1;36m[layer0][0m  Compiling arch-utils support (C89): utility_hashtable.c
+  [1;36m[layer0][0m  Compiling arch-utils support (C89): utility_package.c
+  [1;36m[layer0][0m  Compiling arch-utils support (C89): utility_tri_pkg_dep.c
+  [1;36m[layer0][0m  Compiling arch-utils support (C89): utility_psychic.c
+  [1;36m[layer0][0m  Compiling arch-utils support (C89): utility_redmatter.c
+  [1;36m[layer0][0m  Compiling arch-utils support (C89): utility_protomatter.c
+  [1;36m[layer0][0m  Compiling arch-utils support (C89): utility_graymatter.c
+  [1;34m[forge][0m   Compiling C Rune: runepkg_cli.c
+  [1;34m[forge][0m   Compiling C Rune: runepkg_config.c
+  [1;34m[forge][0m   Compiling C Rune: runepkg_storage.c
+  [1;34m[forge][0m   Compiling C Rune: runepkg_state.c
+  [1;34m[forge][0m   Compiling C Rune: runepkg_completion.c
+  [1;34m[forge][0m   Compiling C Rune: runepkg_handle.c
+  [1;34m[forge][0m   Compiling C Rune: runepkg_install.c
+  [1;34m[forge][0m   Compiling C Rune: runepkg_crypto.c
+  [1;34m[forge][0m   Compiling C Rune: runepkg_host.c
+  [1;32m[link][0m    Linking binary: runepkg
+[1m[1;32m⚡ runepkg Tier 1 core build complete: runepkg[0m
+[1m[1;36m--------------------------------------------------------[0m
+[1m[1;36m  Unearthing Runes: Compiling runepkg v1.0.4[0m
+[1m[1;36m--------------------------------------------------------[0m
+  Toolchain:  [1;36mclang (cc / g++)[0m | Layer 0: .
+  Build Mode: [1;35mTier 2 Extended (C++20 FFI + runas)[0m
+
+  [1;36m[layer0][0m  Compiling arch-utils support (FFI): utility_utilities.c
+  [1;36m[layer0][0m  Compiling arch-utils support (FFI): utility_exec.c
+  [1;36m[layer0][0m  Compiling arch-utils support (FFI): utility_hashtable.c
+  [1;36m[layer0][0m  Compiling arch-utils support (FFI): utility_package.c
+  [1;36m[layer0][0m  Compiling arch-utils support (FFI): utility_tri_pkg_dep.c
+  [1;36m[layer0][0m  Compiling arch-utils support (FFI): utility_psychic.c
+  [1;36m[layer0][0m  Compiling arch-utils support (FFI): utility_redmatter.c
+  [1;36m[layer0][0m  Compiling arch-utils support (FFI): utility_protomatter.c
+  [1;36m[layer0][0m  Compiling arch-utils support (FFI): utility_graymatter.c
+  [1;34m[forge][0m   Compiling C Rune: runepkg_cli.c
+  [1;34m[forge][0m   Compiling C Rune: runepkg_config.c
+  [1;34m[forge][0m   Compiling C Rune: runepkg_storage.c
+  [1;34m[forge][0m   Compiling C Rune: runepkg_state.c
+  [1;34m[forge][0m   Compiling C Rune: runepkg_completion.c
+  [1;34m[forge][0m   Compiling C Rune: runepkg_handle.c
+  [1;34m[forge][0m   Compiling C Rune: runepkg_install.c
+  [1;34m[forge][0m   Compiling C Rune: runepkg_crypto.c
+  [1;34m[forge][0m   Compiling C Rune: runepkg_host.c
+  [1;35m[ritual][0m  Compiling C++ Rune: runepkg_ext_utility.cc
+  [1;35m[ritual][0m  Compiling C++ Rune: runepkg_ext_security.cc
+  [1;35m[ritual][0m  Compiling C++ Rune: runepkg_ext_guard.cc
+  [1;35m[ritual][0m  Compiling C++ Rune: runepkg_ext_multiarch.cc
+  [1;35m[ritual][0m  Compiling C++ Rune: runepkg_ext_building.cc
+  [1;35m[ritual][0m  Compiling C++ Rune: runepkg_ext_resolver.cc
+  [1;35m[ritual][0m  Compiling C++ Rune: runepkg_ext_network.cc
+  [1;32m[link][0m    Linking binary: runepkg
+  [1;35m[ritual][0m  Compiling C++ Rune: runas_main.cc
+  [1;32m[link][0m    Linking binary: runas
+[1m[1;32m⚡ runepkg suite build complete: runepkg runas[0m
+
+[PHASE 1.3] Dynamic Linkage Inspection (ldd / file)...
+--- _install/bin/omnivault ---
+_install/bin/omnivault: ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /lib64/ld-linux-x86-64.so.2, BuildID[sha1]=e1a4f58ac6c2c7b6b42834aa290526cd7729352d, for GNU/Linux 3.2.0, not stripped
+	linux-vdso.so.1 (0x000074f649f9d000)
+	libstdc++.so.6 => /usr/lib/x86_64-linux-gnu/libstdc++.so.6 (0x000074f649a00000)
+	libc.so.6 => /usr/lib/x86_64-linux-gnu/libc.so.6 (0x000074f64980a000)
+	libm.so.6 => /usr/lib/x86_64-linux-gnu/libm.so.6 (0x000074f649d23000)
+	/lib64/ld-linux-x86-64.so.2 (0x000074f649f9f000)
+	libgcc_s.so.1 => /usr/lib/x86_64-linux-gnu/libgcc_s.so.1 (0x000074f649cf5000)
+--- runepkg ---
+runepkg: ELF 64-bit LSB pie executable, x86-64, version 1 (GNU/Linux), dynamically linked, interpreter /lib64/ld-linux-x86-64.so.2, BuildID[sha1]=207121055c6538b6cfdb64bf939ab914d1c4f1fc, for GNU/Linux 3.2.0, not stripped
+	linux-vdso.so.1 (0x000076dd479b2000)
+	libstdc++.so.6 => /usr/lib/x86_64-linux-gnu/libstdc++.so.6 (0x000076dd47200000)
+	libgcc_s.so.1 => /usr/lib/x86_64-linux-gnu/libgcc_s.so.1 (0x000076dd47973000)
+	libc.so.6 => /usr/lib/x86_64-linux-gnu/libc.so.6 (0x000076dd4700a000)
+	libm.so.6 => /usr/lib/x86_64-linux-gnu/libm.so.6 (0x000076dd474ea000)
+	/lib64/ld-linux-x86-64.so.2 (0x000076dd479b4000)
+--- runas ---
+runas: ELF 64-bit LSB pie executable, x86-64, version 1 (GNU/Linux), dynamically linked, interpreter /lib64/ld-linux-x86-64.so.2, BuildID[sha1]=96ff2f652f9390b6695a89c212d32dd39563b3fe, for GNU/Linux 3.2.0, not stripped
+	linux-vdso.so.1 (0x00007b9c87072000)
+	libstdc++.so.6 => /usr/lib/x86_64-linux-gnu/libstdc++.so.6 (0x00007b9c86800000)
+	libgcc_s.so.1 => /usr/lib/x86_64-linux-gnu/libgcc_s.so.1 (0x00007b9c87033000)
+	libc.so.6 => /usr/lib/x86_64-linux-gnu/libc.so.6 (0x00007b9c8660a000)
+	libm.so.6 => /usr/lib/x86_64-linux-gnu/libm.so.6 (0x00007b9c86f1d000)
+	/lib64/ld-linux-x86-64.so.2 (0x00007b9c87074000)
+
+==============================================================================
+ PHASE 2: TESTING ALL 55 REGISTERED APPLETS
+==============================================================================
+--- Batch 1: Core System & Process Applets ---
+  mount           ... [1;32m[PASS][0m
+  umount          ... [1;32m[PASS][0m
+  mkdir           ... [1;32m[PASS][0m
+  touch           ... [1;32m[PASS][0m
+  rm              ... [1;32m[PASS][0m
+  kill            ... [1;32m[PASS][0m
+  nice            ... [1;32m[PASS][0m
+  wget            ... [1;32m[PASS][0m
+--- Batch 2: Filesystem, Modules & Regex Applets ---
+  ls              ... [1;32m[PASS][0m
+  cat             ... [1;32m[PASS][0m
+  dd              ... [1;32m[PASS][0m
+  mv              ... [1;32m[PASS][0m
+  insmod          ... [1;32m[PASS][0m
+  rmmod           ... [1;32m[PASS][0m
+  modprobe        ... [1;32m[PASS][0m
+  grep            ... [1;32m[PASS][0m
+  egrep           ... [1;32m[PASS][0m
+  fgrep           ... [1;32m[PASS][0m
+  sed             ... [1;32m[PASS][0m
+--- Batch 3: Interactive, Network & Terminal Applets ---
+  more            ... [1;32m[PASS][0m
+  less            ... [1;32m[PASS][0m
+  vi              ... [1;32m[PASS][0m
+  ping            ... [1;32m[PASS][0m
+  httpd           ... [1;32m[PASS][0m
+  service         ... [1;32m[PASS][0m
+  tui             ... [1;32m[PASS][0m
+  tictactoe       ... [1;32m[PASS][0m
+--- Batch 4: Compression, Archive & Digest Applets ---
+  md5sum          ... [1;32m[PASS][0m
+  sha256sum       ... [1;32m[PASS][0m
+  tar             ... [1;32m[PASS][0m
+  ar              ... [1;32m[PASS][0m
+  gzip            ... [1;32m[PASS][0m
+  gunzip          ... [1;32m[PASS][0m
+  zcat            ... [1;32m[PASS][0m
+  xz              ... [1;32m[PASS][0m
+  unxz            ... [1;32m[PASS][0m
+  xzcat           ... [1;32m[PASS][0m
+  zstd            ... [1;32m[PASS][0m
+  unzstd          ... [1;32m[PASS][0m
+  zstdcat         ... [1;32m[PASS][0m
+--- Batch 5: Utility & Shell Applets ---
+  cp              ... [1;32m[PASS][0m
+  ln              ... [1;32m[PASS][0m
+  chmod           ... [1;32m[PASS][0m
+  chown           ... [1;32m[PASS][0m
+  readlink        ... [1;32m[PASS][0m
+  sanitize        ... [1;32m[PASS][0m
+  sh              ... [1;32m[PASS][0m
+  omniash         ... [1;32m[PASS][0m
+--- Batch 6: Init & Management Suite Applets ---
+  init            ... [1;32m[PASS][0m
+  omnid           ... [1;32m[PASS][0m
+  echelond        ... [1;32m[PASS][0m
+  echctl          ... [1;32m[PASS][0m
+  runepkg         ... [1;32m[PASS][0m
+  util_dvf        ... [1;32m[PASS][0m
+  arch_utils      ... [1;32m[PASS][0m
+
+==============================================================================
+ PHASE 3: LIVE HTTPD SERVER + WGET RANGE 206 RESUME INTEGRATION
+==============================================================================
+=> HEAD http://127.0.0.1:18080/payload.txt
+  HTTP 200 (HTTP/1.1), Content-Length: 37
+=> GET http://127.0.0.1:18080/payload.txt
+  downloaded 37 / 37 bytes (100.0%)     downloaded 37 / 37 bytes (100.0%)   
+  saved '/tmp/omni_ztest_28566/out_full.txt' (37 bytes, HTTP 200 via HTTP/1.1)
+[1;32m[PASS] omnivault httpd -> omnivault wget full transfer byte-for-byte matching![0m
+
+==============================================================================
+ VERIFICATION PROOF COMPLETE
+ All 55 Applets Dispatch & Function Cleanly with ZERO External Dependencies.
+ Proof File Written to: /home/michko/omnivault/omnivault/ztestsuite/output_ztestsuite_proof.txt
+==============================================================================

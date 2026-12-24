@@ -220,12 +220,16 @@ static const omni_opt_t modprobe_opts[] = {
 };
 
 static const omni_opt_t service_opts[] = {
+    { "blame", OMNI_ARG_NONE },
+    { "hud", OMNI_ARG_NONE },
     { "list", OMNI_ARG_NONE },
+    { "pulse", OMNI_ARG_NONE },
     { "reload", OMNI_ARG_NONE },
     { "restart", OMNI_ARG_NONE },
     { "start", OMNI_ARG_NONE },
     { "status", OMNI_ARG_NONE },
-    { "stop", OMNI_ARG_NONE }
+    { "stop", OMNI_ARG_NONE },
+    { "tree", OMNI_ARG_NONE }
 };
 
 static const omni_opt_t tar_opts[] = {
@@ -299,7 +303,7 @@ const omni_applet_t omni_applets[] = {
     { "chown",      dispatch_nullmatter, chown_opts,    2,  OMNI_ARG_PATH },
     { "cp",         omni_matrix_main,    cp_opts,       6,  OMNI_ARG_PATH },
     { "dd",         omni_matrix_main,    NULL,          0,  OMNI_ARG_PATH },
-    { "echctl",     omni_titan_main,     service_opts,  6,  OMNI_ARG_SERVICE },
+    { "echctl",     omni_titan_main,     service_opts,  10, OMNI_ARG_SERVICE },
     { "echelond",   dispatch_echelond,   NULL,          0,  OMNI_ARG_NONE },
     { "egrep",      omni_quasar_main,    grep_opts,     9,  OMNI_ARG_PATH },
     { "fgrep",      omni_quasar_main,    grep_opts,     9,  OMNI_ARG_PATH },
@@ -331,7 +335,7 @@ const omni_applet_t omni_applets[] = {
     { "rmmod",      omni_vanguard_main,  NULL,          0,  OMNI_ARG_NONE },
     { "sanitize",   omni_matrix_main,    NULL,          0,  OMNI_ARG_PATH },
     { "sed",        omni_quasar_main,    sed_opts,      6,  OMNI_ARG_PATH },
-    { "service",    omni_titan_main,     service_opts,  6,  OMNI_ARG_SERVICE },
+    { "service",    omni_titan_main,     service_opts,  10, OMNI_ARG_SERVICE },
     { "sh",         omni_nebula_main,    NULL,          0,  OMNI_ARG_PATH },
     { "sha256sum",  dispatch_nullmatter, NULL,          0,  OMNI_ARG_PATH },
     { "tar",        dispatch_nullmatter, tar_opts,      11, OMNI_ARG_PATH },

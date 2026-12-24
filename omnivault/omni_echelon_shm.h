@@ -37,7 +37,7 @@ extern "C" {
 
 #define ECHELON_SHM_PATH        "/run/echelon/state.shm"
 #define ECHELON_SHM_MAGIC       0x45435348u /* "ECSH" */
-#define ECHELON_SHM_VERSION     1u
+#define ECHELON_SHM_VERSION     2u
 #define ECHELON_MAX_SERVICES    256
 #define ECHELON_NAME_MAX        64
 
@@ -49,9 +49,10 @@ extern "C" {
 #define ECHELON_FD_OP_DROP          3u
 #define ECHELON_FD_OP_RESTORE_REPLY 4u
 
-#define ECHELON_FD_KIND_READY   1u
-#define ECHELON_FD_KIND_LISTEN  2u
-#define ECHELON_FD_KIND_LOG     3u
+#define ECHELON_FD_KIND_READY    1u
+#define ECHELON_FD_KIND_LISTEN   2u
+#define ECHELON_FD_KIND_LOG      3u
+#define ECHELON_FD_KIND_WATCHDOG 4u
 
 /* Service lifecycle states mirrored in state.shm (aligned with utility_state) */
 #define ECHELON_SVC_STOPPED     0u
@@ -62,6 +63,12 @@ extern "C" {
 #define ECHELON_SVC_FAILED      5u
 #define ECHELON_SVC_STOPPING    6u
 
+/* Per-service health & telemetry bitflags mirrored in state.shm v2 */
+#define ECHELON_HEALTH_WATCHDOG_ON  (1u << 0)
+#define ECHELON_HEALTH_STALLED      (1u << 1)
+#define ECHELON_HEALTH_CYCLE        (1u << 2)
+#define ECHELON_HEALTH_ELF_INVALID  (1u << 3)
+
 typedef struct echelon_shm_entry {
     char     name[ECHELON_NAME_MAX];
     int32_t  pid;
@@ -71,12 +78,18 @@ typedef struct echelon_shm_entry {
     uint32_t restart_count;
     uint32_t stored_fd_tag;
     uint32_t flags;
+    uint64_t launch_ms;
+    uint64_t ready_ms;
+    uint64_t last_wd_ms;
+    uint32_t watchdog_ms;
+    uint32_t health_flags;
 } echelon_shm_entry_t;
 
 typedef struct echelon_shm_buffer {
     uint32_t            magic;
     uint32_t            version;
     uint64_t            generation;
+    uint64_t            supervisor_boot_ms;
     uint32_t            active_slots;
     uint32_t            reserved;
     echelon_shm_entry_t entries[ECHELON_MAX_SERVICES];

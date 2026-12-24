@@ -181,9 +181,11 @@ static size_t fmt_pid_str(char *dst, size_t dst_sz, pid_t pid) {
  * cgroup2 Directory Preparation & Recycling (torvalds/linux@8e35992 mitigation):
  * Always attempts rmdir() before mkdir() to recycle empty zombie cgroup2
  * directories and avoid kernel cgroup inode / memcg buildup across restarts.
+ * Writes memory.max, cpu.max, and pids.max when configured, silently ignoring
+ * -ENOENT / -EACCES on un-delegated controllers.
  */
-int omni_cgroup_prepare(const char *cgroup_dir, const char *memory_max) {
-    char mem_path[256];
+int omni_cgroup_prepare_limits(const char *cgroup_dir, const omni_cgroup_limits_t *limits) {
+    char ctl_path[256];
 
     if (cgroup_dir == NULL || cgroup_dir[0] == '\0') {
         return -EINVAL;
@@ -198,13 +200,33 @@ int omni_cgroup_prepare(const char *cgroup_dir, const char *memory_max) {
         }
     }
 
-    if (memory_max != NULL && memory_max[0] != '\0') {
-        if (build_cg_subpath(mem_path, sizeof(mem_path), cgroup_dir, "memory.max") == 0) {
-            write_small_file(mem_path, memory_max);
+    if (limits != NULL) {
+        if (limits->memory_max != NULL && limits->memory_max[0] != '\0') {
+            if (build_cg_subpath(ctl_path, sizeof(ctl_path), cgroup_dir, "memory.max") == 0) {
+                (void)write_small_file(ctl_path, limits->memory_max);
+            }
+        }
+        if (limits->cpu_max != NULL && limits->cpu_max[0] != '\0') {
+            if (build_cg_subpath(ctl_path, sizeof(ctl_path), cgroup_dir, "cpu.max") == 0) {
+                (void)write_small_file(ctl_path, limits->cpu_max);
+            }
+        }
+        if (limits->pids_max != NULL && limits->pids_max[0] != '\0') {
+            if (build_cg_subpath(ctl_path, sizeof(ctl_path), cgroup_dir, "pids.max") == 0) {
+                (void)write_small_file(ctl_path, limits->pids_max);
+            }
         }
     }
 
     return 0;
+}
+
+int omni_cgroup_prepare(const char *cgroup_dir, const char *memory_max) {
+    omni_cgroup_limits_t lim;
+    lim.memory_max = memory_max;
+    lim.cpu_max    = NULL;
+    lim.pids_max   = NULL;
+    return omni_cgroup_prepare_limits(cgroup_dir, &lim);
 }
 
 /*
@@ -496,13 +518,14 @@ int omni_spawn_exec(const omni_spawn_opts_t *opts, omni_spawn_result_t *out) {
 
     if (pid == 0) {
         sigset_t empty_mask;
-        int keep_list[4];
+        int keep_list[5];
         size_t keep_count;
         int reloc_min;
         int t_src;
         int r_src;
         int l_src;
         int log_src;
+        int wd_src;
 
         keep_count = 0u;
         if (cgroup_fd >= 0) {
@@ -523,6 +546,9 @@ int omni_spawn_exec(const omni_spawn_opts_t *opts, omni_spawn_result_t *out) {
         if (opts->pass_listen_fd && opts->listen_fd_dst >= reloc_min) {
             reloc_min = opts->listen_fd_dst + 1;
         }
+        if (opts->pass_watchdog_fd && opts->watchdog_fd_dst >= reloc_min) {
+            reloc_min = opts->watchdog_fd_dst + 1;
+        }
 
         /*
          * Relocate ALL active source FDs above reloc_min WITHOUT closing originals:
@@ -534,6 +560,7 @@ int omni_spawn_exec(const omni_spawn_opts_t *opts, omni_spawn_result_t *out) {
         r_src   = (opts->pass_ready_fd && opts->ready_fd_src >= 0) ? opts->ready_fd_src : -1;
         l_src   = (opts->pass_listen_fd && opts->listen_fd_src >= 0) ? opts->listen_fd_src : -1;
         log_src = (opts->pass_log_fd && opts->log_fd_src >= 0) ? opts->log_fd_src : -1;
+        wd_src  = (opts->pass_watchdog_fd && opts->watchdog_fd_src >= 0) ? opts->watchdog_fd_src : -1;
 
         if (t_src >= 0) {
             int moved = fcntl(t_src, F_DUPFD_CLOEXEC, reloc_min);
@@ -563,6 +590,13 @@ int omni_spawn_exec(const omni_spawn_opts_t *opts, omni_spawn_result_t *out) {
             }
             log_src = moved;
         }
+        if (wd_src >= 0) {
+            int moved = fcntl(wd_src, F_DUPFD_CLOEXEC, reloc_min);
+            if (moved < 0) {
+                _exit(126);
+            }
+            wd_src = moved;
+        }
 
         /* Optional log pipe redirection to stdout/stderr */
         if (log_src >= 0) {
@@ -589,6 +623,12 @@ int omni_spawn_exec(const omni_spawn_opts_t *opts, omni_spawn_result_t *out) {
                 _exit(126);
             }
             keep_list[keep_count++] = opts->listen_fd_dst;
+        }
+        if (wd_src >= 0 && opts->watchdog_fd_dst >= 3) {
+            if (dup_keep_fd(wd_src, opts->watchdog_fd_dst) < 0) {
+                _exit(126);
+            }
+            keep_list[keep_count++] = opts->watchdog_fd_dst;
         }
 
         close_leaked_fds(keep_list, keep_count);
