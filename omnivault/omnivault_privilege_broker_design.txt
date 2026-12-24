@@ -1,0 +1,110 @@
+================================================================================
+OMNIVAULT PRIVILEGE BROKER & ZERO-FRICTION ELEVATION DESIGN
+Target Project: Omnivault / Echelon / arch-utils
+Architecture:   C89 Socket Broker (SO_PEERCRED) + Minimal runas + Capabilities
+Goal:           Eliminate sudo friction without falling back to blanket root
+================================================================================
+
+1. THE PROBLEM WITH SUDO
+--------------------------------------------------------------------------------
+- Human-Managed Privilege: Forces the user to remember a magic prefix before
+  routine commands (e.g., package syncs, service restarts), turning security
+  into constant EACCES friction.
+- Environment Destruction: Resets $PATH (secure_path) and strips developer
+  environment variables, breaking locally installed tools.
+- Binary All-or-Nothing Model: Either powerless user or full UID 0 root.
+- Massive Setuid Attack Surface: Complex legacy parser and plugin stack
+  running as a setuid-root binary.
+
+Core Principle:
+  "sudo makes the human manage privilege; a good system makes the boundary
+   manage privilege."
+
+
+2. WHY "AUTO-SUDO" ALONE FAILS (AND WHAT ACTUALLY WORKS)
+--------------------------------------------------------------------------------
+- What Fails: Wrapping shell EACCES errors in silent `NOPASSWD: ALL` sudo.
+  That is just running as root with extra steps—one typo or rogue script
+  still owns the entire host.
+- What Works: Invisible, Scoped Privilege Brokering.
+  Your interactive shell stays an unprivileged normal user, you never type
+  `sudo`, your $PATH stays untouched, and privileged operations are strictly
+  scoped to explicit actions through a tiny kernel-authenticated boundary.
+
+
+3. THREE-PILLAR ARCHITECTURE FOR OMNIVAULT
+--------------------------------------------------------------------------------
+
+PILLAR A: The Echelon / Omnivault Socket Broker (Primary Pattern)
+  - Transport: AF_UNIX + SOCK_SEQPACKET (preserves message boundaries, zero
+    stream framing bugs, matches existing Echelon IPC).
+  - Authentication: Kernel-populated SO_PEERCRED via getsockopt(SOL_SOCKET,
+    SO_PEERCRED). Returns unforgeable {pid, uid, gid} stamped by the kernel
+    at connect(2) time—cannot be spoofed by userspace.
+  - Optional Hardening: SO_PEERSEC for SELinux/AppArmor context inspection
+    when running on LSM-enforced hosts.
+  - Flow:
+      1. Normal user runs `arch-utils deb-pkg --update` or `echctl restart foo`.
+      2. CLI connects to `/run/omnivault/broker.sock` (or `titan.sock`).
+      3. Broker inspects SO_PEERCRED -> checks static C89 policy table
+         (e.g., `/etc/omnivault/broker.conf`, root-owned, 0600).
+      4. If UID/GID is authorized for that exact verb (e.g., `pkg.sync`,
+         `svc.restart`, `sys.mount`), the broker executes ONLY that scoped
+         action and streams status/output back over the socket.
+      5. User shell never holds UID 0; $PATH is never stripped.
+
+PILLAR B: Minimal C89 `runas` Helper (Standalone / Non-Daemon Fallback)
+  - For standalone CLI tools or one-off admin tasks where no broker daemon
+    is running.
+  - Inspired by OpenBSD `doas`: a tiny, auditable pure-C89 helper (~300-500
+    lines) with zero external dependencies and a flat, readable rule file.
+  - Self-Elevating CLI Option: Tools like `arch-utils` can detect `geteuid()
+    != 0` or `EACCES` on `/srv/lib/arch-utils_dir` and cleanly re-exec
+    through `runas` only for the privileged step, preserving the exact binary
+    path instead of failing on `secure_path`.
+
+PILLAR C: Linux Capabilities Instead of Full UID 0
+  - Split root into granular kernel capabilities so helpers only hold the
+    exact permission they need:
+      * CAP_DAC_OVERRIDE / CAP_CHOWN  -> package extraction & index writes
+      * CAP_NET_BIND_SERVICE          -> binding privileged ports (<1024)
+      * CAP_SYS_ADMIN                 -> isolated mount/cgroup operations
+  - Drop all unneeded capabilities immediately after startup via prctl() /
+    capset() so even a compromised worker cannot touch unrelated host files.
+
+
+4. POLICY FILE SKETCH (/etc/omnivault/broker.conf)
+--------------------------------------------------------------------------------
+Keep it dead simple, line-based, zero JSON, parsed by Layer 0 utility_config:
+
+  # format: allow <user|@group> <scope> [flags]
+  allow michkochris pkg.update   nopass
+  allow michkochris pkg.install  nopass
+  allow michkochris svc.control  nopass
+  allow michkochris svc.pulse    nopass
+  allow @wheel      sys.reboot   confirm
+
+
+5. SECURITY INVARIANTS (NON-NEGOTIABLE)
+--------------------------------------------------------------------------------
+1. Strict Path & Argument Validation: The broker NEVER passes raw shell
+   strings to `/bin/sh -c`. Every verb maps to a fixed C89/C++20 handler
+   using direct execve() or direct syscalls.
+2. Socket Directory Permissions: `/run/omnivault/` owned by `root:root`
+   (0755); socket permissions controlled via `chmod` + `SO_PEERCRED` check.
+3. No Proxy Blindness: Never allow untrusted container/proxy processes to
+   tunnel connections to the broker socket (prevents credential hijacking).
+4. Plain-Text Audit Log: Every brokered elevation writes one single-line
+   timestamped entry (uid, pid, verb, result) to a plain-text log file for
+   easy line-by-line human verification.
+
+
+6. FUTURE IMPLEMENTATION ROADMAP
+--------------------------------------------------------------------------------
+Phase 1: Add `SO_PEERCRED` verification + static policy check to `titan.sock`
+         so `echctl` works seamlessly for authorized non-root users.
+Phase 2: Stand up `omni_broker` (C89, zero-heap) supervised by Echelon to
+         handle `arch-utils` index syncs and installs without `sudo`.
+Phase 3: Implement minimal C89 `runas` applet in Omnivault for interactive
+         fallback when full shell elevation is genuinely needed.
+================================================================================
