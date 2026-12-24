@@ -12,7 +12,7 @@ C_CYAN="\033[1;36m"
 C_YELLOW="\033[1;33m"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-TARGET_DIR="${PACFIEND_DIR:-"$SCRIPT_DIR/../../pacfiend"}"
+TARGET_DIR="${PACFIEND_DIR:-"$SCRIPT_DIR/../../pacfiend/pacfiend"}"
 LAYER0_OUT="$TARGET_DIR/layer0"
 
 printf "${C_CYAN}${C_BOLD}==> [Omnivault Export Engine] Exporting Clean pacfiend + crackpkg + Isolated Layer 0...${C_RESET}\n"
@@ -21,7 +21,7 @@ printf "    Target: %s\n" "$TARGET_DIR"
 
 mkdir -p "$TARGET_DIR" "$LAYER0_OUT"
 
-if command -v git >/dev/null 2>&1 && [ -d "$TARGET_DIR/.git" ]; then
+if command -v git >/dev/null 2>&1 && [ -d "$TARGET_DIR/../.git" ]; then
     if [ -n "$(git -C "$TARGET_DIR" status --porcelain 2>/dev/null)" ] && [ "$1" != "--force" ]; then
         printf "${C_YELLOW}[WARNING] Target repository '%s' has uncommitted changes.${C_RESET}\n" "$TARGET_DIR"
         printf "          Pass --force to overwrite uncommitted files.\n"
