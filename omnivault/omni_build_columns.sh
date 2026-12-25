@@ -75,6 +75,7 @@ right_sources=(
     "utility_tri_pkg_deb.c:0"
     "utility_tri_pkg_rpm.c:0"
     "utility_tri_pkg_alpm.c:0"
+    "utility_security.c:0"
     "utility_keccak.c:0"
     "utility_mlkem768.c:0"
     "$TLS_DRIVER_ENTRY"
@@ -107,6 +108,8 @@ right_sources=(
     "omni_titan.cc:1"
     "omni_index.cc:1"
     "omni_tui.cc:1"
+    "omni_guard.cc:1"
+    "omni_security.cc:1"
 )
 
 # Print two-column symmetrical build dashboard

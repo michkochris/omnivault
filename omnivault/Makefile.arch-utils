@@ -74,7 +74,7 @@ TARGET_A   = $(LIB_DIR)/libarchutils.a
 TARGET_SO  = $(LIB_DIR)/libarchutils.so
 
 .DEFAULT_GOAL := all
-.PHONY: all shared static binary arch-utils check-purity audit-layer0 test-layer0 test-tls13-hybrid test-rpm-v6 test-hybrid-suite test-zstd-real clean clean-all install uninstall
+.PHONY: all shared static binary arch-utils check-purity audit-layer0 test-layer0 test-tls13-hybrid test-rpm-v6 test-hybrid-suite test-layer0-security test-security-audit test-pkg-batch-proof test-zstd-real clean clean-all install uninstall
 
 all: check-purity static shared binary
 	@printf "$(C_GREEN)$(C_BOLD)==> [Arch-Utils] Pure C89 Suite Built & Staged in $(INSTALL_DIR)/ (Zero Symlinks)!$(C_RESET)\n"
@@ -156,6 +156,21 @@ test-rpm-v6: test_rpm_v6.c
 
 test-hybrid-suite:
 	@bash ./test_hybrid_rpm_suite.sh
+
+test-layer0-security: test_layer0_security.c
+	@mkdir -p $(BIN_DIR)
+	@printf "$(C_CYAN)$(C_BOLD)==> Building & running Layer 0 Security adversarial suite...$(C_RESET)\n"
+	@$(MAKE) --no-print-directory -f $(firstword $(MAKEFILE_LIST)) TLS_HYBRID=1 $(TARGET_A)
+	@$(CC) $(CFLAGS) test_layer0_security.c $(TARGET_A) $(LIBS) -o $(BIN_DIR)/test_layer0_security
+	@$(BIN_DIR)/test_layer0_security
+	@rm -f $(BIN_DIR)/test_layer0_security
+	@printf "$(C_GREEN)$(C_BOLD)ALL LAYER 0 SECURITY TESTS PASSED!$(C_RESET)\n"
+
+test-security-audit:
+	@bash ./test_layer0_security_audit.sh
+
+test-pkg-batch-proof:
+	@bash ./test_pkg_batch_proof.sh
 
 test-zstd-real: $(TARGET_BIN)
 	@printf "$(C_CYAN)$(C_BOLD)==> Cross-testing clean-room ZSTD decoder against host zstd (-1, -3, -19)...$(C_RESET)\n"

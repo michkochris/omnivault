@@ -1,0 +1,12 @@
+[BUILD]   arch-utils (C89 strict, TLS_HYBRID=1)      : PASS (0 warnings)
+[VERCMP]  deb-pkg  epoch/tilde/revision ordering     : PASS
+[VERCMP]  rpm-pkg  EVR/tilde/caret ordering          : PASS
+[VERCMP]  arch-pkg pacman vercmp ordering            : PASS
+[UX]      Blue/Cyan/White TTY + NO_COLOR strip check : PASS
+[BATCH]   deb-pkg  batch fetch/install (alt root)    : PASS (2 pkgs)
+[BATCH]   rpm-pkg  batch fetch/install (alt root)    : PASS (2 pkgs)
+[BATCH]   arch-pkg batch fetch/install (alt root)    : PASS (2 pkgs)
+[ISOLATE] Host root & native DBs untouched           : PASS
+================================================================================
+VERDICT: ALL PACKAGE MANAGER CHECKS PASSED (9/9)
+================================================================================

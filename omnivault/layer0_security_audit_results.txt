@@ -1,0 +1,14 @@
+[BUILD]   arch-utils + Layer 0 Security (C89 strict) : PASS (0 warnings)
+[ASAN]    test-layer0 / test-tls13-hybrid / rpm-v6   : PASS (0 errors)
+[UBSAN]   test-layer0 / test-tls13-hybrid / rpm-v6   : PASS (0 errors)
+[SEC-01]  ct_memcmp & volatile zeroize               : PASS
+[SEC-02]  Checked integer overflow guards            : PASS
+[SEC-03]  Path traversal & symlink-swap rejection    : PASS
+[SEC-04]  Codec bomb caps (DEFLATE / XZ / ZSTD)      : PASS
+[SEC-05]  HTTP/TLS STATE_FAULT terminal latch        : PASS
+[SEC-06]  SO_PEERCRED kernel credential extractor    : PASS
+[SEC-07]  C89 <-> C++20 FFI static_assert & noexcept : PASS
+[SEC-08]  nm -u symbol hygiene (libarchutils.a)      : PASS
+================================================================================
+VERDICT: ALL LAYER 0 SECURITY CHECKS PASSED (11/11)
+================================================================================

@@ -172,7 +172,7 @@ C_SOURCES   = omni_core.c omni_cli.c omni_solaris.c omni_orbit.c omni_vanguard.c
               omni_ipc.c omni_broker.c omni_spawn.c omni_event_loop.c \
               omni_beacon.c omni_http_fsm.c omni_stream.c \
               utility_config.c utility_state.c utility_stream.c utility_http_fsm.c utility_net.c utility_h2.c utility_h3.c utility_deflate.c utility_xz.c utility_zstd.c utility_cpio.c \
-              utility_tri_pkg.c utility_tri_pkg_deb.c utility_tri_pkg_rpm.c utility_tri_pkg_alpm.c utility_keccak.c utility_mlkem768.c $(TLS_DRIVER_SRC)
+              utility_tri_pkg.c utility_tri_pkg_deb.c utility_tri_pkg_rpm.c utility_tri_pkg_alpm.c utility_security.c utility_keccak.c utility_mlkem768.c $(TLS_DRIVER_SRC)
 
 # --- STANDALONE LAYER 0 ARCH-UTILS INVENTORY (PURE ANSI C89, ZERO EXTERNAL LIBS) ---
 LAYER0_LTO_OPT = $(if $(filter 1,$(LAYER0_LTO)),$(LTO_FLAGS) -ffat-lto-objects,)
@@ -180,7 +180,7 @@ LAYER0_CFLAGS  = -std=c89 -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Wpedantic -We
 LAYER0_SOURCES = utility_config.c utility_state.c utility_stream.c utility_http_fsm.c utility_net.c \
                  utility_h2.c utility_h3.c utility_cpio.c \
                  utility_tri_pkg.c utility_tri_pkg_deb.c utility_tri_pkg_rpm.c utility_tri_pkg_alpm.c \
-                 utility_keccak.c utility_mlkem768.c $(TLS_DRIVER_SRC) \
+                 utility_security.c utility_keccak.c utility_mlkem768.c $(TLS_DRIVER_SRC) \
                  utility_digestion.c utility_defensive.c utility_host.c utility_antimatter.c \
                  utility_deflate.c utility_xz.c utility_zstd.c \
                  utility_truematter.c utility_rawmatter.c utility_neomatter.c utility_voidmatter.c \
@@ -189,7 +189,8 @@ LAYER0_SOURCES = utility_config.c utility_state.c utility_stream.c utility_http_
 LAYER0_OBJS    = $(LAYER0_SOURCES:.c=.l0.o)
 
 CXX_SOURCES = omni_nebula.cc omni_pulsar.cc omni_quasar.cc omni_horizon.cc \
-              omni_ion.cc omni_titan.cc omni_index.cc omni_tui.cc
+              omni_ion.cc omni_titan.cc omni_index.cc omni_tui.cc \
+              omni_guard.cc omni_security.cc
 
 C_OBJS      = $(C_SOURCES:.c=.o)
 CXX_OBJS    = $(CXX_SOURCES:.cc=.o)
@@ -393,6 +394,20 @@ test-rpm-v6: test_rpm_v6.c
 test-hybrid-suite:
 	@bash ./test_hybrid_rpm_suite.sh
 
+test-layer0-security: test_layer0_security.c
+	@mkdir -p $(BIN_DIR)
+	@printf "$(C_CYAN)$(C_BOLD)==> Building & running Layer 0 Security adversarial suite...$(C_RESET)\n"
+	@$(MAKE) --no-print-directory TLS_HYBRID=1 $(LIB_DIR)/libarchutils.a
+	@$(CC) $(LAYER0_CFLAGS) test_layer0_security.c $(LIB_DIR)/libarchutils.a -o $(BIN_DIR)/test_layer0_security
+	@$(BIN_DIR)/test_layer0_security
+	@rm -f $(BIN_DIR)/test_layer0_security
+
+test-security-audit:
+	@bash ./test_layer0_security_audit.sh
+
+test-pkg-batch-proof:
+	@bash ./test_pkg_batch_proof.sh
+
 test-zstd-real: $(BIN_DIR)/arch-utils
 	@printf "$(C_CYAN)$(C_BOLD)==> Cross-testing clean-room ZSTD decoder against host zstd (-1, -3, -19)...$(C_RESET)\n"
 	@command -v zstd >/dev/null 2>&1 || { printf "$(C_RED)zstd CLI not found on host.$(C_RESET)\n"; exit 1; }
@@ -495,4 +510,4 @@ export-all:
 	@bash './export_>_runepkg.sh' --force
 	@bash './export_>_util_dvf.sh' --force
 
-.PHONY: FORCE all all-standalone compile binary shared standalone standalone-execs pgo pgo-binary bolt analyze clean clean-all install uninstall libarchutils.a arch-utils audit-layer0 test-layer0 test-tls13-hybrid test-rpm-v6 test-hybrid-suite test-zstd-real echelon-init echelon-standalone test-titan-dag test-precise-failure export-all
+.PHONY: FORCE all all-standalone compile binary shared standalone standalone-execs pgo pgo-binary bolt analyze clean clean-all install uninstall libarchutils.a arch-utils audit-layer0 test-layer0 test-tls13-hybrid test-rpm-v6 test-hybrid-suite test-layer0-security test-security-audit test-pkg-batch-proof test-zstd-real echelon-init echelon-standalone test-titan-dag test-precise-failure export-all

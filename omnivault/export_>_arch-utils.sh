@@ -28,7 +28,7 @@ if command -v git >/dev/null 2>&1 && [ -d "$TARGET_DIR/../.git" ]; then
 fi
 
 # Purge any stray root binaries or legacy build artifacts before export
-rm -f "$TARGET_DIR"/arch-utils "$TARGET_DIR"/test_layer0 "$TARGET_DIR"/test_tls13_hybrid "$TARGET_DIR"/test_rpm_v6 \
+rm -f "$TARGET_DIR"/arch-utils "$TARGET_DIR"/test_layer0 "$TARGET_DIR"/test_tls13_hybrid "$TARGET_DIR"/test_rpm_v6 "$TARGET_DIR"/test_layer0_security "$TARGET_DIR"/test_pkg_vercmp_ux \
       "$TARGET_DIR"/libarchutils.a "$TARGET_DIR"/libarchutils.so "$TARGET_DIR"/*.exe 2>/dev/null || true
 
 copied_count=0
@@ -36,6 +36,8 @@ for src in "$SCRIPT_DIR"/utility_*.c "$SCRIPT_DIR"/utility_*.h \
            "$SCRIPT_DIR"/arch_utils_main.c "$SCRIPT_DIR"/test_layer0.c \
            "$SCRIPT_DIR"/test_tls13_hybrid.c "$SCRIPT_DIR"/test_tls13_hybrid_live.sh \
            "$SCRIPT_DIR"/test_rpm_v6.c "$SCRIPT_DIR"/test_hybrid_rpm_suite.sh \
+           "$SCRIPT_DIR"/test_layer0_security.c "$SCRIPT_DIR"/test_layer0_security_audit.sh \
+           "$SCRIPT_DIR"/test_pkg_vercmp_ux.c "$SCRIPT_DIR"/test_pkg_batch_proof.sh \
            "$SCRIPT_DIR"/arch-utils-config "$SCRIPT_DIR"/omnivault.h; do
     if [ -f "$src" ]; then
         filename="$(basename "$src")"
@@ -43,7 +45,7 @@ for src in "$SCRIPT_DIR"/utility_*.c "$SCRIPT_DIR"/utility_*.h \
         copied_count=$((copied_count + 1))
     fi
 done
-chmod 755 "$TARGET_DIR"/test_tls13_hybrid_live.sh "$TARGET_DIR"/test_hybrid_rpm_suite.sh 2>/dev/null || true
+chmod 755 "$TARGET_DIR"/test_tls13_hybrid_live.sh "$TARGET_DIR"/test_hybrid_rpm_suite.sh "$TARGET_DIR"/test_layer0_security_audit.sh "$TARGET_DIR"/test_pkg_batch_proof.sh 2>/dev/null || true
 
 # Export flat plug-in Makefile.arch-utils and downstream main Makefile
 cp -f "$SCRIPT_DIR/Makefile.arch-utils" "$TARGET_DIR/Makefile.arch-utils"
