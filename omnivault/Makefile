@@ -382,6 +382,17 @@ test-tls13-hybrid: test_tls13_hybrid.c
 	@$(BIN_DIR)/test_tls13_hybrid
 	@rm -f $(BIN_DIR)/test_tls13_hybrid
 
+test-rpm-v6: test_rpm_v6.c
+	@mkdir -p $(BIN_DIR)
+	@printf "$(C_CYAN)$(C_BOLD)==> Building & running RPM v6 Hardening test suite...$(C_RESET)\n"
+	@$(MAKE) --no-print-directory TLS_HYBRID=1 $(LIB_DIR)/libarchutils.a
+	@$(CC) $(LAYER0_CFLAGS) test_rpm_v6.c $(LIB_DIR)/libarchutils.a -o $(BIN_DIR)/test_rpm_v6
+	@$(BIN_DIR)/test_rpm_v6
+	@rm -f $(BIN_DIR)/test_rpm_v6
+
+test-hybrid-suite:
+	@bash ./test_hybrid_rpm_suite.sh
+
 test-zstd-real: $(BIN_DIR)/arch-utils
 	@printf "$(C_CYAN)$(C_BOLD)==> Cross-testing clean-room ZSTD decoder against host zstd (-1, -3, -19)...$(C_RESET)\n"
 	@command -v zstd >/dev/null 2>&1 || { printf "$(C_RED)zstd CLI not found on host.$(C_RESET)\n"; exit 1; }
@@ -484,4 +495,4 @@ export-all:
 	@bash './export_>_runepkg.sh' --force
 	@bash './export_>_util_dvf.sh' --force
 
-.PHONY: FORCE all all-standalone compile binary shared standalone standalone-execs pgo pgo-binary bolt analyze clean clean-all install uninstall libarchutils.a arch-utils audit-layer0 test-layer0 test-tls13-hybrid test-zstd-real echelon-init echelon-standalone test-titan-dag test-precise-failure export-all
+.PHONY: FORCE all all-standalone compile binary shared standalone standalone-execs pgo pgo-binary bolt analyze clean clean-all install uninstall libarchutils.a arch-utils audit-layer0 test-layer0 test-tls13-hybrid test-rpm-v6 test-hybrid-suite test-zstd-real echelon-init echelon-standalone test-titan-dag test-precise-failure export-all

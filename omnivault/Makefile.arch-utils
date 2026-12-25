@@ -74,7 +74,7 @@ TARGET_A   = $(LIB_DIR)/libarchutils.a
 TARGET_SO  = $(LIB_DIR)/libarchutils.so
 
 .DEFAULT_GOAL := all
-.PHONY: all shared static binary arch-utils check-purity audit-layer0 test-layer0 test-tls13-hybrid test-zstd-real clean clean-all install uninstall
+.PHONY: all shared static binary arch-utils check-purity audit-layer0 test-layer0 test-tls13-hybrid test-rpm-v6 test-hybrid-suite test-zstd-real clean clean-all install uninstall
 
 all: check-purity static shared binary
 	@printf "$(C_GREEN)$(C_BOLD)==> [Arch-Utils] Pure C89 Suite Built & Staged in $(INSTALL_DIR)/ (Zero Symlinks)!$(C_RESET)\n"
@@ -144,6 +144,18 @@ test-tls13-hybrid: test_tls13_hybrid.c
 	@$(BIN_DIR)/test_tls13_hybrid
 	@rm -f $(BIN_DIR)/test_tls13_hybrid
 	@printf "$(C_GREEN)$(C_BOLD)ALL HYBRID PQC TLS 1.3 TESTS PASSED!$(C_RESET)\n"
+
+test-rpm-v6: test_rpm_v6.c
+	@mkdir -p $(BIN_DIR)
+	@printf "$(C_CYAN)$(C_BOLD)==> Building & running RPM v6 Hardening test suite...$(C_RESET)\n"
+	@$(MAKE) --no-print-directory -f $(firstword $(MAKEFILE_LIST)) TLS_HYBRID=1 $(TARGET_A)
+	@$(CC) $(CFLAGS) test_rpm_v6.c $(TARGET_A) $(LIBS) -o $(BIN_DIR)/test_rpm_v6
+	@$(BIN_DIR)/test_rpm_v6
+	@rm -f $(BIN_DIR)/test_rpm_v6
+	@printf "$(C_GREEN)$(C_BOLD)ALL RPM V6 HARDENING TESTS PASSED!$(C_RESET)\n"
+
+test-hybrid-suite:
+	@bash ./test_hybrid_rpm_suite.sh
 
 test-zstd-real: $(TARGET_BIN)
 	@printf "$(C_CYAN)$(C_BOLD)==> Cross-testing clean-room ZSTD decoder against host zstd (-1, -3, -19)...$(C_RESET)\n"
