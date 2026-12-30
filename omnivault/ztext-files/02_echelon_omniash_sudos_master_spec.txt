@@ -1,0 +1,131 @@
+================================================================================
+02_ECHELON_OMNIASH_SUDOS_MASTER_SPEC.TXT — OS TRIAD & MULTI-CALL CORE SPEC
+================================================================================
+Scope       : Upper Echelon (/INIT), OMNI-SPEECH IPC, Omniash Shell,
+              Omni-Sudos Privilege Broker & Omnivault Multi-Call Applets
+License     : GNU General Public License v3.0 (GPLv3 — Clean-Room)
+Last Synced : 2026-12-30
+================================================================================
+
+1. UPPER ECHELON (/INIT) — DUAL-TIER PID 1 & SERVICE SUPERVISOR
+--------------------------------------------------------------------------------
+Echelon separates kernel-floor survival from parallel service policy into two
+strictly isolated tiers:
+
+  A. Tier 1 — Metal Floor PID 1 (omni_solaris.c, Pure ANSI C89, Zero Heap):
+     - Triggered via `/INIT`, `init`, `echelon`, or `getpid() == 1`.
+     - 100% malloc-free execution path during PID 1 supervision & signal paths.
+     - Five-Phase Deterministic Bootstrap:
+         Phase 0: Early VFS mounts (`/proc`, `/sys`, `/dev`, `/tmp`, fallback
+                  tmpfs on read-only `/run` EROFS).
+         Phase 1: Device/console readiness & signal mask locking.
+         Phase 2: Atomic `SIGCHLD` non-blocking zombie reaping loop
+                  (`while (waitpid(-1, &st, WNOHANG) > 0)`).
+         Phase 3: Spawn & supervise Tier 2 (`omni_titan.cc`) + rescue console.
+         Phase 4: Steady-state supervision (`SUB_S0_NOMINAL`) & clean shutdown.
+     - Four-Stage Self-Healing Recovery Loop:
+         Fault Detection -> Quarantine Boundary -> Backoff Respawn -> Service
+         Re-Attachment (proven by PF-06: Solarus PID 1 survives sudden SIGKILL
+         on Titan, respawns Titan, and re-attaches live steady services).
+
+  B. Tier 2 — Parallel Service Supervisor (omni_titan.cc, C++20):
+     - `-fno-exceptions -fno-rtti`, connected across `omni_bridge.h`.
+     - Parallel Kahn DAG dependency resolver: isolates dependency cycles with
+       `ELOOP` without halting healthy independent root services (PF-04).
+     - Pre-exec ELF validation: rejects corrupt/non-ELF service binaries cleanly
+       (`ECHELON_HEALTH_ELF_INVALID`) while healthy units stay READY (PF-03).
+     - Watchdog stall detection & exponential backoff self-healing (PF-05).
+     - Crash-safe A/B double-buffered `state.shm` with CRC32 validation (torn
+       writes automatically fall back to intact alternate slot — PF-07).
+     - `echctl` control utility (`echctl pulse <secs>` live soak check — PF-08).
+
+  C. Operational Modes & Competitive Strengths:
+     - Sovereign Mode: True PID 1 init at `/INIT` for bare-metal/CLFS/rescue.
+     - Host Tag-Along Mode: Runs non-invasively in user/container namespaces
+       alongside host systemd/OpenRC/WSL for testing and portable service trees.
+     - Design Advantage vs. Legacy Inits: Avoids systemd's monolithic D-Bus/
+       journald/glibc sprawl while adding DAG parallelism, CRC32 shared state,
+       ELF pre-flight checks, and self-healing supervision missing in BusyBox
+       init, SysVinit, and minimal runit setups.
+
+2. FOUR-FILE LOCKED OMNI-SPEECH BINARY IPC BACKBONE
+--------------------------------------------------------------------------------
+Zero D-Bus, zero JSON/XML, zero heap allocation in the IPC routing path.
+Locked across four canonical artifacts:
+  1. `omni_speech.h` — Wire ABI & static IDs (C89/C++20 `extern "C"`):
+     - Transport  : `AF_UNIX` / `SOCK_SEQPACKET | SOCK_NONBLOCK | SOCK_CLOEXEC`
+     - Primary Bus: `"\0omnivault.speech.v1"` (18-byte abstract namespace)
+     - Fallback   : `"/run/omnivault/speech.sock"` (mode 0660)
+     - Headers    : 24-byte `omni_msg_hdr_t` (compile-time size lock),
+                    8-byte `omni_tlv_hdr_t` + `OMNI_TLV_ALIGN8()`,
+                    8-byte C89 `omni_mask64_t` (`lo` + `hi`, zero `long long`).
+     - Address Map: `0x00000001` (INIT) .. `0x0000FFFF` (System Tools),
+                    `0x00010000..0x7FFFFFFF` (Ephemeral CLI),
+                    `0xFFFFFFFF` (Broadcast).
+  2. `omni_ipc.c`    — Zero-heap C89 client library (`omni_ipc_open`, send/recv).
+  3. `omni_broker.c` — Central message router & `SO_PEERCRED` peer verifier.
+  4. `omni_beacon.c` — Heartbeat, health & service-state telemetry emitter.
+
+3. OMNIASH SHELL & DUAL BINARY AUTOCOMPLETE (omni_nebula.cc + omni_index.cc)
+--------------------------------------------------------------------------------
+Omniash combines embedded startup speed with POSIX + modern Bash usability:
+
+  A. Operational Modes:
+     - Sovereign Mode: Primary `/bin/sh` for boot scripts, CLFS, and rescue.
+     - Host Tag-Along Mode: Drop-in interactive/script shell alongside host
+       Bash/Zsh, executing internal Omnivault applets in-process / via fast
+       `vfork()` without disk `execve()` overhead.
+     - Re-Entrant Applet Contract: Internal applets avoid global state leaks so
+       chained/interleaved invocations execute cleanly and deterministically.
+
+  B. Dual Binary Autocomplete Pipeline (Zero Scripted `/usr/share/bash-completion`):
+     1. Built-In Applet Autocomplete (`omni_index.cc`):
+        - Constexpr `.rodata` sorted `std::array<std::string_view, 69>`
+          (`k_applet_registry`), zero heap, zero static constructors, O(log N)
+          prefix lookup via `std::lower_bound` + callback FFI (`omni_index_complete`).
+     2. External Host `$PATH` & Filesystem Completion + Package Dropdowns:
+        - Fast C89 `$PATH` / path / flag completion unified with Layer 0's
+          zero-copy mmap `autocomplete.bin` (`utility_tri_pkg_complete_line`).
+
+  C. "What Bash Got Wrong" — 10 Anti-Patterns Intentionally Rejected:
+     1. Heavy startup bloat (readline/ncurses/locale tax on every subshell).
+     2. Slow scripted shell completion spawning subshells per TAB press.
+     3. Silent pipeline failures (pipefail semantics must be explicit/safe).
+     4. Pipeline subshell trap silently dropping loop variable updates.
+     5. Unquoted `$var` word-splitting & accidental wildcard globbing footguns.
+     6. Inconsistent `set -e` (errexit) silently disabled inside conditionals.
+     7. Dynamic scoping for `local` variables instead of lexical scoping.
+     8. `!` history expansion breaking double-quoted strings interactively.
+     9. Environment-variable function exports (the Shellshock code/data flaw).
+    10. Untrusted arithmetic evaluation injection inside `(( ... ))` / `-eq`.
+
+4. OMNI-SUDOS PRIVILEGE BROKER (ZERO-SETUID ISOLATION)
+--------------------------------------------------------------------------------
+  - Dual Lineage: Technical ("Superuser Do Service" — brokered privilege
+    elevation over IPC) and philosophical nod to Sanskrit "namaste" (clear,
+    respectful boundary between unprivileged caller and privileged authority).
+  - Hard Security Invariant: ZERO `setuid` root bits on user binaries!
+    `omni-sudos` operates as an unprivileged client proxy communicating over
+    `AF_UNIX` + PTY forwarding to a privileged broker authenticated by Linux
+    kernel `SO_PEERCRED` (UID/GID/PID) and explicit policy rules.
+  - Strict Boundary: Kept isolated from PID 1 `omni_solaris.c` so policy errors
+    or authentication failures can never crash or block `/INIT`.
+
+5. OMNIVAULT MULTI-CALL APPLET SUITE (omni_core.c & omni_index.cc)
+--------------------------------------------------------------------------------
+  - Clean-room GPLv3 userspace replacement organized into strictly ASCII-sorted
+    dispatch tables:
+      * `omni_core.c` (`omni_applets[]`): 59 active applet entries including
+        coreutils (`cat`, `chmod`, `chown`, `cp`, `dd`, `ln`, `ls`, `mkdir`,
+        `mv`, `readlink`, `rm`, `touch`), text/rescue (`diff`, `doctor`,
+        `egrep`, `expr`, `fgrep`, `grep`, `less`, `more`, `patch`, `sed`, `vi`),
+        crypto/compression (`gzip`/`gunzip`/`zcat`, `xz`/`unxz`/`xzcat`,
+        `zstd`/`unzstd`/`zstdcat`, `md5sum`, `sha256sum`, `tar`, `ar`),
+        system/init (`echelon`, `echctl`, `halt`, `init`, `insmod`, `kill`,
+        `linuxrc`, `modprobe`, `mount`, `nice`, `poweroff`, `reboot`, `rmmod`,
+        `service`, `umount`), network (`httpd`, `ping`, `wget`), shell/UI
+        (`omniash`, `sh`, `tui`), and package dispatchers (`arch-utils`,
+        `deb-pkg`, `rpm-pkg`, `arch-pkg`, `runepkg`, `dvf`, `pacfiend`, etc.).
+      * `omni_index.cc` (`k_applet_registry`): 69 compile-time sorted completion
+        entries matching all built-in applets and aliases.
+================================================================================

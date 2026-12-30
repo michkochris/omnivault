@@ -1,0 +1,154 @@
+================================================================================
+00_OMNIVAULT_MASTER_SPEC.TXT — MASTER ECOSYSTEM ARCHITECTURE SPECIFICATION
+================================================================================
+Project     : Omnivault Ecosystem (arch-utils / omnivault / echelon / tri-pkg)
+Author      : Christopher Michael Michko <michkochris@gmail.com>
+License     : GNU General Public License v3.0 (GPLv3 — 100% Clean-Room)
+Last Synced : 2026-12-30
+Location    : omnivault/ztext-files/00_omnivault_master_spec.txt
+================================================================================
+
+1. MISSION, IDENTITY & GPLv3 PHILOSOPHY
+--------------------------------------------------------------------------------
+Omnivault is a 100% clean-room, GPLv3-licensed Linux systems userland, rescue
+foundation, init supervisor, shell, and tri-distro package ecosystem engineered
+to eliminate monolithic GPLv2 utility sprawl (e.g., BusyBox's buried libbb/
+macro maze) and external C library/toolchain bloat.
+
+Core Architectural Pillars:
+  1. Sovereign & Host Tag-Along Modes:
+     - Sovereign Mode: Runs bare-metal as PID 1 (/INIT), primary /bin/sh, and
+       static musl rescue binary when host glibc, ldconfig, or package managers
+       are broken or absent.
+     - Host Tag-Along Mode: Runs alongside host Debian/Ubuntu, Fedora/RHEL,
+       Arch Linux, or WSL without mutating host /, native package databases,
+       or system init unless explicitly dual-latched.
+  2. Strict Layered Architecture (Zero Upward Dependency Leakage):
+     - Layer 0 (arch-utils / libarchutils.a): Pure ANSI C89 metal floor + Gen 2
+       pure-memory language/bootstrap engines + rescue CLI + tri-distro pkg/
+       resolver/doctor engines. Zero external library dependencies.
+     - Layer 1 (omnivault / libomnivault.so): Multi-call userspace binary
+       fusing C89 metal applets with C++20 heavy lifters (-fno-exceptions
+       -fno-rtti) across a flat extern "C" FFI boundary (omni_bridge.h /
+       omni_guard.h / omnivault.h).
+     - Layer 2 (Tri-Distro Package Suites): Standalone distro-specific package
+       managers & builders linked atop libarchutils.a:
+         Debian/Ubuntu : runepkg (manager)  + runas (source builder)
+         Fedora/RHEL   : dvf (manager)      + util_dvf (RPM/SRPM builder)
+         Arch Linux    : pacfiend (manager) + crackpkg (ROOT-capable builder)
+     - Layer 4 / OS Triad: Echelon (/INIT PID 1 + Titan supervisor), Omniash
+       (shell + dual binary autocomplete), and Omni-Sudos (zero-setuid IPC
+       privilege broker).
+  3. Zero-Dependency Horizon:
+     - No OpenSSL, no libcurl, no libz/liblzma/libzstd, no libarchive, no
+       PCRE/glibc regex, no D-Bus, no JSON/XML parsers in core paths.
+     - All compression, archiving, cryptography, PQC TLS 1.3, HTTP/1.1-2-3,
+       regex Pike VM, diff/patch, expression parsing, ELF inspection, and
+       binary IPC are self-contained clean-room implementations.
+
+2. COMPILER, C89/C++20 FFI & BUILD STANDARDS
+--------------------------------------------------------------------------------
+  * Layer 0 C89 Contract:
+      -std=c89 -Wall -Wextra -Wpedantic -Werror -Wshadow -Wundef
+      - #define _POSIX_C_SOURCE 200809L on line 1 (when POSIX APIs are needed)
+      - Zero // comments, zero mixed declarations and code, zero trailing enum
+        commas, zero <ctype.h>, zero <stdbool.h>, zero snprintf/strdup in core
+        Layer 0 units, zero C99 printf specifiers (%zu/%lld/%llu).
+  * Layer 1/2 C++20 Contract:
+      -std=c++20 -fno-exceptions -fno-rtti -Wall -Wextra -Werror
+      - Zero <iostream>, zero silent implicit struct padding across FFI.
+      - All C89 <-> C++20 struct layouts locked via compile-time static_assert
+        in omni_guard.h (portable ILP32/LP64 size locks + LP64 offset guards)
+        and wrapped in noexcept C++ bridges.
+  * Toolchain Policy ("Nitrous Oxide" Performance + Portability):
+      - Primary: Clang + LLVM ThinLTO (-flto=thin) + lld.
+      - First-Class Fallback: GCC (auto-detected by Makefiles).
+      - Static Rescue Builds: STATIC=1 selects musl-gcc -static.
+      - Build Log Partitioning: Tiered columnized compilation output
+        (omni_build_columns.sh) cleanly separates C89 metal, C++20 heavy
+        lifters, and link stages.
+  * Dedicated _install/ Staging, ztestsuite/ & Zero-Symlink Policy:
+      - Every Makefile stages binaries, archives, shared libs, and headers
+        exclusively under _install/ (zero stray root executables).
+      - All C/C++ unit tests and shell verification harnesses reside under
+        ztestsuite/ (TEST_DIR ?= ztestsuite), keeping omnivault/ root clean
+        for core source files; exports replicate ztestsuite/ downstream.
+      - Zero symlinks installed by Makefiles (WSL / Windows FS safe).
+
+3. SCI-FI TO REAL-WORLD MODULE MAP
+--------------------------------------------------------------------------------
+  Tier 1 — Pure C89 Metal Floor & Core:
+    omni_solaris.c    -> PID 1 /INIT Metal Floor (zero heap, VFS mounts, reaper)
+    omni_orbit.c      -> Filesystem mount / umount / pivot_root
+    omni_vanguard.c   -> Kernel module loader (insmod / rmmod / modprobe)
+    omni_vector.c     -> Process control & signals (kill / nice / halt / reboot)
+    omni_matrix.c     -> Core file primitives (cat / cp / mv / rm / mkdir / dd)
+    omni_core.c       -> Sorted multi-call argv[0] dispatcher (59 applets)
+    omni_ipc.c        -> OMNI-SPEECH C89 zero-heap AF_UNIX/SEQPACKET client
+    omni_broker.c     -> OMNI-SPEECH central IPC message broker
+    omni_beacon.c     -> OMNI-SPEECH status & telemetry beacon
+    omni_stream.c     -> Zero-copy streaming & decompression router
+    omni_spawn.c      -> Process spawning & execution helper
+    omni_event_loop.c -> Core epoll/poll event loop
+    omni_http_fsm.c   -> Embedded HTTP/1.1 server/client FSM
+    utility_*matter.c -> 10 clean-room codec/archive drivers (true/raw/neo/void/
+                         mirror/spin/dark/flux/odd/sub/exo/null/proto/red/gray/
+                         anti-matter)
+
+  Tier 2 — C++20 Heavy Lifters (-fno-exceptions -fno-rtti):
+    omni_titan.cc     -> Echelon Tier 2 Service Supervisor & parallel Kahn DAG
+    omni_nebula.cc    -> Omniash interactive & script shell engine
+    omni_index.cc     -> Constexpr .rodata O(log N) binary autocomplete (69)
+    omni_quasar.cc    -> Text search/edit engine (grep/sed on Layer 0 Pike VM)
+    omni_eclipse.cc   -> Interactive screen/vi editor engine
+    omni_horizon.cc   -> Network/fetch engine over Layer 0 TLS 1.3 & HTTP FSM
+    omni_ion.cc       -> High-speed directory listing & file inspection (ls)
+    omni_pulsar.cc    -> Archive & package inspection heavy lifter
+    omni_tui.cc       -> White-hat terminal UI & TUI dashboard
+    omni_guard.cc/.h  -> C89 <-> C++20 FFI layout locks & noexcept boundary
+    omni_security.cc  -> Layer 1 security policy & credential enforcement
+
+4. BRANDING, WHITE-HAT UI & STANDARD COMMENT HEADER
+--------------------------------------------------------------------------------
+  * Visual Identity:
+      - White-hat utilitarian terminal palette (utility_ui_theme_arch_utils):
+        Primary Blue/Cyan headers & [OK]/[FIXED], Crisp White paths & thin
+        ASCII "->" arrows, Gold actionable warnings, Silver muted metadata,
+        Red [REFUSED] fatal guards. Zero runes in Layer 0; zero ANSI escape
+        codes whenever !isatty(fileno(stdout)) or NO_COLOR is set.
+      - Omnivault --version displays the signature minimalist cyan cube ASCII
+        emblem alongside version, toolchain, and GPLv3 notice.
+  * Canonical File Header (GPLv3 Platinum Shield):
+      Every source file carries the author credit (Christopher Michael Michko
+      <michkochris@gmail.com>), filename, layer tier, language contract, and
+      GNU General Public License v3.0 (GPLv3) notice.
+
+5. HARD PRESERVATION INVARIANTS (NEVER VIOLATE)
+--------------------------------------------------------------------------------
+  1. Frozen TLS 1.3 Drivers: utility_tls13.c/.h and utility_tls13_hybrid.c/.h
+     remain untouched outside dedicated crypto audits.
+  2. Pure-Memory Gen 2 Core Isolation: utility_slice, utility_arena,
+     utility_lexer, utility_expr, utility_regex, and utility_diff must NEVER
+     pull stdio, POSIX I/O, errno, <ctype.h>, or direct heap symbols into their
+     .l0.o archive members.
+  3. Binary-Neutral Fixed-Width ABIs:
+     - 560-byte utility_pkg_record_t (pkginfo.bin)
+     - 496-byte utility_installed_record_t (installed_pkg.bin / AUIP)
+     - pkgdeps.bin (AUPD) companion dependency store
+     - 24-byte OMNI-SPEECH wire header (omni_msg_hdr_t)
+  4. Fail-Closed Live-Root Protection:
+     - Live host "/" mutations require explicit dual-latch
+       (--allow-live-root AND ARCH_UTILS_ALLOW_LIVE_ROOT=1).
+     - Split-brain directory merges (--merge-split) are UNCONDITIONALLY BANNED
+       on live host "/" even when dual-latched.
+
+6. MASTER SPEC INDEX (omnivault/ztext-files/)
+--------------------------------------------------------------------------------
+  00_omnivault_master_spec.txt             -> Ecosystem overview & invariants
+  01_layer0_arch_utils_master_spec.txt     -> Layer 0 Gen 1/2/Resolver/CLI/Doctor
+  02_echelon_omniash_sudos_master_spec.txt -> Echelon /INIT, Omniash, Omni-Sudos
+  03_pkg_ecosystem_master_spec.txt         -> runepkg, util_dvf, pacfiend, Exports
+  04_future_roadmap_ccc_languages_spec.txt -> omni-m4, omni-perlz, ccc, archgate
+  05_historical_summary_and_archive.txt    -> Chronological history, proofs & map
+  06_omni_todo_list.txt                    -> Live milestone tracker & next steps
+================================================================================

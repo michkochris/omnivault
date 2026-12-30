@@ -1,0 +1,83 @@
+================================================================================
+06_OMNI_TODO_LIST.TXT — OMNIVAULT / ARCH-UTILS PROGRESS & NEXT STEPS
+================================================================================
+Last Updated : 2026-12-30 (Layer 0 LOCKED + ztext-files Master Consolidation)
+Master Specs : omnivault/ztext-files/00_omnivault_master_spec.txt (see 00..05)
+================================================================================
+
+COMPLETED MILESTONES
+--------------------------------------------------------------------------------
+[DONE] Layer 0 Gen 1 Metal Floor, Tri-Distro Pkg Engine, Hybrid PQC TLS 1.3 &
+       Multi-Repo 5-Repo Export System
+  - Pure ANSI C89 zero-dep compression/archives (*matter, DEFLATE, XZ, ZSTD,
+    CPIO), RFC 10024 X25519MLKEM768 TLS 1.3, RPM v6 / OpenPGP v6, host --sync
+    isolation, 560B pkginfo.bin & 496B installed_pkg.bin, 3-Pass Security Audit
+    (11/11 PASS), Batch/UX/Vercmp Proof (9/9 PASS), 5 sibling repo exports.
+
+[DONE] Upper Echelon (/INIT), OMNI-SPEECH 4-File Lock & Omniash Core
+  - Tier 1 C89 PID 1 (omni_solaris.c) + Tier 2 C++20 DAG supervisor
+    (omni_titan.cc), A/B CRC32 state.shm, 4-file OMNI-SPEECH IPC, Omniash
+    (omni_nebula.cc + 69-entry .rodata omni_index.cc), 8/8 Precise-Failure PASS.
+
+[DONE] Gen 2 Phase [1] — utility_slice.h/.c & utility_arena.h/.c
+  - Verified: 5409/5409 checks (-O3 + ASan/UBSan), 7/7 proof gates.
+
+[DONE] Gen 2 Phase [2] — utility_lexer.h/.c
+  - Verified: 356/356 checks (-O3 + ASan/UBSan), nm -u zero I/O, 72B token ABI.
+
+[DONE] Gen 2 Phase [3] — utility_expr.h/.c
+  - Verified: 938/938 checks (-O3 + ASan/UBSan), 0 libc imports, 24B result ABI.
+
+[DONE] Gen 2 Phase [4a] — utility_regex.h/.c (Bounded Pike VM NFA)
+  - Verified: 122/122 checks (-O3 + ASan/UBSan), nm -u zero I/O, 280B match ABI.
+
+[DONE] Gen 2 Phase [4b] — utility_diff.h/.c (Triangular Myers + Confined Patch)
+  - Verified: 56/56 checks (-O3 + ASan/UBSan), nm -u zero I/O, 64/56/40/56B ABI.
+
+[DONE] Phase [4c] — Pre-Gen-2 Text, Version Comparator & Config Realignment
+  - Hardened utility_tri_vercmp_ex(), fail-closed utility_config fault latch,
+    omni_quasar.cc Pike VM migration, zero <ctype.h>/<regex.h>.
+  - Native Proof: cd omnivault && make test-text-realignment-proof
+
+[DONE] Phase [4d] — Layer 0 Minimal-Rescue Dependency Resolver (utility_resolver)
+  - Binary-neutral pkgdeps.bin (AUPD), iterative bounded DFS, [lower, upper)
+    multi-provider Provides scan, Stage 0->1->2 rescue planner, resolve-tree.
+  - Native Proof: cd omnivault && make test-resolver-proof
+
+[DONE] Phase [4e] — Layer 0 Final Lockdown Rescue CLI Suite (utility_cmd)
+  - Single-source C89 diff, patch (O_EXCL|O_NOFOLLOW + fchmod(&0777)), binary-
+    safe fread() grep/egrep/fgrep, expr; omnivault wiring + 24B ctx ABI lock.
+  - Native Proof: cd omnivault && make test-layer0-lockdown-proof
+
+[DONE] Phase [4f] — Layer 0 Tri-Distro Root & ELF Integrity Engine (utility_psychic / doctor)
+  - Tri-distro (DEB/RPM/ARCH/MUSL + AUTO) root/usr-merge/linker/ELF32-64/
+    DT_SONAME/DT_NEEDED/$ORIGIN/pkgdeps hints/--merge-split (banned on live /)/
+    --check-db engine; (st_dev, st_ino) self-loop protection & physical-parent
+    relative depth math; dual arch-utils + omnivault CLI; portable omni_guard.h
+    locks; all 16 legacy runepkg symbols preserved.
+  - Native Proof: cd omnivault && make test-psychic-proof
+
+[DONE] Documentation Cleanup & Master Spec Consolidation
+  - Consolidated 118 scattered .txt/.md files & zuseful-text-file-clobber/
+    into 7 numbered master specs inside omnivault/ztext-files/ (00..06).
+
+[DONE] Test Suite Consolidation into omnivault/ztestsuite/
+  - Moved all 35 test_* C/C++ harnesses and shell proof scripts out of
+    omnivault/ root into omnivault/ztestsuite/, wired TEST_DIR ?= ztestsuite
+    (-I.) across Makefile, Makefile.arch-utils, Makefile.echelon, and updated
+    all 19 proof scripts plus export_>_arch-utils.sh and export_>_echelon.sh.
+
+NEXT UP — PHASE [5]+ (LAYER 0 IS LOCKED!)
+--------------------------------------------------------------------------------
+[NEXT] 1. Run native Linux verification sweep after Layer 0 Lockdown:
+          cd omnivault && make test-text-realignment-proof \
+            test-resolver-proof test-layer0-lockdown-proof test-psychic-proof
+          ./sync_and_build_all.sh
+[NEXT] 2. Warm-Up #1: omni-m4 (macro pushback buffer, nested quoting, dnl,
+          diversions built atop utility_slice/arena/lexer/expr/hashtable).
+[NEXT] 3. Warm-Up #2: omni-perlz (compact scripting & regex workbench atop
+          utility_regex + Layer 0 codecs/TLS).
+[NEXT] 4. Optional Layer 0 module: utility_dag.h/.c when omni-make / tsort begins.
+[NEXT] 5. OS Triad hardening: omniash job control/pipes & omni-sudos IPC broker.
+[NEXT] 6. Horizon: ccc clean-room C89 compiler prototype + ccc-archgate.
+================================================================================

@@ -1,0 +1,368 @@
+================================================================================
+OMNIVAULT & ARCH-UTILS — MASTER WALKTHROUGH & LAUNCHPAD (DEC 29-30, 2026)
+================================================================================
+Location    : omnivault/master_walkthrough.txt
+Scope       : 2-Day Layer 0 Arch-Utils Lockdown, Gen 2 Lexer/Parser/Engine
+              Suite, Omnivault Upgrades, Export Verification & Next-Phase
+              Launchpad (omni-m4, perlz, sh/omniash, echelon, omnisudo)
+Deep Specs  : See omnivault/ztext-files/00..06 for full archival specs
+Tests       : See omnivault/ztestsuite/ (37 test harnesses & proof scripts)
+License     : GNU General Public License v3.0 (GPLv3 — 100% Clean-Room)
+================================================================================
+
+
+1. EXECUTIVE SNAPSHOT — WHERE EVERYTHING STANDS TODAY
+--------------------------------------------------------------------------------
+Layer 0 (`arch-utils` / `libarchutils.a`) is now FEATURE-LOCKED as a permanent,
+zero-dependency, strict ANSI C89 foundation shared across the entire ecosystem.
+
+Over the last 2 days, we completed:
+  [1] Gen 2 Pure-Memory Engine Stack (6 zero-I/O translation units):
+        utility_slice, utility_arena, utility_lexer, utility_expr,
+        utility_regex, utility_diff.
+  [2] Pre-Gen-2 Text, Version Comparator & Config Realignment (Phase 4c).
+  [3] Minimal-Rescue Tri-Distro Dependency Resolver (Phase 4d: utility_resolver
+      + binary-neutral `pkgdeps.bin` AUPD store).
+  [4] Final Lockdown Rescue CLI Suite (Phase 4e: utility_cmd — single-source
+      C89 `diff`, `patch`, `grep`/`egrep`/`fgrep`, `expr` shared with omnivault).
+  [5] Tri-Distro Root, Usr-Merge & ELF Integrity Engine (Phase 4f:
+      utility_psychic — `doctor` CLI + C89/C++20 APIs + legacy runepkg compat).
+  [6] Omnivault Layer 1 Sync & Standalone Applet Branding:
+        59-applet ASCII-sorted registry synced 1-to-1 across omni_core.c,
+        help/info/list outputs, and Makefile APPLETS; colorful 3D cube art on
+        every standalone applet's `--help` and `--version`.
+  [7] Workspace Hygiene & Multi-Repo Export Hardening:
+        - Consolidated 118 scattered docs into `omnivault/ztext-files/00..06`.
+        - Moved all 35 `test_*` files cleanly into `omnivault/ztestsuite/`.
+        - Audited and fixed all 6 Makefiles, all 5 `export_>_*.sh` scripts,
+          `omnivault.h`, and `sync_and_build_all.sh` (all 5 exports verified
+          100% self-contained).
+
+Hard Preservation Invariants (DO NOT BREAK IN FUTURE WORK):
+  * Strict Layer 0 C89 contract:
+      -std=c89 -D_POSIX_C_SOURCE=200809L -D_XOPEN_SOURCE=700
+      -Wall -Wextra -Wpedantic -Werror -Wshadow -Wundef
+      Zero `//` comments, zero mixed declarations/code, zero trailing enum
+      commas, zero `<ctype.h>`, zero `<stdbool.h>`, zero `%zu`/`%lld`/`%llu`.
+  * Frozen TLS 1.3 drivers (`utility_tls13*`) remain untouched.
+  * Pure-memory Gen 2 `.l0.o` units (`slice`, `lexer`, `expr`, `regex`, `diff`)
+    must NEVER import stdio, POSIX I/O, errno, `<ctype.h>`, or malloc/free.
+  * Binary-neutral ABIs stay locked:
+      560B `pkginfo.bin`, 496B `installed_pkg.bin` (`AUIP`), `pkgdeps.bin`
+      (`AUPD`), 24B `omni_msg_hdr_t`, and C++20 `static_assert`s in
+      `omni_guard.h`.
+
+
+2. LAYER 0 ARCH-UTILS — GEN 2 PURE-MEMORY ENGINE STACK (THE COMPILER FLOOR)
+--------------------------------------------------------------------------------
+Every future language tool (`omni-m4`, `perlz`, `sh`/`omniash`, `ccc`) links
+directly against `libarchutils.a` and builds on these 6 pure-memory engines.
+All memory is caller-supplied via arenas; all errors return `utility_error_t`
+plus optional pinpointed `utility_diag_t` (`code`, `line`, `col`, `offset`,
+static `msg`).
+
+  A. Phase [1] — Slices, Diagnostics & Bump Arenas
+     Files : utility_slice.h/.c, utility_arena.h/.c
+     Proof : 5409/5409 checks (-O3 + ASan/UBSan)
+     Key Types & APIs:
+       - `utility_slice_t { const char *data; size_t len; }`
+           Binary-safe (preserves embedded NULs), overflow-safe slicing,
+           locale-free ASCII trim/compare/find (`utility_slice_from_parts`,
+           `utility_slice_eq`, `utility_slice_cmp`, `utility_slice_trim`,
+           `utility_slice_find_byte`, `utility_slice_find_slice`).
+       - `utility_diag_t`
+           1-based `line`/`col`, 0-based `offset`, static-lifetime `msg`.
+       - `utility_arena_t` + `utility_arena_mark_t`
+           * Fixed-buffer mode (`utility_arena_init_fixed`): zero `malloc`,
+             aligns to `UTILITY_DEFAULT_ALIGN`.
+           * Heap-backed mode (`utility_arena_init_heap`): chained blocks with
+             hard `max_bytes_cap` bomb protection (`UTILITY_ERR_SEC_BOMB_CAP`).
+           * Validated checkpoints (`utility_arena_mark` / `utility_arena_rewind`
+             reject foreign, post-reset, or stale inner marks).
+           * `utility_arena_alloc`, `utility_arena_alloc_align`,
+             `utility_arena_calloc`, `utility_arena_dup_slice`.
+       - Monotonic String Interner (`utility_intern_t` in `utility_arena.h`):
+           Deduplicates identifiers/keywords into compact integer
+           `utility_sym_id_t` IDs for O(1) pointer/ID equality in parsers.
+
+  B. Phase [2] — Configurable Zero-Heap Pull Lexer / Scanner
+     Files : utility_lexer.h/.c
+     ABI   : `utility_token_t` == 72 bytes (LP64, locked in `omni_guard.h`)
+     Proof : 356/356 checks (-O3 + ASan/UBSan), `nm -u` zero I/O & zero heap
+     Key Capabilities:
+       - 7 Built-In Lexical Modes (bounded stack depth 64):
+           0. `UTILITY_LEX_MODE_NORMAL`    (identifiers, ops, quotes, comments)
+           1. `UTILITY_LEX_MODE_SQUOTE`    (shell single-quoted literal)
+           2. `UTILITY_LEX_MODE_DQUOTE`    (shell double-quoted interpolation)
+           3. `UTILITY_LEX_MODE_BACKTICK`  (legacy `` `...` `` command subst)
+           4. `UTILITY_LEX_MODE_CMD_SUBST` (`$(...)` command substitution)
+           5. `UTILITY_LEX_MODE_ARITH`     (`$((...))` & expression scanning)
+           6. `UTILITY_LEX_MODE_HEREDOC`   (`<<EOF` / `<<-EOF` body capture)
+       - Runtime Multi-Byte Delimiters (designed specifically for `omni-m4`!):
+           Configure arbitrary `lquote`/`rquote` (e.g. `` ` ``/`'`, `[`/`]`,
+           `<<`/`>>`) and `comment_start`/`comment_end` (`#`, `//`, `/*`/`*/`,
+           `--`) without recompiling. Supports `UTILITY_LEX_FLAG_NESTED_QUOTES`
+           (hard nesting cap 1024). Note: `dnl` is intentionally left as a
+           normal identifier so `omni-m4` handles it as a macro keyword without
+           mis-lexing `dnl_foo`.
+       - Composable Feature Flags:
+           `EMIT_WS`, `EMIT_NEWLINE`, `EMIT_COMMENTS`, `NESTED_QUOTES`,
+           `C_COMMENTS`, `HASH_COMMENTS`, `C_STRINGS`, `NUMBERS`, `C_OPS`,
+           `SHELL_OPS`, `INTERN_IDENTS`, `PP_NUMBERS`.
+       - 19 Unified Token Kinds (`EOF`, `ERROR`, `WHITESPACE`, `NEWLINE`,
+         `COMMENT`, `IDENT`, `NUMBER`, `STRING`, `CHAR`, `QUOTED`, `WORD`,
+         `OP`, `LPAREN`/`RPAREN`, `LBRACKET`/`RBRACKET`, `LBRACE`/`RBRACE`,
+         `PUNCT`), all carrying non-owning `lexeme` + delimiter-stripped
+         `payload` slices and exact `line:col:offset`.
+
+  C. Phase [3] — Zero-Heap Pratt Expression Parser & Evaluator
+     Files : utility_expr.h/.c
+     ABI   : `utility_expr_result_t` == 24 bytes (LP64, zero padding)
+     Proof : 938/938 checks (-O3 + ASan/UBSan), 0 libc imports
+     Built directly on `utility_lexer` (`UTILITY_LEX_MODE_ARITH`):
+       - 3 Evaluation Modes:
+           * `UTILITY_EXPR_CHECKED64`: Signed 64-bit checked math (traps
+             overflow, `-INT64_MIN`, `INT64_MIN / -1`, bad shifts, div-by-0).
+           * `UTILITY_EXPR_WRAP32`: Signed 32-bit two's-complement wraparound
+             tailored for POSIX `m4 eval()` (`INT32_MIN / -1 -> INT32_MIN`).
+           * `UTILITY_EXPR_WRAP64_UNSIGNED`: Modulo-2^64 unsigned math with the
+             12 strict C89 integer suffixes (foundation for `ccc_pp` `#if`).
+       - Lazy Variable Resolver Callback (`utility_expr_resolve_fn`):
+           Only invoked on LIVE evaluation paths — dead branches of `&&`, `||`,
+           and `?:` short-circuit cleanly without evaluating unknown vars.
+       - Hard recursion cap (`UTILITY_EXPR_MAX_DEPTH == 128`, fail-closed).
+
+  D. Phase [4a] — Bounded Pike VM (Thompson NFA) Regex Engine
+     Files : utility_regex.h/.c
+     ABI   : `utility_regex_match_t` == 280 bytes (LP64)
+     Proof : 122/122 checks (-O3 + ASan/UBSan), `nm -u` zero I/O & zero heap
+     Key Capabilities:
+       - Linear-time Thompson NFA / Pike VM (immune to catastrophic ReDoS
+         backtracking; hard step cap 1,000,000, insn cap 4096, parse depth 64).
+       - Up to 15 capture groups (`$0` full match + `$1..$15`), leftmost-first
+         match priority, `ICASE`, `MULTILINE`, `DOTALL`, `NOSUB` flags.
+       - Built-in BRE-to-ERE translator (`utility_regex_bre_to_ere`), unconditional
+         leading-literal prefix fast path, per-step `gen[]` epsilon loop guard.
+       - Immutable compiled `utility_regex_t` lives in caller arena (thread-
+         safe/re-entrant); mutable `utility_regex_ctx_t` lives in caller scratch
+         arena. Also powers Layer 1 `omni_quasar.cc` (`grep`/`sed`).
+
+  E. Phase [4b] — Bounded Triangular Myers Diff & Confined Patch Engine
+     Files : utility_diff.h/.c
+     ABI   : opts/stats/patch_opts/result == 64/56/40/56 bytes (LP64)
+     Proof : 56/56 checks (-O3 + ASan/UBSan), `nm -u` zero I/O & zero heap
+     Key Capabilities:
+       - Triangular Myers O(ND) unified diff generator (default edit cap 1440 /
+         hard cap 2048, byte-exact LF/CRLF/no-trailing-newline round-trip).
+       - Fail-closed confined patch applier: `/dev/null` create/delete rules,
+         symlink-escape probe, pure-insertion & fuzz min-context guards,
+         `UTILITY_PATCH_DRY_RUN` and `UTILITY_PATCH_ALLOW_PARTIAL` modes.
+
+
+3. LAYER 0 RESCUE EXTENSIONS ADDED IN PHASES [4c] .. [4f]
+--------------------------------------------------------------------------------
+  A. Phase [4c] — Pre-Gen-2 Text, Vercmp & Config Realignment
+     - Hardened `utility_tri_vercmp_ex(distro, v1, v2, &cmp)` across DEB, RPM
+       (EVR, tilde, caret, release-omission), and Arch ALPM with 64-bit overflow
+       protection.
+     - Fail-closed `utility_config.c` fault latch.
+     - Migrated Layer 1 `omni_quasar.cc` (`grep`/`sed`) onto Layer 0 Pike VM
+       (`utility_regex`), eliminating glibc `<regex.h>`.
+
+  B. Phase [4d] — Minimal-Rescue Dependency Resolver (`utility_resolver.h/.c`)
+     - Companion LE binary store `pkgdeps.bin` (`AUPD` magic, 32B header, 24B
+       dep/provide records) built alongside `pkginfo.bin` without altering the
+       560B `pkginfo.bin` ABI.
+     - Iterative bounded DFS (depth 16 / cap 32, max 1024 nodes / 4096 edges —
+       safe on musl's 128 KB thread stacks).
+     - Full O(log N) `[lower, upper)` multi-provider `Provides` range scan
+       (Debian virtuals, RPM `<so>()(64bit)`, Arch sonames).
+     - 3-stage Matryoshka rescue ordering (Core -> Runtime Libs -> Targets)
+       plus thin ASCII `->` trees via `arch-utils resolve` / `resolve-tree`.
+
+  C. Phase [4e] — Single-Source Rescue CLI Suite (`utility_cmd.h/.c`)
+     Isolated in `utility_cmd.o` so Gen 2 core `.l0.o` units stay 100% I/O-free.
+     Exported directly to both `arch-utils` and Layer 1 `omnivault`:
+       - `utility_cmd_diff`  : `-u`, `-L`, `-q`, stdin `-`, binary guard.
+       - `utility_cmd_patch` : Multi-file unified splitter (trailing `\ No
+         newline`, git preamble skip, `\t` timestamp strip), TOCTOU-safe
+         `O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW` temp files, `fchmod(fd, mode &
+         0777)` stripping setuid/setgid/sticky bits, confined `.rej`/`-r`,
+         atomic rollback unless `--allow-partial`.
+       - `utility_cmd_grep`  : Binary-safe growable `fread()` line buffer
+         (long lines, embedded NULs, final line without `\n`, empty `-e ""`,
+         `grep`/`egrep`/`fgrep` `argv[0]` dispatch, `NO_COLOR`/non-TTY strip).
+       - `utility_cmd_expr`  : Pure C89 integer math + regex `:` matching
+         (`--wrap32`, `--`, zero C99 printf specifiers).
+
+  D. Phase [4f] — Tri-Distro Root, Usr-Merge & ELF Integrity Engine
+     Files : utility_psychic.h/.c ("doctor")
+     CLI   : `arch-utils doctor`, `arch-utils <deb|rpm|arch> doctor`,
+             `omnivault doctor`, and `argv[0] == "doctor"`
+     APIs  : `utility_psychic_scan()`, `utility_psychic_repair()`,
+             `utility_psychic_cmd_doctor()`, plus C++20 wrappers in
+             `omni_guard.h` (`utility_psychic_opts_t` 24B LP64 / 20B ILP32,
+             `utility_psychic_report_t` 64B).
+     Key Safety & Engine Features:
+       - Read-only default; config-free startup; strict `--root` confinement;
+         dual live-root latch required for live `/` `--fix`; unconditional ban
+         (`rc=2`) on `--merge-split` against live `/`.
+       - Tri-distro AUTO/DEB/RPM/ARCH/MUSL profile detection (`etc/os-release`
+         + structural libdir fallback).
+       - Linker symlink self-loop protection via `(st_dev, st_ino)` identity
+         check (prevents Arch/Fedora loader self-overwrite) and physical-parent
+         relative target depth math (handles Debian Bookworm+ `usr/lib64`).
+       - Safe `--merge-split` consolidation (dry collision scan, recursive
+         subdir merge, `rmdir()` empty legacy dir before atomic `rename()`).
+       - Pure-C89 ELF32/ELF64 parser (`PT_INTERP`, `DT_SONAME` with self-named
+         & basename guards, `DT_NEEDED`, `$ORIGIN`/`RPATH`/`RUNPATH`, optional
+         `pkgdeps.bin` missing-library hints) + `--check-db` (`installed_pkg.bin`
+         presence, permissions, and symlink targets).
+       - Preserves all 16 legacy `runepkg` multi-arch/prophecy symbols, fully
+         modernized to strict C89.
+
+
+4. LAYER 1 OMNIVAULT, STANDALONE CUBE ART & WORKSPACE CLEANUP
+--------------------------------------------------------------------------------
+  * 59-Applet Registry Sync (`omni_core.c` + `Makefile`):
+      All 59 registered applets (including `diff`, `patch`, `expr`, `doctor`,
+      `halt`, `poweroff`, `reboot`, `linuxrc`) are synced 1-to-1 across
+      `omni_applets[]` (strict ASCII order for O(log N) bsearch),
+      `omni_applet_info[]`, `print_help()`, and `Makefile` `APPLETS`.
+  * Colorful 3D Omnivault Cube Art on Standalone & Multi-Call Applets:
+      - `omnivault --version`, `omnivault --help`, `omnivault --info`,
+        `omnivault --list`, `omnivault --help <applet>`, `omnivault --version
+        <applet>`, `omnivault <applet> --help/--version`, AND every standalone
+        binary in `_install/standalone/<applet> --help/--version` now display
+        the multi-tone Cyan/Blue/White/Gold/Green 3D Omnivault cube banner plus
+        that applet's engine tier, usage synopsis, options, and tab-completion
+        flags (with automatic ASCII fallback & `NO_COLOR`/non-TTY stripping).
+      - Safety: Only intercepts exact `argc == 2` `--help`/`--version`; never
+        hijacks `-h`/`-v`, arguments after `--`, or PID 1 `init`.
+  * Clean Repository Structure:
+      - `omnivault/ztext-files/` : 7 consolidated master specs (`00..06`).
+      - `omnivault/ztestsuite/`  : All 35 test harnesses & proof scripts
+        (`TEST_DIR ?= ztestsuite`), keeping `omnivault/` root dedicated to
+        clean source code.
+
+
+5. LAUNCHPAD — STARTING POINTS FOR UPCOMING IMPLEMENTATIONS
+--------------------------------------------------------------------------------
+When resuming work on the next major suites, start directly from these exact
+Layer 0 & Layer 1 entrypoints (zero need to reinvent lexers, arenas, regex,
+expression parsers, or IPC):
+
+  A. Starting `omni-m4` (Cleanest First Language Tool on Layer 0)
+     Reuse directly from `libarchutils.a`:
+       1. `utility_slice.h` + `utility_arena.h`:
+            Zero-copy macro bodies, interned macro names (`utility_intern_t`),
+            and resettable scratch arena per expansion step.
+       2. `utility_lexer.h`:
+            Use `lquote`/`rquote` + `comment_start`/`comment_end` +
+            `UTILITY_LEX_FLAG_NESTED_QUOTES` to support `changequote` and
+            `changecom` natively at runtime! Keep `dnl` as an `IDENT` keyword.
+       3. `utility_expr.h`:
+            Call `utility_expr_eval()` in `UTILITY_EXPR_WRAP32` mode for exact
+            POSIX `m4 eval()` 32-bit wraparound arithmetic.
+       4. `utility_hashtable.h`:
+            Macro definition table (`define`, `undefine`, `pushdef`, `popdef`).
+     New m4-owned logic to build (~4 modules):
+       - Input pushback stack (bounded recursion & expansion byte caps).
+       - Macro argument collector (`$0..$9`, `$#`, `$*`, `$@`).
+       - Built-in dispatch (`define`, `ifdef`, `ifelse`, `dnl`, `eval`,
+         `changequote`, `changecom`, `include`/`sinclude`, `syscmd` gated).
+       - Output diversions (`divert(0..9)`, `undivert`, `-1` discard).
+
+  B. Starting `perlz` (Compact Systems Scripting & Regex Workbench)
+     Reuse directly from `libarchutils.a`:
+       1. `utility_regex.h` (Pike VM NFA):
+            Powers `=~`, `!~`, `m//`, `s///`, and `$0..$15` capture variables
+            with guaranteed linear time (zero ReDoS, zero glibc `<regex.h>`).
+       2. `utility_lexer.h` + `utility_expr.h` + `utility_arena.h`:
+            Script scanner, `CHECKED64` expression engine, and arena-backed
+            AST / bytecode / scalar-array-hash values.
+       3. Layer 0 Codecs & Network (`utility_zstd`/`xz`/`deflate`, `utility_net`,
+            `utility_http_fsm`, `utility_tls13*`, `utility_diff`):
+            Gives `perlz` built-in compression, hashing, diff/patch, and HTTPS
+            rescue scripting with zero external libraries.
+
+  C. Hardening `sh` / `omniash` (`omni_nebula.cc` + `omni_index.cc`)
+     Reuse directly from `libarchutils.a`:
+       1. `utility_lexer.h` modes:
+            `NORMAL`, `SQUOTE`, `DQUOTE`, `BACKTICK`, `CMD_SUBST`, `ARITH`,
+            `HEREDOC` + `UTILITY_LEX_FLAG_SHELL_OPS` already implement the
+            hardest shell quoting/mode-stack state transitions!
+       2. `utility_expr.h`:
+            Powers `$(( ... ))` arithmetic expansion with lazy variable lookup
+            via `utility_expr_resolve_fn` (eliminating Bash arithmetic injection).
+       3. `utility_regex.h`:
+            Powers `[[ str =~ pat ]]` with `BASH_REMATCH`-style `$0..$15`.
+       4. `omni_core.c` + `omni_index.cc`:
+            In-process re-entrant applet dispatch + 69-entry `.rodata` O(log N)
+            TAB completion + Layer 0 `autocomplete.bin` package dropdowns.
+     Next `omniash` milestones:
+       - Full pipeline & redirection AST (`|`, `&&`, `||`, `>`, `>>`, `2>&1`,
+         heredocs) + POSIX job control (`fork`/`vfork`, `pipe`, `dup2`,
+         `setpgid`, `tcsetpgrp`, `SIGCHLD`/`SIGTSTP`/`SIGCONT`, `fg`/`bg`/`jobs`).
+       - Lexical `local` scoping and explicit `pipefail` / `errexit` semantics.
+
+  D. Advancing `echelon` (/INIT) & `omnisudo` (`omni-sudos`)
+     Existing locked floor:
+       - Tier 1 C89 zero-heap PID 1: `omni_solaris.c` (5-phase boot, SIGCHLD
+         reaper, 4-stage Titan respawn & re-attachment).
+       - Tier 2 C++20 supervisor: `omni_titan.cc` (parallel Kahn DAG, ELF
+         pre-flight validation, A/B CRC32 `state.shm`, `echctl`).
+       - Locked 4-file `OMNI-SPEECH` binary IPC: `omni_speech.h` (24B header,
+         `AF_UNIX`/`SOCK_SEQPACKET`), `omni_ipc.c`, `omni_broker.c`,
+         `omni_beacon.c`, plus `utility_security.c` (`SO_PEERCRED`).
+     Next `echelon` + `omnisudo` milestones:
+       - `omnisudo` zero-setuid privilege broker: unprivileged CLI client ->
+         `OMNI-SPEECH` `AF_UNIX` + `SCM_RIGHTS` PTY fd passing -> privileged
+         broker verifying caller UID/GID/PID via `SO_PEERCRED` against strict
+         fail-closed policy rules (isolated from PID 1 `omni_solaris.c`).
+       - Extended Echelon service supervision: cgroups v2 limits, socket
+         activation handoff, and QEMU/unshare soak testing (`test_precise_failure.sh`).
+
+
+6. EXPORT PIPELINE, MAKEFILES & FIRST LINUX VERIFICATION CHECKLIST
+--------------------------------------------------------------------------------
+All 5 downstream sibling repositories export cleanly from `omnivault/` and
+build into dedicated `_install/` directories (zero symlinks, zero stray root
+binaries, dual Clang/GCC + `STATIC=1` musl support):
+
+  Export Script               Makefile              Target Layout
+  --------------------------  --------------------  ----------------------------
+  export_>_arch-utils.sh      Makefile.arch-utils   flat root + ztestsuite/ (25)
+  export_>_echelon.sh         Makefile.echelon      flat root + ztestsuite/ (5)
+  export_>_pacfiend.sh        Makefile.pacfiend     root + isolated layer0/
+  export_>_runepkg.sh         Makefile.runepkg      root + isolated layer0/
+  export_>_util_dvf.sh        Makefile.util_dvf     root + isolated layer0/
+
+  Master sync & build script: `./sync_and_build_all.sh`
+  (Exports all 5 repos, cleans, builds, and runs Layer 0 + Echelon DAG tests.)
+
+Export fixes applied during final audit (2026-12-30):
+  1. `Makefile`           : Added `utility_psychic.c` to `LAYER0_SOURCES`,
+                            synced `-D_XOPEN_SOURCE=700` in `LAYER0_CFLAGS`,
+                            fixed `STATIC=1` GCC vs Clang `CXX` flag, expanded
+                            `clean` test binary list.
+  2. `Makefile.arch-utils`: Expanded `clean` test binary list.
+  3. `Makefile.echelon`   : Fixed `STATIC=1` GCC vs Clang `CXX` flag.
+  4. `Makefile.pacfiend`  : Gated GCC-only `-Wno-stringop-truncation` so Clang
+                            `-Werror` builds succeed cleanly.
+  5. `Makefile.util_dvf`  : Gated GCC-only `-Wno-stringop-truncation` for Clang
+                            `-Werror` and disabled dynamic `sqlite3` probe when
+                            `STATIC=1`.
+  6. `omnivault.h`        : Wrapped `__has_include("omni_bridge.h")` inside
+                            `#ifdef __has_include` for strict C89 `-Wundef`.
+  7. `sync_and_build_all.sh`: Added `test-titan-dag` to the Echelon verify step.
+
+Recommended First Run on Local Linux Host:
+  cd omnivault
+  make clean-all && make all all-standalone
+  ./_install/bin/omnivault --info
+  ./_install/standalone/doctor --version
+  make test-text-realignment-proof test-resolver-proof \
+       test-layer0-lockdown-proof test-psychic-proof
+  ./sync_and_build_all.sh
+================================================================================

@@ -1,0 +1,49 @@
+<svg width="100%" viewBox="0 0 900 132" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="ARCH-UTILS Layer 0 Pure ANSI C89 Substrate">
+  <defs>
+    <linearGradient id="au-banner-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="50%" stop-color="#f0f9ff" />
+      <stop offset="100%" stop-color="#e0f7fa" />
+    </linearGradient>
+    <linearGradient id="au-border-silver" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#cbd5e1" />
+      <stop offset="35%" stop-color="#38bdf8" />
+      <stop offset="65%" stop-color="#d4af37" />
+      <stop offset="100%" stop-color="#cbd5e1" />
+    </linearGradient>
+    <linearGradient id="au-title-blue" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0369a1" />
+      <stop offset="55%" stop-color="#0284c7" />
+      <stop offset="100%" stop-color="#0891b2" />
+    </linearGradient>
+    <linearGradient id="au-gold-bar" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#06b6d4" />
+      <stop offset="50%" stop-color="#d4af37" />
+      <stop offset="100%" stop-color="#94a3b8" />
+    </linearGradient>
+  </defs>
+
+  <rect x="1.5" y="1.5" width="897" height="129" rx="10" fill="url(#au-banner-bg)" stroke="url(#au-border-silver)" stroke-width="2" />
+
+  <!-- Subtle architectural grid lines in soft silver-cyan -->
+  <line x1="20" y1="18" x2="880" y2="18" stroke="#bae6fd" stroke-opacity="0.55" stroke-width="1" />
+  <line x1="20" y1="114" x2="880" y2="114" stroke="#cbd5e1" stroke-opacity="0.55" stroke-width="1" />
+
+  <!-- White-Hat Arch Emblem -->
+  <g transform="translate(26, 18) scale(3.0)">
+    <path d="M16 3L27 8.5V17.2C27 23.2 22.3 27.6 16 29.3C9.7 27.6 5 23.2 5 17.2V8.5L16 3Z" fill="#ffffff" stroke="#0284c7" stroke-width="1.35" stroke-linejoin="round" />
+    <path d="M16 5.5L24.5 9.8V16.8C24.5 21.5 20.8 25.1 16 26.6C11.2 25.1 7.5 21.5 7.5 16.8V9.8L16 5.5Z" fill="#e0f2fe" fill-opacity="0.55" stroke="#94a3b8" stroke-width="0.65" />
+    <path d="M16 8.2L21.5 22H18.8L17.6 18.8H14.4L13.2 22H10.5L16 8.2Z" fill="#06b6d4" fill-opacity="0.22" stroke="#0369a1" stroke-width="1.1" stroke-linejoin="round" />
+    <line x1="13.4" y1="16.5" x2="18.6" y2="16.5" stroke="#d4af37" stroke-width="1.65" stroke-linecap="round" />
+    <circle cx="16" cy="6.6" r="1.1" fill="#d4af37" />
+  </g>
+
+  <!-- Wordmark & Tagline -->
+  <text x="142" y="64" fill="url(#au-title-blue)" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="44" font-weight="bold" letter-spacing="2">ARCH-UTILS</text>
+  <text x="454" y="54" fill="#b45309" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13" font-weight="bold">LAYER 0 · GEN 2</text>
+  <text x="454" y="70" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5">PURE ANSI C89 · WHITE-HAT SUBSTRATE</text>
+
+  <line x1="142" y1="81" x2="868" y2="81" stroke="url(#au-gold-bar)" stroke-width="2" />
+
+  <text x="142" y="102" fill="#0f172a" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="13">ZERO-DEP RESCUE FLOOR  ·  SLICE / ARENA / LEXER / PRATT EXPR / PIKE VM  ·  OMNIASH &amp; CCC READY</text>
+</svg>

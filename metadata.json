@@ -1,0 +1,5 @@
+{
+  "name": "Omnivault Workbench",
+  "description": "Interactive web workbench, multi-call command console, Layer 0 algorithm lab, Echelon init supervisor simulator, and source explorer for the Omnivault C89/C++20 systems suite.",
+  "requestFramePermissions": []
+}

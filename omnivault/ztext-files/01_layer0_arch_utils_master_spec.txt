@@ -1,0 +1,191 @@
+================================================================================
+01_LAYER0_ARCH_UTILS_MASTER_SPEC.TXT — LAYER 0 ARCH-UTILS SPECIFICATION
+================================================================================
+Target      : libarchutils.a / arch-utils (Standalone Static musl) / omnivault.h
+Language    : Strict ANSI C89 (-std=c89 -Wall -Wextra -Wpedantic -Werror
+              -Wshadow -Wundef)
+Last Synced : 2026-12-30 (Gen 1 + Gen 2 + Resolver + Lockdown + Doctor LOCKED)
+================================================================================
+
+1. LAYER 0 ARCHITECTURE SUMMARY
+--------------------------------------------------------------------------------
+`arch-utils` is the permanent, zero-dependency, pure ANSI C89 foundation shared
+by Omnivault, Echelon, runepkg/runas, dvf/util_dvf, pacfiend/crackpkg, and
+future language/compiler tools (omni-m4, omni-perlz, omniash, ccc). A single
+static musl `arch-utils` binary can bootstrap, inspect, resolve, download,
+unpack, patch, search, diff, and repair a broken Debian, Fedora/RPM, Arch, or
+musl Linux root without relying on host glibc, ldconfig, apt, dnf, pacman, or
+host config files.
+
+2. GEN 1 METAL FLOOR (CODECS, CRYPTO, NET & TRI-DISTRO PKG ENGINE)
+--------------------------------------------------------------------------------
+  A. Memory, Security & Defensive Core:
+     - utility_portable.h  : Fixed-width integers, endianness, C89 guards.
+     - utility_defensive.c : Diagnostic error codes & structured fault capture.
+     - utility_security.c  : Constant-time ct_memcmp(), volatile zeroize,
+       checked size/offset overflow arithmetic (utility_sec_add_size / mul),
+       strict path confinement (rejecting "..", NUL bytes, symlink-swap),
+       and SO_PEERCRED kernel credential extraction.
+     - utility_state.c     : Closed-set finite state machine engine with
+       irrevocable STATE_FAULT terminal latch.
+     - utility_config.c    : Fail-closed layered config loader with fault
+       latching and utility_tri_cfg_set_cli_root() / dual live-root latch.
+     - utility_hashtable.c : Deterministic C89 hash table.
+
+  B. Zero-Dependency Compression & Archive Fleet:
+     - Compression: utility_deflate.c (DEFLATE/gzip/zlib), utility_xz.c (LZMA2/
+       XZ), utility_zstd.c (Zstandard) — all hardened with decompression bomb
+       caps against adversarial streams.
+     - Archives: utility_cpio.c (newc/CRC CPIO for RPM/initramfs), utility_ar /
+       tar / `*matter` modular archive/codec drivers (truematter, rawmatter,
+       neomatter, voidmatter, mirrormatter, spinmatter, darkmatter, fluxmatter,
+       oddmatter, submatter, exomatter, nullmatter, antimatter, digestion).
+
+  C. Pure-C89 Cryptography & Hybrid Post-Quantum TLS 1.3 (FROZEN):
+     - utility_keccak.c / utility_mlkem768.c: Pure C89 SHA-256, SHA-3/SHAKE,
+       X25519, and NIST FIPS 203 ML-KEM-768.
+     - utility_tls13.c (classic TLS 1.3) & utility_tls13_hybrid.c (RFC 10024
+       X25519MLKEM768 hybrid PQC key exchange: enforces key_exchange_len == 1120
+       bytes [0x0460], strict wire bounds, zero external TLS libs). Selected at
+       build time via TLS_HYBRID=0|1.
+     - utility_net.c / utility_http_fsm.c / utility_h2.c / utility_h3.c:
+       Zero-dependency HTTP/1.1, HTTP/2, HTTP/3 transport & streaming fetch.
+
+  D. Tri-Distro Binary Package Engine (utility_tri_pkg*.c):
+     - Uniform utility_tri_repo_ops_t contract across Debian (deb), Fedora/RHEL
+       (rpm), and Arch Linux (arch/alpm).
+     - Binary-neutral Little-Endian stores (zero alignment drift):
+         * pkginfo.bin       : 560-byte utility_pkg_record_t (O(log N) mmap)
+         * installed_pkg.bin : 496-byte utility_installed_record_t (magic AUIP)
+         * autocomplete.bin  : zero-copy mmap prefix index
+     - Hardened version comparator utility_tri_vercmp_ex(distro, v1, v2, &cmp):
+       supports DEB epochs/tilde/revisions, RPM EVR/tilde/caret + dependency
+       release-omission, and Arch alpm_pkg_vercmp with 64-bit overflow checks.
+     - RPM v6 & OpenPGP v6 inspection (utility_tri_pkg_rpm_inspect_ex),
+       4-gate zero-disk-touch unpack (Live-Root Latch -> Arch ELF check ->
+       SHA-256 -> Pre-Write Audit -> Extract -> DB), LIFO uninstall, read-only
+       host `--sync` into alternate roots, and pluggable Layer 2 hooks.
+     - White-hat Blue/Cyan/White/Gold/Silver batch progress UX & context-aware
+       shell dropdown completion (`--complete-line` / `--completion-script`).
+
+3. GEN 2 BOOTSTRAP & LANGUAGE PRIMITIVES (100% PURE MEMORY, ZERO I/O)
+--------------------------------------------------------------------------------
+All 6 Gen 2 core engines are isolated pure-memory translation units whose .l0.o
+archive members pass `nm -u` with ZERO stdio, POSIX I/O, errno, <ctype.h>, or
+direct malloc/free imports (all memory comes from caller-supplied arenas):
+
+  Phase [1] — utility_slice.h/.c & utility_arena.h/.c:
+    - Non-owning byte spans (ptr, len), overflow-safe slicing, ASCII parsing.
+    - Bump arena with explicit mark/reset checkpoints & alignment guarantees.
+    - Verified: 5409/5409 checks (-O3 + ASan/UBSan).
+
+  Phase [2] — utility_lexer.h/.c:
+    - Configurable zero-copy tokenizer with exact line:col spans, comments,
+      string/char literals, multi-char operators, and C89/shell/config modes.
+    - ABI lock: 72-byte utility_token_t (LP64). Verified: 356/356 checks.
+
+  Phase [3] — utility_expr.h/.c:
+    - Pure-C89 Pratt / precedence-climbing integer & preprocessor constant
+      expression evaluator (64-bit signed/unsigned, --wrap32, division-by-zero
+      and overflow trapping, zero libc imports).
+    - ABI lock: 24-byte utility_expr_result_t (LP64). Verified: 938/938 checks.
+
+  Phase [4a] — utility_regex.h/.c:
+    - Bounded Pike VM (Thompson NFA) regex engine with 15 capture groups
+      ($0..$15), leftmost-first priority, BRE-to-ERE translator, literal fast
+      path, per-step gen[] epsilon loop guard, and nested {m,n} bomb cap.
+    - ABI lock: 280-byte utility_regex_match_t (LP64). Verified: 122/122 checks.
+    - Also powers Layer 1 omni_quasar.cc (zero glibc <regex.h>).
+
+  Phase [4b] — utility_diff.h/.c:
+    - Triangular Myers O(ND) unified diff generator (default max_edit_distance
+      1440U / hard cap 2048U, zero-trace fast paths, byte-exact LF/CRLF/no-EOL
+      round-trip) & fail-closed confined unified patch applier (/dev/null
+      create/delete exemption, symlinks==NULL fail-closed, +2B "/_" leaf-symlink
+      probe, pure-insertion & fuzz min-context guards, DRY_RUN/ALLOW_PARTIAL).
+    - ABI locks: 64/56/40/56B (LP64). Verified: 56/56 checks.
+
+4. MINIMAL-RESCUE DEPENDENCY RESOLVER (Phase [4d] — utility_resolver.h/.c)
+--------------------------------------------------------------------------------
+  - Companion binary-neutral LE store `pkgdeps.bin` (magic "AUPD", 32B header,
+    24B dep & provide records, 0x1F-delimited pool, distro_id + pkginfo_count
+    consistency stamps) built in lockstep during `update` without touching the
+    560-byte `pkginfo.bin` ABI.
+  - Iterative bounded DFS (default depth 16, hard cap 32, max 1024 nodes / 4096
+    edges — safe on musl's 128 KB thread stacks).
+  - Full O(log N) lower_bound + contiguous [lower, upper) multi-provider
+    `Provides` range scan supporting Debian virtuals, RPM sonames
+    (`<so>()(64bit)`), and Arch sonames.
+  - Deterministic 3-stage Matryoshka rescue ordering:
+      Stage 0 (Core: base/libgcc/libc/libstdc++/zlib) ->
+      Stage 1 (Runtime libs & data) ->
+      Stage 2 (Requested CLI targets).
+  - Auto-resolves minimal rescue dependencies on alternate `--root` installs
+    and renders thin ASCII "->" trees via `resolve` / `resolve-tree`.
+
+5. FINAL LOCKDOWN RESCUE CLI SUITE (Phase [4e] — utility_cmd.h/.c)
+--------------------------------------------------------------------------------
+  - Single-source pure ANSI C89 CLI commands isolated in `utility_cmd.o` so
+    Gen 2 pure-memory .o units remain 100% I/O-free:
+      * diff  : Unified diff (`-u`, `-L`, `-q`, `- -` stdin identity, binary guard)
+      * patch : Multi-file splitter (trailing `\ No newline`, git preamble skip,
+                `\t` timestamp strip), TOCTOU-safe `O_WRONLY|O_CREAT|O_EXCL|
+                O_NOFOLLOW` temp files, `fchmod(fd, mode & 0777)` stripping
+                setuid/setgid/sticky bits, confined `.rej`/`-r` writes, atomic
+                rollback unless `--allow-partial`.
+      * grep / egrep / fgrep : Binary-safe growable `fread()` streaming (handles
+                long lines, embedded NULs, final line without `\n`, empty `-e ""`,
+                `argv[0]` symlink dispatch, TTY/`NO_COLOR` strip).
+      * expr  : Pure C89 integer arithmetic & regex `:` matching (`--wrap32`,
+                `--`, zero C99 format specifiers).
+  - Shared with Layer 1 `omnivault` (`diff`, `expr`, `patch` in `omni_core.c`)
+    and locked in `omni_guard.h` (`utility_nullmatter_ctx_t` == 24B).
+
+6. TRI-DISTRO ROOT & ELF INTEGRITY ENGINE (Phase [4f] — utility_psychic / doctor)
+--------------------------------------------------------------------------------
+  - Exposed via `arch-utils doctor`, `arch-utils <deb|rpm|arch> doctor`,
+    `argv[0] == "doctor"`, tab completion, `omnivault doctor`, and C89/C++20
+    APIs (`utility_psychic_scan`, `utility_psychic_repair`,
+    `utility_psychic_cmd_doctor`, `omnivault::guard::psychic_scan/repair`).
+  - Portable C89/C++20 ABI: `utility_psychic_opts_t` (with explicit `uint32_t
+    reserved`: 24B LP64 / 20B ILP32) and `utility_psychic_report_t` (64B).
+  - Preserves all 16 legacy `runepkg` multi-arch/prophecy symbols modernized to
+    strict C89; delegates `utility_tri_pkg_reconcile_fhs_ld()` safely (never
+    sets `MERGE_SPLIT`, requires dual latch on live `/`).
+  - Key Safety & Engine Guarantees:
+      1. Read-only default; config-free startup when host config is absent;
+         alternate `--root` confinement; dual live-root latch on live `/`;
+         unconditional ban (`rc=2`) on `--merge-split` against live `/`.
+      2. Tri-Distro AUTO/DEB/RPM/ARCH/MUSL detection (`etc/os-release` +
+         structural libdir fallback).
+      3. Linker Self-Loop & Physical-Parent Relative Math: compares
+         `(st_dev, st_ino)` against resolved physical parent before writing
+         loader symlinks (never overwrites real Arch/Fedora loader binaries);
+         computes relative targets from physical parent (Debian Bookworm+
+         `usr/lib64/ld-linux-x86-64.so.2 -> ../lib/x86_64-linux-gnu/...`);
+         atomic `<path>.psychic.tmp.<pid>.<seq>` + `rename()`.
+      4. Recursive `EISDIR`-Safe `--merge-split`: dry collision scan traverses
+         overlapping subdirs and aborts `rc=2` with zero writes on file/symlink
+         conflict; migrates entries, `rmdir()`s emptied legacy dirs bottom-up,
+         and atomically `rename()`s canonical relative symlink.
+      5. Pure-C89 ELF32/ELF64 (LE/BE) Inspector: quietly skips non-`\x7fELF`
+         ASCII GNU `ld` scripts (`libc.so`, `libgcc_s.so`); overflow-checked
+         `uint64_t` offsets & `DT_STRSZ` clamping; `PT_INTERP` verification;
+         `DT_SONAME` builder skipping self-named files (`libc.so.6`) and
+         selecting highest version deterministically via `utility_tri_vercmp_ex`;
+         `DT_NEEDED` with confined `$ORIGIN`/`${ORIGIN}`, strict `EI_CLASS` +
+         `e_machine` matching, and read-only `pkgdeps.bin` `Provides` hints.
+      6. `--check-db`: audits `installed_pkg.bin` (AUIP) manifests for file
+         presence, permissions/exec bits, and confined non-dangling symlinks.
+
+7. LAYER 0 VERIFICATION COMMANDS (NATIVE LINUX)
+--------------------------------------------------------------------------------
+  make -f Makefile.arch-utils all audit-layer0
+  make -f Makefile.arch-utils test-layer0 test-layer0-security test-rpm-v6
+  make -f Makefile.arch-utils test-gen2-phase1 test-gen2-phase2 test-gen2-phase3
+  make -f Makefile.arch-utils test-gen2-phase4a test-gen2-phase4b
+  make -f Makefile.arch-utils test-text-realignment-proof
+  make -f Makefile.arch-utils test-resolver-proof
+  make -f Makefile.arch-utils test-layer0-lockdown-proof
+  make -f Makefile.arch-utils test-psychic-proof
+================================================================================

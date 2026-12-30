@@ -1,0 +1,97 @@
+================================================================================
+03_PKG_ECOSYSTEM_MASTER_SPEC.TXT — TRI-DISTRO PACKAGE ECOSYSTEM & EXPORT SPEC
+================================================================================
+Scope       : Layer 2 Tri-Distro Package Managers & Builders (runepkg/runas,
+              dvf/util_dvf, pacfiend/crackpkg) + Multi-Repo Export System
+License     : GNU General Public License v3.0 (GPLv3 — Clean-Room)
+Last Synced : 2026-12-30
+================================================================================
+
+1. CANONICAL TRI-DISTRO ROLE SPLIT (ALL BUILT ATOP LAYER 0 libarchutils.a)
+--------------------------------------------------------------------------------
+  +---------------+------------------+-----------------------------------------+
+  | Distro Pillar | Binary Manager   | Companion Source Builder                |
+  +---------------+------------------+-----------------------------------------+
+  | Debian/Ubuntu | runepkg          | runas (Debian .dsc / debhelper forge)   |
+  | Fedora / RHEL | dvf              | util_dvf (RPM / SRPM / .spec builder)   |
+  | Arch Linux    | pacfiend         | crackpkg (ROOT-capable PKGBUILD forge)  |
+  +---------------+------------------+-----------------------------------------+
+
+Shared Layer 0 Invariants Across All Three Pillars:
+  - Config inheritance & overriding is intentional: Layer 0 defaults provide
+    safe fallbacks while each Layer 2 tool owns its own `/etc/<tool>/<cfg>`.
+  - Zero duplicate codecs, zero duplicate vercmp, zero duplicate HTTP/TLS,
+    zero duplicate symlink/ELF/FHS checkers — all delegate directly to
+    `libarchutils.a` (`utility_tri_pkg*`, `utility_resolver`, `utility_psychic`,
+    `utility_tls13*`, `utility_deflate`/`xz`/`zstd`/`cpio`).
+  - Zero host-root mutation when targeting alternate sysroots (`--root DIR`);
+    read-only host `--sync` imports native DB records into the target root's
+    isolated binary stores (`pkginfo.bin`, `installed_pkg.bin`, `pkgdeps.bin`,
+    `autocomplete.bin`).
+
+2. DEBIAN PILLAR: runepkg & runas
+--------------------------------------------------------------------------------
+  - Two-Tier Build Architecture (`Makefile.runepkg`):
+      * `make runepkg` : Fast, lean ANSI C89 embedded `.deb` package manager
+        (direct binary stores, `.deb` ar/tar/xz/zstd/gzip extraction, `-b`
+        package builder, multi-arch qualifier/prophecy support via preserved
+        `utility_psychic_*` symbols).
+      * `make all`     : Full extended C++20 FFI layer (`runepkg_ext_*.cc`) +
+        `runas` source package builder (`runas_main.cc`, `runas_engine.hpp`).
+  - Clean-Room Inspection Contract:
+      * Zero export leakage, zero legacy shim clutter, zero external `dpkg`/
+        `apt` runtime dependency.
+      * Verified cross-arch contract: alternate-root `update` + `install` for
+        native amd64 and cross `--target=arm64:aarch64-linux-gnu` verifying
+        extracted ELF `e_machine` and confined dynamic linker symlinks.
+
+3. FEDORA / RHEL PILLAR: dvf & util_dvf
+--------------------------------------------------------------------------------
+  - Built via `Makefile.util_dvf` producing `_install/bin/util_dvf`,
+    `_install/lib/libutil_dvf.a`, and `_install/lib/libutil_dvf.so`.
+  - Pure C89 RPM header v4/v6 inspection & OpenPGP v6 signature metadata
+    verification (`utility_tri_pkg_rpm_inspect_ex`), CPIO newc payload
+    extraction (`utility_cpio.c`), and true `rpmvercmp` (epoch:version-release,
+    `~` pre-release, `^` post-release, dependency release-omission relaxation).
+  - Host Safety on Fedora & WSL:
+      * Default install prefix `/usr/local` or `/opt/omnivault`.
+      * Never creates `/usr/bin/rpm`, `dnf`, or `yum` symlinks or touches host
+        `/var/lib/rpm` SQLite databases (read-only host sync only).
+  - Optional SQLite3 auto-detection (`UTIL_DVF_HAVE_SQLITE3`) for host RPM DB
+    read-only import; builds cleanly without SQLite3 too.
+
+4. ARCH LINUX PILLAR: pacfiend & crackpkg
+--------------------------------------------------------------------------------
+  - Built via `Makefile.pacfiend` producing `_install/bin/pacfiend` and
+    `_install/bin/crackpkg`.
+  - `pacfiend`: Pure C89 ALPM package manager (`.pkg.tar.{zst,xz,gz}`, `core.db`/
+    `extra.db`/`multilib.db` sync DB parsing, true `alpm_pkg_vercmp()` via
+    `utility_tri_pkg_alpm.c`, Arch usr-merge layout where `usr/lib64 -> lib`
+    and `usr/sbin -> bin`).
+  - `crackpkg`: ROOT-capable GPLv3 PKGBUILD parser & controlled builder (unlike
+    `makepkg`'s hard refusal under root/rescue containers), using Layer 0
+    zero-dependency fetch/SHA-256 verification and `runas`-parity build stages.
+
+5. MULTI-REPO PLUG-IN MAKEFILE & 5-REPO EXPORT SYSTEM
+--------------------------------------------------------------------------------
+Master Source of Truth & Sibling Repo Contract (`../../<repo>/<repo>`):
+  /home/<user>/
+  ├── omnivault/omnivault/       <-- Master source of truth
+  ├── arch-utils/arch-utils/     <-- Exported via export_>_arch-utils.sh
+  ├── echelon/echelon/           <-- Exported via export_>_echelon.sh
+  ├── pacfiend/pacfiend/         <-- Exported via export_>_pacfiend.sh
+  ├── runepkg/runepkg/           <-- Exported via export_>_runepkg.sh
+  └── util_dvf/util_dvf/         <-- Exported via export_>_util_dvf.sh
+
+Export & Build Rules:
+  1. Flat Plug-In Makefiles: Every repo has an in-tree `Makefile.<repo>` that
+     works directly in `omnivault/` (`make -f Makefile.<repo> all` or
+     `make plugin-<repo>`) and is copied to `Makefile` upon export.
+  2. Auto-Detected Layer 0 Path: Standalone exported repos place Layer 0 C89
+     sources under `layer0/` while in-tree builds use `.` automatically.
+  3. Dedicated `_install/` Staging & Zero Symlinks: All build outputs stage in
+     `_install/{bin,sbin,lib,include}` with zero symlinks (WSL-safe).
+  4. Unified Verification (`sync_and_build_all.sh`): Exports all 5 sibling
+     repos cleanly, removes stale/deleted files, compiles each repo in isolation,
+     and executes core test suites (`test-layer0`, `test-psychic`, etc.).
+================================================================================

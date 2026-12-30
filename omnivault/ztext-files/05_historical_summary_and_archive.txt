@@ -1,0 +1,196 @@
+================================================================================
+05_HISTORICAL_SUMMARY_AND_ARCHIVE.TXT — CHRONOLOGICAL HISTORY & PROOF ARCHIVE
+================================================================================
+Project     : Omnivault / Arch-Utils / Echelon / Tri-Distro Package Ecosystem
+Author      : Christopher Michael Michko <michkochris@gmail.com>
+License     : GNU General Public License v3.0 (GPLv3)
+Compiled On : 2026-12-30 (Consolidated from 118 historical .txt / .md files)
+================================================================================
+
+1. CHRONOLOGICAL EVOLUTION SUMMARY
+--------------------------------------------------------------------------------
+  Era 1 — Genesis & Clean-Room GPLv3 Vision (Early Dec 2026):
+    * Originated as `omnibox`—a clean-room GPLv3 systems replacement rejecting
+      BusyBox's GPLv2 size-first buried `libbb/` architecture and embracing
+      explicit 3-layer separation (ANSI C89 metal floor + flat `extern "C"` FFI
+      + C++20 heavy lifters under Clang ThinLTO + GCC fallback).
+    * Mapped BusyBox v1.38.0 flags/applets into clean-room Omnivault contracts
+      and studied classic minimal package engineering (including Ben Roberts'
+      2003 `apt` design notes) alongside competitive init systems (systemd,
+      runit, OpenRC, s6).
+    * Formally renamed `omnibox` -> `omnivault` on 2026-12-07 to eliminate
+      BusyBox conceptual baggage and Chrome Omnibox search collisions while
+      preserving `omni_*` internal symbols, `/sbin/omnivault`, and
+      `libomnivault.so`. Adopted the minimalist cyan cube `--version` emblem.
+
+  Era 2 — Upper Echelon (/INIT), OMNI-SPEECH & Omniash Architecture:
+    * Locked the Dual-Tier Init split: Tier 1 `omni_solaris.c` (C89 zero-heap
+      PID 1 metal floor) + Tier 2 `omni_titan.cc` (C++20 parallel Kahn DAG
+      supervisor with CRC32 A/B `state.shm` and self-healing backoff).
+    * Locked the 4-File OMNI-SPEECH binary IPC backbone (`omni_speech.h`,
+      `omni_ipc.c`, `omni_broker.c`, `omni_beacon.c` over `AF_UNIX`
+      `SOCK_SEQPACKET`, zero D-Bus/JSON/heap).
+    * Designed Omniash (`omni_nebula.cc`) with Dual Binary Autocomplete
+      (`omni_index.cc` constexpr `.rodata` + C89 `$PATH`/path completion) and
+      explicitly cataloged the 10 GNU Bash design mistakes to leave behind.
+    * Passed 8/8 Precise-Failure fault-injection tests in `unshare` mode
+      (2026-12-24: empty units, read-only `/run` EROFS fallback tmpfs, bad ELF
+      rejection, DAG cycle `ELOOP` isolation, watchdog stall restart, Titan
+      SIGKILL survival + re-attach, torn CRC32 A/B `state.shm` recovery, and
+      `echctl pulse` detection).
+
+  Era 3 — Layer 0 `arch-utils` Rework, Tri-Distro Ecosystem & Multi-Repo Exports:
+    * Consolidated all compression (`*matter`, DEFLATE, XZ, ZSTD), archiving
+      (AR/TAR/CPIO), HTTP/1.1-2-3, and tri-distro package logic into Layer 0
+      `libarchutils.a` + standalone static musl `arch-utils`.
+    * Established the three Layer 2 sibling suites (`runepkg`+`runas`,
+      `dvf`+`util_dvf`, `pacfiend`+`crackpkg`) and flat plug-in Makefiles
+      (`Makefile.<repo>`) with `_install/` zero-symlink staging and automated
+      5-repo export/build verification (`export_>_*.sh`, `sync_and_build_all.sh`).
+    * Delivered Pure-C89 Hybrid Post-Quantum TLS 1.3 (`X25519MLKEM768`,
+      RFC 10024 + FIPS 203 ML-KEM-768, 1120-byte key share check), RPM v6 /
+      OpenPGP v6 hardening, host `--sync` isolation, tri-distro `vercmp` +
+      batch UX (`proof.txt`: 9/9 PASS), and 3-Pass Layer 0 Security Audit
+      (`layer0_security_audit_results.txt`: 11/11 PASS under ASan+UBSan).
+
+  Era 4 — Pre-Gen-2 Realignment & Gen 2 Language/Bootstrap Floor (Dec 29, 2026):
+    * Pre-Gen-2 Realignment (Phase 4c): Hardened `utility_tri_vercmp_ex()`,
+      fail-closed `utility_config` fault latching & confinement, migrated
+      `omni_quasar.cc` onto Layer 0 Pike VM, eliminated `<ctype.h>`/`<regex.h>`.
+    * Built and verified all 6 pure-memory, zero-I/O Gen 2 engines:
+        - Phase [1]: `utility_slice` + `utility_arena` (5409/5409 PASS)
+        - Phase [2]: `utility_lexer` (356/356 PASS, 72B token ABI)
+        - Phase [3]: `utility_expr` (938/938 PASS, 24B result ABI, 0 libc imports)
+        - Phase [4a]: `utility_regex` Pike VM (122/122 PASS, 280B match ABI)
+        - Phase [4b]: `utility_diff` Myers O(ND) + confined patch (56/56 PASS)
+      Every Gen 2 `.l0.o` archive member verified via `nm -u` with zero POSIX
+      I/O or direct heap leakage, ASan+UBSan clean, and TLS 1.3 untouched.
+
+  Era 5 — Layer 0 Final Lockdown: Resolver, Rescue CLI & `doctor` (Dec 30, 2026):
+    * Phase [4d] (`utility_resolver`): Added binary-neutral `pkgdeps.bin`
+      (`AUPD`) companion store without touching 560B `pkginfo.bin`, iterative
+      bounded DFS, `[lower, upper)` multi-provider `Provides` range scan, and
+      3-stage Matryoshka rescue ordering (`resolve` / `resolve-tree`).
+    * Phase [4e] (`utility_cmd`): Isolated single-source C89 `diff`, `patch`
+      (`O_EXCL|O_NOFOLLOW` + `fchmod(&0777)`), binary-safe `fread()` `grep`/
+      `egrep`/`fgrep`, and `expr` in `utility_cmd.o`, wired into `arch-utils`
+      and `omnivault`, locked 24B `utility_nullmatter_ctx_t` in `omni_guard.h`.
+    * Phase [4f] (`utility_psychic` / `doctor`): Upgraded `utility_psychic`
+      into a tri-distro (`DEB`/`RPM`/`ARCH`/`MUSL` + `AUTO`) root, usr-merge,
+      dynamic linker, pure-C89 ELF32/ELF64 (`PT_INTERP`, `DT_SONAME` via
+      `utility_tri_vercmp_ex`, `DT_NEEDED` + `$ORIGIN`/`${ORIGIN}` + `EI_CLASS`/
+      `e_machine` + read-only `pkgdeps.bin` hints, quiet GNU `ld` script skip),
+      `EISDIR`-safe recursive `--merge-split` (banned on live `/`), and
+      `--check-db` AUIP manifest engine with `(st_dev, st_ino)` self-loop
+      protection, physical-parent relative depth math, config-free startup,
+      dual `arch-utils` + `omnivault` wiring, portable ILP32/LP64 `omni_guard.h`
+      ABI locks, and all 16 legacy `runepkg` symbols preserved.
+
+2. ARCHIVED VERIFICATION PROOF LEDGER
+--------------------------------------------------------------------------------
+  * Echelon Precise-Failure Fault Injection (2026-12-24, unshare mode):
+      PASS 8/8 (PF-01 empty services, PF-02 EROFS /run tmpfs fallback, PF-03
+      bad ELF rejection, PF-04 DAG cycle ELOOP isolation, PF-05 frozen watchdog
+      restart, PF-06 Titan SIGKILL survival & re-attach, PF-07 torn A/B CRC32
+      state.shm fallback, PF-08 echctl pulse 5s soak fault detection).
+  * Layer 0 Security 3-Pass Audit (`layer0_security_audit_results.txt`):
+      PASS 11/11 (Strict C89 0 warnings, ASan 0 errors, UBSan 0 errors,
+      SEC-01 ct_memcmp/zeroize, SEC-02 checked overflow, SEC-03 traversal &
+      symlink-swap, SEC-04 codec bomb caps, SEC-05 STATE_FAULT latch, SEC-06
+      SO_PEERCRED, SEC-07 C89/C++20 FFI locks, SEC-08 nm -u symbol hygiene).
+  * Package Manager UX, Vercmp & Batch Proof (`proof.txt`):
+      PASS 9/9 (TLS_HYBRID=1 C89 0 warnings, DEB/RPM/Arch vercmp, TTY/NO_COLOR
+      UX, DEB/RPM/Arch alt-root batch fetch/install, host DB isolation).
+  * Gen 2 Phase [1] (`utility_slice` + `utility_arena`):
+      PASS 5409/5409 checks (-O3 + ASan/UBSan), 7/7 proof gates, 5-repo sync.
+  * Gen 2 Phase [2] (`utility_lexer`, `phase2_proof.txt`):
+      PASS 356/356 checks (-O3 + ASan/UBSan), nm -u clean, 72B token ABI lock.
+  * Gen 2 Phase [3] (`utility_expr`, `phase3_proof.txt`):
+      PASS 938/938 checks (-O3 + ASan/UBSan), 0 libc imports, 24B result ABI.
+  * Gen 2 Phase [4a] (`utility_regex`, `phase4a_proof.txt`):
+      PASS 122/122 checks (-O3 + ASan/UBSan), nm -u clean, 280B match ABI,
+      5-repo sandbox PASS, utility_tls13 untouched.
+  * Gen 2 Phase [4b] (`utility_diff`, `phase4b_proof.txt`):
+      PASS 56/56 checks (-O3 + ASan/UBSan), nm -u clean, 64/56/40/56B ABI,
+      5-repo sandbox PASS, utility_tls13 untouched.
+  * Phases [4c]–[4f] Native Linux Proof Targets (ready in Makefile.arch-utils):
+      `make test-text-realignment-proof`, `make test-resolver-proof`,
+      `make test-layer0-lockdown-proof`, `make test-psychic-proof`.
+
+3. PROCESS-OF-ELIMINATION CONSOLIDATION MANIFEST (118 -> 7 MASTER FILES)
+--------------------------------------------------------------------------------
+All redundant plans, walkthroughs, raw build logs, brainstorming scratchpads,
+duplicate specs, and the entire `zuseful-text-file-clobber/` directory (87
+files) plus 28 loose root `.txt`/`.md` files and 3 legacy `ztext-files/` files
+were audited and consolidated into `omnivault/ztext-files/00..06_*.txt`:
+
+  -> Absorbed into 00_omnivault_master_spec.txt:
+     comment-header-master.txt, developer_description_master_professional_cleanup.txt,
+     gcc_first_class_fallback.txt, gemini_considerations.txt, gemini_thoughts.txt,
+     omni-tag-along-meaning.txt, omni-version-art.txt, omnibox_directive.txt,
+     omnibox_logic.txt, omnibox_mastermap.txt, omnibox_masterplan.txt,
+     omnibox_outline.txt, omnibox_rename_confidence.txt, pure-c89_c++FFI_OPT.txt,
+     splitting_makefile_output.txt, static_zero_depends_horizon.txt,
+     careful-omni-optimization.txt.
+
+  -> Absorbed into 01_layer0_arch_utils_master_spec.txt:
+     arch_utils_layer0_ai_description_refinement.txt,
+     arch_utils_layer0_developer_description.txt,
+     arch_utils_master_walkthrough.txt,
+     arch_utils_master_walkthrough_testsuite_guide.txt,
+     arch_utils_pkg_ux_batch_plan.md, arch_utils_pkg_ux_batch_walkthrough.md,
+     arch_utils_gen2_phase1_plan.md, arch_utils_gen2_phase1_walkthrough.md,
+     arch_utils_gen2_phase2_plan.md, arch_utils_gen2_phase2_walkthrough.md,
+     arch_utils_gen2_phase3_plan.md, arch_utils_gen2_phase3_walkthrough.md,
+     arch_utils_gen2_phase4_plan.md, arch_utils_gen2_phase4a_walkthrough.md,
+     arch_utils_gen2_phase4b_plan.md, arch_utils_gen2_phase4b_walkthrough.md,
+     arch-utils_layer0_resolver_plan.txt, arch-utils_layer0_resolver_walkthrough.md,
+     arch-utils_layer0_lockdown_plan.md, arch-utils_layer0_lockdown_walkthrough.md,
+     arch-utils_layer0_psychic_plan.md, arch-utils_layer0_psychic_walkthrough.md,
+     layer-0_bootstrap_primitives_spec.txt, layer0_security_audit_plan.md,
+     layer0_security_walkthrough.md, omni_arch-utils-rework-remaster.txt,
+     omni-arch-utils-text-adjustment.txt, omni-arch-utils-text-adjustment-full-plan.txt,
+     phase2_rpm_v6_plan.md, phase2_rpm_v6_walkthrough.md, tls13_hybrid_plan.md,
+     utility_tls13-hybrid_and_tripkg_plan.txt,
+     utility_tls13_x25519mlkem768_c89_spec.txt.
+
+  -> Absorbed into 02_echelon_omniash_sudos_master_spec.txt:
+     busybox_flags_spec.txt, busyboxmap_omniboxmap.txt,
+     competition_init_systems_strengths_weaknesses.txt, daemon_speach_spec.txt,
+     echelon-arch-design-choice.txt, echelon-omniash-arch-design-choice.txt,
+     echelon-upper-echelon-roadmap.txt, echelon_explaination_question.txt,
+     echelon_full_explanation.txt, echelon_full_suggestion.txt,
+     echelon_omniash_currect_spec.txt, echelon_omniash_handle.txt,
+     echelon_smoke_test.txt, echelon_suggestion.txt, four_file_lock.txt,
+     grep_sed_busybox_crack.txt, import_initial_omnibox_applets_opts.txt,
+     massive_deeper_omnibox.txt, master-omniash-roadmap.txt,
+     master_echelon_INIT.txt, master_echelon_INIT_self-healing.txt,
+     more_detailed_busybox_map.txt, more_detailed_omnibox_map.txt,
+     more_detialed_omnibox_map.txt, omni-init-rules-history.txt,
+     omni-initial-init-c89.txt, omni-optimization.txt,
+     omni-sudos_echelon_omniash_spec.txt, omniash-arch-design-choice.txt,
+     omnibox_INIT_naming.txt, omnibox_empty_applets.txt, omnibox_flags_spec.txt,
+     omniboxmap_init_tied.txt, omnisudo_idea.txt, special_INIT_implement.txt (0B),
+     special_omniash_map.txt, special_omniash_spec.txt,
+     ulti-omni-autocomplete.txt, ulti_init_bootstrap.txt,
+     ulti_init_recovery.txt, updated_echelon_spec.txt (both copies),
+     updated_omniash_spec.txt (both copies), what_bash_got_wrong.txt.
+
+  -> Absorbed into 03_pkg_ecosystem_master_spec.txt:
+     ben_roberts_apt.txt, new_export_system_walkthrough.txt,
+     new_runepkg_theory.txt, pacfiend_development.txt, runepkg_development.txt,
+     runepkg_implement_plan.txt, runepkg_readme.txt, util_dvf_development.txt,
+     util_dvf_implement_plan.txt.
+
+  -> Absorbed into 04_future_roadmap_ccc_languages_spec.txt:
+     arch-utils-ccc-prototype_spec.txt, arch-utils_omniash_ccc_outline.txt,
+     ccc-archgate.txt, layer-0_arch-utils_possibilities.txt.
+
+  -> Absorbed into 05_historical_summary_and_archive.txt:
+     layer0_security_audit_results.txt, output.txt (stale make log),
+     phase2_proof.txt, phase3_proof.txt, phase4a_proof.txt, phase4b_proof.txt,
+     precise_failure_results.txt, proof.txt.
+
+  -> Absorbed into 06_omni_todo_list.txt:
+     latest_development.txt, omni_todo_list.txt.
+================================================================================

@@ -1,0 +1,110 @@
+================================================================================
+04_FUTURE_ROADMAP_CCC_LANGUAGES_SPEC.TXT — LANGUAGE LADDER & CCC COMPILER SPEC
+================================================================================
+Scope       : Cumulative Systems Skill Tree (arch-utils -> omni-m4 ->
+              omni-perlz -> omniash/omni-make -> ccc C89 Compiler + ccc-archgate)
+License     : GNU General Public License v3.0 (GPLv3 — Clean-Room)
+Last Synced : 2026-12-30
+================================================================================
+
+1. CUMULATIVE SKILL TREE POSTURE
+--------------------------------------------------------------------------------
+Layer 0 (`arch-utils`) is now LOCKED. Upper-layer language tools and compilers
+are designed as a progressive, low-pressure skill tree where every tool reuses
+`libarchutils.a` directly (zero duplicate lexers, arenas, regex engines, or
+expression evaluators) and retires one major compiler concept at a time:
+
+  +----------------------------------------------------------------------+
+  | HORIZON: ccc (Clean-Room C89 Compiler Prototype) + ccc-archgate      |
+  |   Owns ONLY C semantics & codegen: cpp hide-sets, typedef lexer hack,|
+  |   declarators/types, flat 3-addr IR, x86_64 SysV ABI (.s), ELF64 (.o)|
+  +----------------------------------+-----------------------------------+
+                                     | reuses Layer 0 + macro/AST habits
+  +----------------------------------+-----------------------------------+
+  | MIDDLE TIER: omni-m4 -> omni-perlz -> omniash (+ optional omni-make) |
+  |   omni-m4   : pushback buffer, nested quotes, dnl, diversions        |
+  |   omni-perlz: regex/capture workbench, script AST eval, codecs/TLS   |
+  |   omni-make : DAG dependency runner atop optional utility_dag.h/.c   |
+  |   omniash   : fork/exec, pipes, dup2, PGID, tcsetpgrp, job control   |
+  +----------------------------------+-----------------------------------+
+                                     | links libarchutils.a directly
+  +----------------------------------+-----------------------------------+
+  | LOCKED FLOOR: arch-utils Layer 0 (Pure ANSI C89, Zero External Deps) |
+  |   utility_slice, utility_arena, utility_lexer, utility_expr,         |
+  |   utility_regex, utility_diff, utility_hashtable, utility_state,     |
+  |   utility_security, utility_defensive, utility_psychic, utility_cmd  |
+  +----------------------------------------------------------------------+
+
+2. WARM-UP LADDER (PHASE 5+ BUILD ORDER)
+--------------------------------------------------------------------------------
+  A. Warm-Up #1 — `omni-m4` (Cleanest First Language on Layer 0):
+     - Built directly on `utility_slice`, `utility_arena`, `utility_lexer`,
+       `utility_expr`, and `utility_hashtable`.
+     - Direct rehearsal for the C preprocessor (`ccc_pp`):
+         1. Pushback byte/token buffer stack with hard recursion depth caps.
+         2. Macro argument collector & configurable nested quoting (`changequote`).
+         3. Built-in `dnl` keyword discipline (discard-to-newline without
+            treating it as a raw prefix comment).
+         4. Output diversions (`divert(1)` .. `divert(9)`, `undivert`).
+
+  B. Warm-Up #2 — `omni-perlz` (Compact Scripting & Regex Workbench):
+     - Layers `utility_regex` (Pike VM with `$0..$15` capture groups) +
+       `utility_expr` + Layer 0 compression/TLS/HTTP primitives into a fast,
+       zero-dependency systems scripting utility for rescue & build automation.
+
+  C. Optional Layer 0 Addition — `utility_dag.h/.c`:
+     - Pure-memory topological sort / cycle detection (Kahn / Tarjan) added
+       only when `omni-make`, `tsort`, or compiler module-graph builds begin.
+
+  D. Declarative Parsers & Stateless Rescue Applets:
+     - Clean wrappers over Layer 0 engines (INI/config, pkg metadata, `awk`-
+       lite, `tsort`, `m4`, `make`) that prove diagnostics & zero-copy spans
+       before tackling full C grammar.
+
+3. `ccc` — CLEAN-ROOM C89 COMPILER PROTOTYPE ARCHITECTURE
+--------------------------------------------------------------------------------
+`ccc` is engineered as a clean, transparent ANSI C89 compiler reusing Layer 0:
+  * Layer 0 Reuse Matrix:
+      - `utility_slice.h`     : Zero-copy source spans, token lexemes, header
+                                paths, literal slices.
+      - `utility_arena.h`     : 3-tier memory lifetime:
+                                  1. `sym_arena` (monotonic compilation-unit)
+                                  2. `ast_arena` (module/function AST nodes)
+                                  3. `ir_arena`  (per-function mark/reset)
+      - `utility_hashtable.c` : String interner, macro table, typedef scope
+                                tables, label/symbol lookup.
+      - `utility_lexer.c`     : Raw C89 scanning, line:col spans, comments,
+                                string/char literals, multi-char operators.
+      - `utility_expr.c`      : `#if` constant expression evaluation via
+                                normalized token adapter + `defined()` tracking.
+      - `utility_state.h`     : Closed-set FSM guards across translation phases,
+                                parser error recovery, and backend lowering.
+      - `utility_security.h`  : `-I` / `#include` path confinement, overflow-
+                                checked offset/size math, depth/macro bomb caps.
+  * Compiler-Owned Stages:
+      1. `ccc_pp`     : C89 preprocessor (trigraph/line-splice normalization,
+                        POSIX include search, Blue-paint / hide-set macro
+                        expansion preventing infinite recursion, `#if` eval).
+      2. `ccc_parse`  : Recursive-descent C89 parser with scoped typedef lexer
+                        feedback (the classic C typedef disambiguation hack),
+                        abstract/concrete declarators, and strict type checking.
+      3. `ccc_ir`     : Flat 3-address SSA-friendly intermediate representation
+                        allocated in per-function resettable `ir_arena`.
+      4. `ccc_codegen`: x86_64 System V ABI assembly (`.s`) and direct ELF64
+                        relocatable object (`.o`) emission, extensible to
+                        aarch64 and riscv64.
+
+4. `ccc-archgate` — ARCHITECTURE-NEUTRAL LIVE GATEKEEPER
+--------------------------------------------------------------------------------
+  - Purpose: Standalone portable C89 executable shipped with `ccc` that
+    resolves target architecture context and switches architecture-specific
+    settings cleanly mid-build.
+  - Zero Config Files, Zero Registries: No external config lookups, no host
+    environment soup, and no mutable registry files that can drift out of sync.
+  - Architecture-Neutral Core: Compiled with zero host word-size or endianness
+    assumptions; CPU-specific parameters (endianness, ABI alignment, target
+    flags, sysroot paths) live as swappable state profiles activated only from
+    invocation context or explicit fixed-width binary ELF/metadata headers.
+  - Deterministic Binary Data Model: Fixed-width `uint16_t`/`uint32_t`/
+    `uint64_t` serialized metadata with magic headers (never raw struct dumps).
+================================================================================

@@ -1,0 +1,147 @@
+# Omnivault Master Interactive Shell Configuration (Bash / Zsh)
+# Unified Layer 0 Binary Autocomplete for:
+#   omnivault, omni, omniash, arch-utils, deb-pkg, rpm-pkg, arch-pkg,
+#   runepkg, runas, util_dvf, dvf, pacfiend, crackpkg
+
+# colors (safe when TERM is unset or non-interactive)
+if command -v tput >/dev/null 2>&1 && [ -n "${TERM:-}" ] && [ "${TERM}" != "dumb" ]; then
+    darkgrey="$(tput bold 2>/dev/null; tput setaf 0 2>/dev/null)"
+    white="$(tput bold 2>/dev/null; tput setaf 7 2>/dev/null)"
+    blue="$(tput bold 2>/dev/null; tput setaf 4 2>/dev/null)"
+    cyan="$(tput bold 2>/dev/null; tput setaf 6 2>/dev/null)"
+    nc="$(tput sgr0 2>/dev/null)"
+else
+    darkgrey=""
+    white=""
+    blue=""
+    cyan=""
+    nc=""
+fi
+
+if [[ -n "${BASH_VERSION:-}" ]]; then
+    if [[ ${EUID:-$(id -u)} -eq 0 ]]; then
+        export PS1="\[$blue\][ \[$cyan\]\H \[$darkgrey\]\w\[$darkgrey\] \[$blue\]]\[$darkgrey\]# \[$nc\]"
+    else
+        export PS1="\[$blue\][ \[$cyan\]\H \[$darkgrey\]\w\[$darkgrey\] \[$blue\]]\[$cyan\]\$ \[$nc\]"
+    fi
+fi
+
+export LD_PRELOAD=""
+export EDITOR="vim"
+
+# alias
+alias ls="ls --color"
+alias vi="vim"
+alias shred="shred -zf"
+alias wget="wget -U 'noleak'"
+alias curl="curl --user-agent 'noleak'"
+
+if command -v nproc >/dev/null 2>&1; then
+    export MAKEFLAGS="-j$(nproc)"
+fi
+
+# Enable bashcompinit transparently under Zsh
+if [[ -n "${ZSH_VERSION:-}" ]]; then
+    if ! type complete >/dev/null 2>&1; then
+        autoload -Uz bashcompinit 2>/dev/null && bashcompinit
+    fi
+fi
+
+# ==============================================================================
+# Unified Layer 0 Binary Autocomplete Dispatcher (Bash / Zsh)
+# - Routes every tool through `<bin> --complete-line` (COMP_LINE / COMP_POINT)
+# - Preserves global COMP_WORDBREAKS untouched while cleanly trimming ':' / '='
+#   prefixes in Bash so --target=arm64:aarch64-linux-gnu and --root=~/... work
+# - Guards `compopt -o nospace` so Zsh bashcompinit never errors
+# ==============================================================================
+_omnivault_layer0_dispatch() {
+    local fallback_tool="$1"
+    local IFS=$'\n'
+    local cline="${COMP_LINE:-${COMP_WORDS[*]}}"
+    local cpoint="${COMP_POINT:-${#cline}}"
+    local bin="${COMP_WORDS[0]:-$fallback_tool}"
+
+    if [ ! -x "$bin" ] && ! command -v "$bin" >/dev/null 2>&1; then
+        if command -v "$fallback_tool" >/dev/null 2>&1; then
+            bin="$fallback_tool"
+        elif [ -x "./$fallback_tool" ]; then
+            bin="./$fallback_tool"
+        elif [ -x "./_install/bin/$fallback_tool" ]; then
+            bin="./_install/bin/$fallback_tool"
+        elif [ -x "./bin/$fallback_tool" ]; then
+            bin="./bin/$fallback_tool"
+        else
+            return 0
+        fi
+    fi
+
+    local out
+    out=$(COMP_LINE="$cline" COMP_POINT="$cpoint" "$bin" --complete-line 2>/dev/null)
+
+    local prefix_line="${cline:0:$cpoint}"
+    local raw_cur=""
+    if [[ -n "$prefix_line" && "$prefix_line" != *[[:space:]] ]]; then
+        raw_cur="${prefix_line##*[[:space:]]}"
+    fi
+
+    local wb_prefix=""
+    if [[ -n "${BASH_VERSION:-}" && -n "$raw_cur" ]]; then
+        local wb="${COMP_WORDBREAKS:-}"
+        local idx=$(( ${#raw_cur} - 1 ))
+        while [ "$idx" -ge 0 ]; do
+            local ch="${raw_cur:$idx:1}"
+            if [[ "$wb" == *"$ch"* ]]; then
+                wb_prefix="${raw_cur:0:$((idx + 1))}"
+                break
+            fi
+            idx=$(( idx - 1 ))
+        done
+    fi
+
+    COMPREPLY=()
+    if [ -n "$out" ]; then
+        local line
+        while IFS= read -r line; do
+            [ -z "$line" ] && continue
+            if [ -n "$wb_prefix" ] && [[ "$line" == "$wb_prefix"* ]]; then
+                line="${line#"$wb_prefix"}"
+            fi
+            COMPREPLY+=("$line")
+        done <<< "$out"
+    fi
+
+    if [ "${#COMPREPLY[@]}" -eq 1 ]; then
+        case "${COMPREPLY[0]}" in
+            *=|*/|*:)
+                if [[ -n "${BASH_VERSION:-}" ]] && type compopt >/dev/null 2>&1; then
+                    compopt -o nospace
+                fi
+                ;;
+        esac
+    fi
+}
+
+# --- Collision-Free Per-Binary Shell Completion Hooks ---
+_omnivault_complete()  { _omnivault_layer0_dispatch "omnivault"; }
+_arch_utils_complete() { _omnivault_layer0_dispatch "arch-utils"; }
+_deb_pkg_complete()    { _omnivault_layer0_dispatch "deb-pkg"; }
+_rpm_pkg_complete()    { _omnivault_layer0_dispatch "rpm-pkg"; }
+_arch_pkg_complete()   { _omnivault_layer0_dispatch "arch-pkg"; }
+_runepkg_complete()    { _omnivault_layer0_dispatch "runepkg"; }
+_util_dvf_complete()   { _omnivault_layer0_dispatch "util_dvf"; }
+_pacfiend_complete()   { _omnivault_layer0_dispatch "pacfiend"; }
+_crackpkg_complete()   { _omnivault_layer0_dispatch "crackpkg"; }
+
+if type complete >/dev/null 2>&1; then
+    complete -o default -F _omnivault_complete  omnivault omni omniash ./omnivault ./omniash ./_install/bin/omnivault ./_install/bin/omniash
+    complete -o default -F _arch_utils_complete arch-utils ./arch-utils ./_install/bin/arch-utils
+    complete -o default -F _deb_pkg_complete    deb-pkg ./deb-pkg ./_install/bin/deb-pkg
+    complete -o default -F _rpm_pkg_complete    rpm-pkg ./rpm-pkg ./_install/bin/rpm-pkg
+    complete -o default -F _arch_pkg_complete   arch-pkg ./arch-pkg ./_install/bin/arch-pkg
+    complete -o default -F _runepkg_complete    runepkg runas ./runepkg ./runas ./_install/bin/runepkg ./_install/bin/runas
+    complete -o default -F _util_dvf_complete   util_dvf dvf ./util_dvf ./dvf ./_install/bin/util_dvf ./_install/bin/dvf
+    complete -o default -F _pacfiend_complete   pacfiend ./pacfiend ./_install/bin/pacfiend
+    complete -o default -F _crackpkg_complete   crackpkg ./crackpkg ./_install/bin/crackpkg
+fi
+
+# end of file...
