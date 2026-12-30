@@ -604,6 +604,7 @@ test-text-realignment-proof: $(TEST_DIR)/test_text_realignment_proof.sh $(TEST_D
 clean:
 	@printf "$(C_YELLOW)==> Cleaning all intermediate objects and any stray root executables...$(C_RESET)\n"
 	@rm -rf *.o *.so.o *.pic.o *.l0.o *.l0pic.o *.el0.o *.ech.o *.echs.o *.echtest.o \
+	        *.cccl0.o *.cccl0pic.o *.ccc.o \
 	        *.pfl0.o *.pf.o *.ck.o *.rl0.o *.rl0t1.o *.rl0t2.o *.rt1.o *.rt2.o \
 	        *.dvfl0.o *.dvf.o *.dvfpic.o *.test.o *.d *.gcda *.gcno .compile.stamp .tls_hybrid.mode \
 	        omnivault arch-utils echelon echelond echctl init service \
@@ -611,8 +612,9 @@ clean:
 	        libomnivault.so libarchutils.a libarchutils.so libutil_dvf.a libutil_dvf.so *.exe
 
 clean-all: clean
-	@printf "$(C_RED)==> Deep cleaning staging directory ($(INSTALL_DIR)/), PGO profiles, and temporary builds...$(C_RESET)\n"
+	@printf "$(C_RED)==> Deep cleaning staging directory ($(INSTALL_DIR)/), PGO profiles, temporary builds, and ../omnivault.zip...$(C_RESET)\n"
 	@rm -rf $(INSTALL_DIR) _build_stage_* build_qemu omni_pgo_gcc *.profdata *.profraw *.log
+	@rm -f ../omnivault.zip
 
 DESTDIR ?=
 

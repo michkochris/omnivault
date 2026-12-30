@@ -7,9 +7,22 @@ omnivault/_install/
 *.d
 *.a
 *.so
+*.gcda
+*.gcno
+*.profdata
+*.profraw
+omni_pgo_gcc/
 .config_*
 build_qemu/
 .compile.stamp
+.tls_hybrid.mode
+
+# Web Workbench / Google AI Studio
+node_modules/
+dist/
+.env
+.env.local
+.env.*.local
 
 # Musl Toolchain Forge Output Directories & Logs
 forge_musl/
@@ -20,7 +33,8 @@ build/
 forge.log
 *.log
 
-# Toolchain Tarball Downloads
+# Toolchain Tarball & Archive Downloads
+*.zip
 *.tgz
 *.tar.gz
 *.tar.xz
