@@ -64,7 +64,10 @@ for src in "$SCRIPT_DIR"/ztestsuite/test_layer0.c \
 done
 chmod 755 "$TARGET_DIR"/ztestsuite/*.sh 2>/dev/null || true
 
-# Export flat plug-in Makefile.arch-utils and downstream main Makefile
+# Export flat plug-in Makefile.arch-utils, README, and downstream main Makefile
+if [ -f "$SCRIPT_DIR/CARCH_UTILS_README.md" ]; then
+    cp -f "$SCRIPT_DIR/CARCH_UTILS_README.md" "$TARGET_DIR/../README.md"
+fi
 cp -f "$SCRIPT_DIR/Makefile.arch-utils" "$TARGET_DIR/Makefile.arch-utils"
 cat << 'EOF' > "$TARGET_DIR/Makefile"
 include Makefile.arch-utils

@@ -1,0 +1,215 @@
+# ==============================================================================
+# Makefile.ccc — CCC (Clean C89 Compiler Collection) & Layer 0 Playground
+# Works both in-tree (`make -f Makefile.ccc`) and exported as `Makefile` in ccc/
+# Staged exclusively in _install/ | Zero symlinks | Pure ANSI C89 + C++20 FFI
+# ==============================================================================
+
+# --- COLOR DEFINITIONS ---
+C_RESET   = \033[0m
+C_BOLD    = \033[1m
+C_BLUE    = \033[1;34m
+C_CYAN    = \033[1;36m
+C_AZURE   = \033[38;5;39m
+C_SKY     = \033[38;5;117m
+C_GREEN   = \033[1;32m
+C_YELLOW  = \033[1;33m
+C_RED     = \033[1;31m
+
+# --- TOOLCHAIN AUTO-DETECTION ---
+TOOLCHAIN  ?= auto
+STATIC     ?= 0
+TLS_HYBRID ?= 0
+PREFIX     ?= /usr/local
+DESTDIR    ?=
+
+ifeq ($(TOOLCHAIN),auto)
+  ifneq ($(filter undefined default,$(origin CC)),)
+    ifneq ($(shell command -v gcc 2>/dev/null),)
+      EFFECTIVE_TOOLCHAIN := gcc
+    else ifneq ($(shell command -v clang 2>/dev/null),)
+      EFFECTIVE_TOOLCHAIN := clang
+    else
+      EFFECTIVE_TOOLCHAIN := gcc
+    endif
+  else
+    ifneq ($(findstring clang,$(CC))$(findstring clang,$(shell $(CC) --version 2>/dev/null)),)
+      EFFECTIVE_TOOLCHAIN := clang
+    else
+      EFFECTIVE_TOOLCHAIN := gcc
+    endif
+  endif
+else
+  EFFECTIVE_TOOLCHAIN := $(TOOLCHAIN)
+endif
+
+ifeq ($(EFFECTIVE_TOOLCHAIN),clang)
+  ifneq ($(filter undefined default,$(origin CC)),)
+    CC := clang
+  else ifeq ($(TOOLCHAIN),clang)
+    CC := clang
+  endif
+  ifneq ($(filter undefined default,$(origin CXX)),)
+    CXX := clang++
+  else ifeq ($(TOOLCHAIN),clang)
+    CXX := clang++
+  endif
+  AR     := $(if $(shell command -v llvm-ar 2>/dev/null),llvm-ar,ar)
+  RANLIB := $(if $(shell command -v llvm-ranlib 2>/dev/null),llvm-ranlib,ranlib)
+else
+  ifneq ($(filter undefined default,$(origin CC)),)
+    CC := gcc
+  else ifeq ($(TOOLCHAIN),gcc)
+    CC := gcc
+  endif
+  ifneq ($(filter undefined default,$(origin CXX)),)
+    CXX := g++
+  else ifeq ($(TOOLCHAIN),gcc)
+    CXX := g++
+  endif
+  AR     := $(if $(shell command -v gcc-ar 2>/dev/null),gcc-ar,ar)
+  RANLIB := $(if $(shell command -v gcc-ranlib 2>/dev/null),gcc-ranlib,ranlib)
+endif
+
+ifeq ($(STATIC),1)
+  CC           := musl-gcc
+  STATIC_FLAGS := -static
+else
+  STATIC_FLAGS :=
+endif
+
+CFLAGS   = -std=c89 -D_POSIX_C_SOURCE=200809L -D_XOPEN_SOURCE=700 \
+           -Wall -Wextra -Wpedantic -Werror -Wshadow -Wundef \
+           -O3 -DNDEBUG -I. $(STATIC_FLAGS)
+CXXFLAGS = -std=c++20 -Wall -Wextra -fno-exceptions -fno-rtti \
+           -O3 -DNDEBUG -I. $(STATIC_FLAGS)
+SO_FLAGS = -fPIC -fvisibility=hidden
+LIBS     = -pthread $(STATIC_FLAGS)
+
+# --- DEDICATED STAGING DIRECTORY (_install/) ---
+INSTALL_DIR = _install
+BIN_DIR     = $(INSTALL_DIR)/bin
+LIB_DIR     = $(INSTALL_DIR)/lib
+INC_DIR     = $(INSTALL_DIR)/include
+TEST_DIR   ?= ztestsuite
+
+# Layer 0 arch-utils sources (pure ANSI C89 foundation)
+TLS_EXCLUDE = $(if $(filter 1,$(TLS_HYBRID)),utility_tls13.c,utility_tls13_hybrid.c)
+L0_SOURCES  = $(filter-out arch_utils_main.c utility_md5sums.c $(TLS_EXCLUDE), $(sort $(notdir $(wildcard utility_*.c))))
+L0_OBJS     = $(L0_SOURCES:.c=.cccl0.o)
+L0_PIC_OBJS = $(L0_SOURCES:.c=.cccl0pic.o)
+
+# CCC compiler frontend/driver sources (auto-discovered as ccc_c / ccc_cc / ccc_gcj grow)
+CCC_C_SOURCES   = $(filter-out ccc_main.c, $(sort $(notdir $(wildcard ccc_*.c))))
+CCC_CXX_SOURCES = $(sort $(notdir $(wildcard ccc_*.cc)))
+CCC_C_OBJS      = $(CCC_C_SOURCES:.c=.ccc.o)
+CCC_CXX_OBJS    = $(CCC_CXX_SOURCES:.cc=.ccc.o)
+
+TARGET_L0_A  = $(LIB_DIR)/libarchutils.a
+TARGET_L0_SO = $(LIB_DIR)/libarchutils.so
+TARGET_AU    = $(BIN_DIR)/arch-utils
+TARGET_CCC   = $(BIN_DIR)/ccc
+
+.DEFAULT_GOAL := all
+.PHONY: all static shared arch-utils ccc check-purity audit-layer0 test-layer0 test-lexer test-expr clean clean-all
+
+all: check-purity static shared arch-utils ccc
+	@printf "$(C_GREEN)$(C_BOLD)==> [CCC] Clean C89 Compiler Collection & Layer 0 Staged in $(INSTALL_DIR)/ (Zero Symlinks)!$(C_RESET)\n"
+
+check-purity:
+	@printf "$(C_AZURE)$(C_BOLD)==> [CCC] Verifying Zero External Library Header Purity Contract...$(C_RESET)\n"
+	@if grep -rnE '#include *[<"](stdbool|zlib|lzma|zstd)\.h[">]' utility_*.c utility_*.h ccc_*.c ccc_*.h 2>/dev/null; then \
+		printf "$(C_RED)$(C_BOLD)ERROR: Forbidden external library headers detected in CCC Layer 0 / C89 core!$(C_RESET)\n"; exit 1; \
+	fi
+
+%.cccl0.o: %.c
+	@printf "$(C_BLUE)  [L0-CC]  $(C_SKY)%-30s$(C_RESET)\n" "$<"
+	@$(CC) $(CFLAGS) -c $< -o $@
+
+%.cccl0pic.o: %.c
+	@printf "$(C_BLUE)  [L0-PIC] $(C_SKY)%-30s$(C_RESET)\n" "$<"
+	@$(CC) $(CFLAGS) $(SO_FLAGS) -c $< -o $@
+
+%.ccc.o: %.c
+	@printf "$(C_CYAN)  [CCC-C]  $(C_SKY)%-30s$(C_RESET)\n" "$<"
+	@$(CC) $(CFLAGS) -c $< -o $@
+
+%.ccc.o: %.cc
+	@printf "$(C_CYAN)  [CCC-XX] $(C_SKY)%-30s$(C_RESET)\n" "$<"
+	@$(CXX) $(CXXFLAGS) -c $< -o $@
+
+$(TARGET_L0_A): $(L0_OBJS)
+	@mkdir -p $(LIB_DIR)
+	@printf "$(C_CYAN)$(C_BOLD)==> [LINK-AR] Creating Layer 0 Foundation ($@, TLS_HYBRID=$(TLS_HYBRID))...$(C_RESET)\n"
+	@rm -f $@ && $(AR) rcs $@ $(L0_OBJS)
+	@$(RANLIB) $@
+
+$(TARGET_L0_SO): $(L0_PIC_OBJS)
+	@mkdir -p $(LIB_DIR)
+	@printf "$(C_CYAN)$(C_BOLD)==> [LINK-SO] Creating Layer 0 Shared Library ($@)...$(C_RESET)\n"
+	@$(CC) -shared $(L0_PIC_OBJS) -o $@ $(LIBS)
+
+$(TARGET_AU): arch_utils_main.c $(TARGET_L0_A) $(CCC_C_OBJS)
+	@mkdir -p $(BIN_DIR) $(INC_DIR)
+	@printf "$(C_CYAN)$(C_BOLD)==> [LINK-AU] Linking arch-utils + CCC subcommand host ($@)...$(C_RESET)\n"
+	@$(CC) $(CFLAGS) arch_utils_main.c $(CCC_C_OBJS) $(TARGET_L0_A) $(LIBS) -o $@
+	@chmod 755 $@
+	@cp -f utility_*.h $(INC_DIR)/ 2>/dev/null || true
+	@cp -f ccc_*.h $(INC_DIR)/ 2>/dev/null || true
+
+ccc: $(TARGET_L0_A) $(CCC_C_OBJS) $(CCC_CXX_OBJS)
+	@if [ -f ccc_main.c ]; then \
+		mkdir -p $(BIN_DIR); \
+		printf "$(C_CYAN)$(C_BOLD)==> [LINK-CCC] Linking Standalone CCC Driver ($(TARGET_CCC))...$(C_RESET)\n"; \
+		if [ -n "$(CCC_CXX_OBJS)" ]; then \
+			$(CXX) $(CXXFLAGS) ccc_main.c $(CCC_C_OBJS) $(CCC_CXX_OBJS) $(TARGET_L0_A) $(LIBS) -o $(TARGET_CCC); \
+		else \
+			$(CC) $(CFLAGS) ccc_main.c $(CCC_C_OBJS) $(TARGET_L0_A) $(LIBS) -o $(TARGET_CCC); \
+		fi; \
+		chmod 755 $(TARGET_CCC); \
+	else \
+		printf "$(C_YELLOW)==> [CCC] Playground floor ready (add ccc_main.c / ccc_*.c to link $(TARGET_CCC)).$(C_RESET)\n"; \
+	fi
+
+static: $(TARGET_L0_A)
+shared: $(TARGET_L0_SO)
+arch-utils: $(TARGET_AU)
+
+audit-layer0: $(TARGET_L0_A)
+	@printf "$(C_CYAN)$(C_BOLD)==> Auditing $(TARGET_L0_A) undefined symbols (nm -u)...$(C_RESET)\n"
+	@nm -g --defined-only $(TARGET_L0_A) | awk 'NF>=3{print $$3}' | sort -u > /tmp/.ccc_def.txt
+	@nm -u $(TARGET_L0_A) | awk 'NF>=2{print $$2}' | sort -u > /tmp/.ccc_undef.txt
+	@comm -23 /tmp/.ccc_undef.txt /tmp/.ccc_def.txt | tee /tmp/.ccc_ext.txt
+	@if grep -E '^(inflate|deflate|crc32|lzma_|ZSTD_|g_target_|g_system_|g_install_|g_verbose_)' /tmp/.ccc_ext.txt; then \
+		printf "$(C_RED)$(C_BOLD)AUDIT FAILED: Forbidden external lib or extern global symbol detected!$(C_RESET)\n"; exit 1; \
+	fi
+	@rm -f /tmp/.ccc_def.txt /tmp/.ccc_undef.txt /tmp/.ccc_ext.txt
+	@printf "$(C_GREEN)$(C_BOLD)==> AUDIT PASSED: Zero external compression libs, zero extern global leaks!$(C_RESET)\n"
+
+test-lexer: $(TEST_DIR)/test_phase2_gen2.c $(TARGET_L0_A)
+	@mkdir -p $(BIN_DIR)
+	@printf "$(C_CYAN)$(C_BOLD)==> [CCC] Running Layer 0 utility_lexer verification suite...$(C_RESET)\n"
+	@$(CC) $(CFLAGS) $(TEST_DIR)/test_phase2_gen2.c $(TARGET_L0_A) $(LIBS) -o $(BIN_DIR)/test_phase2_gen2
+	@$(BIN_DIR)/test_phase2_gen2
+	@rm -f $(BIN_DIR)/test_phase2_gen2
+
+test-expr: $(TEST_DIR)/test_phase3_gen2.c $(TARGET_L0_A)
+	@mkdir -p $(BIN_DIR)
+	@printf "$(C_CYAN)$(C_BOLD)==> [CCC] Running Layer 0 utility_expr verification suite...$(C_RESET)\n"
+	@$(CC) $(CFLAGS) $(TEST_DIR)/test_phase3_gen2.c $(TARGET_L0_A) $(LIBS) -o $(BIN_DIR)/test_phase3_gen2
+	@$(BIN_DIR)/test_phase3_gen2
+	@rm -f $(BIN_DIR)/test_phase3_gen2
+
+test-layer0: $(TEST_DIR)/test_layer0.c $(TARGET_L0_A)
+	@mkdir -p $(BIN_DIR)
+	@printf "$(C_CYAN)$(C_BOLD)==> [CCC] Running Layer 0 core test suite...$(C_RESET)\n"
+	@$(CC) $(CFLAGS) $(TEST_DIR)/test_layer0.c $(TARGET_L0_A) $(LIBS) -o $(BIN_DIR)/test_layer0
+	@$(BIN_DIR)/test_layer0
+	@rm -f $(BIN_DIR)/test_layer0
+
+clean:
+	@printf "$(C_YELLOW)==> [CCC] Cleaning object files and stray root binaries...$(C_RESET)\n"
+	@rm -f *.cccl0.o *.cccl0pic.o *.ccc.o *.o *.d ccc arch-utils libarchutils.a libarchutils.so *.exe
+
+clean-all: clean
+	@printf "$(C_RED)==> [CCC] Deep cleaning $(INSTALL_DIR)/...$(C_RESET)\n"
+	@rm -rf $(INSTALL_DIR)

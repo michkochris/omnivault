@@ -1,0 +1,102 @@
+================================================================================
+ARCH_UTILS_CCC_PLAYGROUND.TXT — CCC COMPILER PLAYGROUND & EXPLORATION GUIDE
+================================================================================
+Project     : ccc — Clean C89 Compiler Collection (GPLv3 Platinum Shield)
+Foundation  : Omnivault Layer 0 (`arch-utils` / `libarchutils.a`)
+Subcommands : `ccc_c` (ANSI C89/C), `ccc_cc` (C++ / FFI), `ccc_gcj` (GNU Java AOT)
+Status      : Active Exploration Playground (Google AI Studio / Local WSL)
+License     : GNU General Public License v3.0 (GPLv3 — Clean-Room)
+================================================================================
+
+1. PURPOSE OF THIS PLAYGROUND
+--------------------------------------------------------------------------------
+This workspace is a low-pressure, high-craft systems playground for exploring
+`ccc` (**Clean C89 Compiler Collection**) directly on top of the locked Layer 0
+`arch-utils` foundation — ahead of `omni-m4`, `omni-perlz`, and other middle-
+tier tools.
+
+The goal right now is NOT to rush a full production compiler overnight, but to:
+  1. Play with, stress-test, and exercise Layer 0 `arch-utils` primitives
+     (`utility_lexer`, `utility_expr`, `utility_slice`, `utility_arena`,
+      `utility_hashtable`, `utility_state`, `utility_security`, `utility_psychic`)
+     under real compiler workloads.
+  2. Prototype and experiment with the three planned `arch-utils` compiler
+     subcommands:
+       - `ccc_c`   : Clean ANSI C89/C frontend & driver
+       - `ccc_cc`  : C++ frontend & driver (strict C89 <-> C++ FFI ABI focus)
+       - `ccc_gcj` : Clean-room resurrection of classic GNU Java (`gcj`) AOT
+  3. Feed real-world lessons back into `omnivault` / `arch-utils` while
+     meditating on clean architecture, rescue capabilities, and compiler design.
+
+2. CORE ARCHITECTURAL RULES (GPLv3 PLATINUM SHIELD)
+--------------------------------------------------------------------------------
+  * 100% Clean-Room GPLv3: Zero external library dependencies (no libz, liblzma,
+    libzstd, LLVM libs, or third-party parser generators).
+  * Strict ANSI C89 Floor: All Layer 0 and core C89 compiler modules compile
+    cleanly with:
+      `-std=c89 -D_POSIX_C_SOURCE=200809L -D_XOPEN_SOURCE=700`
+      `-Wall -Wextra -Wpedantic -Werror -Wshadow -Wundef`
+  * Optional C++20 FFI Tier: High-level optimizer passes or multi-target
+    orchestration may live in `ccc_*.cc` across a strict `extern "C"` boundary
+    (`-std=c++20 -fno-exceptions -fno-rtti`), while keeping the C89 core
+    100% static-`musl` rescue-capable (`STATIC=1`).
+  * Zero Duplication of Layer 0: Always reuse `arch-utils` modules directly:
+      - `utility_slice.h`     -> Zero-copy source spans & token lexemes
+      - `utility_arena.h`     -> `sym_arena`, `ast_arena`, per-function `ir_arena`
+      - `utility_lexer.h`     -> Tokenization, line:col spans, comments, literals
+      - `utility_expr.h`      -> `#if` constant expression evaluation
+      - `utility_hashtable.h` -> String interning, macro/typedef/symbol scopes
+      - `utility_state.h`     -> Closed-set FSM guards & error recovery
+      - `utility_security.h`  -> `#include` path confinement & depth/bomb caps
+      - `utility_psychic.h`   -> ELF/SONAME inspection & rescue-oriented diagnostics
+
+3. PLAYGROUND EXPERIMENTS TO TRY FIRST
+--------------------------------------------------------------------------------
+  [Experiment A] Token-Stream & Diagnostics Workbench (`ccc_c --lex`)
+    - Feed real `.c` / `.h` files from `arch-utils` itself into `utility_lexer`.
+    - Pretty-print tokens with exact `file:line:col` spans using `utility_slice`.
+    - Stress-test edge cases: C89 comments, string/char escapes, hex/octal
+      literals, multi-char operators (`>>=`, `...`, `->`), and error spans.
+
+  [Experiment B] Preprocessor & `#if` Evaluator (`ccc_c --pp`)
+    - Wire `utility_lexer` + `utility_expr` + `utility_hashtable` to evaluate
+      `#define`, `#ifdef`, `#if <const-expr>`, and `#include` (with
+      `utility_security` confinement & recursion caps).
+    - Add Blue-paint / hide-set tracking so self-referential macros never loop.
+
+  [Experiment C] Minimal C89 AST & Typedef-Scope Parser (`ccc_c --parse`)
+    - Allocate AST nodes in `utility_arena` (zero `free()` leaks, instant reset).
+    - Parse functions, declarations, expressions, and scoped `typedef` names.
+    - Dump a clean, human-readable AST tree to stdout.
+
+  [Experiment D] `ccc_cc` & `ccc_gcj` Frontend Probes
+    - `ccc_cc --lex / --parse`: Probe C++20 tokens (`::`, `->*`, `namespace`,
+      `extern "C"`, `static_assert`) and verify C89 <-> C++ FFI header hygiene.
+    - `ccc_gcj --lex / --parse`: Probe classic Java syntax (`package`, `import`,
+      `class`, `interface`, primitive types, methods) atop the exact same
+      Layer 0 lexer/arena/slice floor as the first step toward resurrecting
+      ahead-of-time native Java (`gcj`).
+
+  [Experiment E] Compiler-Assisted Rescue Concept (`utility_psychic` + `ccc`)
+    - Explore how `utility_psychic` (`doctor`) diagnosing a broken ELF binary
+      or missing SONAME could hand off to `ccc_c` to rebuild a clean minimal
+      rescue shim or binary directly from source inside a broken sysroot.
+
+4. HOW TO BUILD & TEST IN THIS PLAYGROUND
+--------------------------------------------------------------------------------
+  Inside `~/ccc/ccc` (exported from `~/omnivault/omnivault` via `export_>_ccc.sh`):
+
+    make clean-all
+    make all            # Builds libarchutils.a, libarchutils.so, arch-utils (+ ccc if ccc_main.c exists)
+    make audit-layer0   # Verifies zero external libs & zero global leaks
+    make test-lexer     # Runs Layer 0 utility_lexer test suite (356 checks)
+    make test-expr      # Runs Layer 0 utility_expr test suite (938 checks)
+    make test-layer0    # Runs Layer 0 core test suite (29 tests)
+    make STATIC=1 all   # Static musl bare-metal build
+
+  Any new `ccc_*.c` / `ccc_*.cc` files dropped into this flat directory are
+  automatically picked up by `Makefile.ccc`.
+
+================================================================================
+Have fun, keep it clean C89, and let the Layer 0 floor do the heavy lifting!
+================================================================================

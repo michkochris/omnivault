@@ -636,6 +636,7 @@ uninstall:
 # --- FLAT PLUG-IN EXPORT ALL TARGET ---
 export-all:
 	@bash './export_>_arch-utils.sh' --force
+	@bash './export_>_ccc.sh' --force
 	@bash './export_>_echelon.sh' --force
 	@bash './export_>_pacfiend.sh' --force
 	@bash './export_>_runepkg.sh' --force
