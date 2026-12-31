@@ -1,0 +1,334 @@
+================================================================================
+SPECIFICATION : arch-utils_perlz_upgrade_implementation_spec_plan.txt
+TITLE         : Autonomous Cloud VM Implementation & Verification Runbook —
+                Layer 0 `arch-utils` (`utility_*` C89 Preprocessor / Frontend /
+                XS Translator + Embedded `perlz_*` Stage-1 `miniperl`, Stage-1.5
+                Static XS, and Stage-2 Full `perlz` + `DynaLoader`)
+LICENSE       : GPLv3 (Clean-Room Implementation)
+TARGET ABI    : Linux x86_64 SysV LP64, static musl libc
+BUILD FLAGS   : -std=c89 -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Wpedantic
+                -Werror -Wshadow -Wundef
+================================================================================
+
+
+1. SPECIFICATION PACK AUTHORITY & NAMING LAW
+--------------------------------------------------------------------------------
+1.1 Four-Document Authority Order
+    The autonomous VM MUST load and obey all four files in the workspace root:
+      1. `perl5_pitfalls.txt`
+         -> Hard architectural bans & negative gates `[NEG-01]`..`[NEG-09]`.
+      2. `arch-utils_pp_c89_xs_upgrade_spec.txt`
+         -> Technical contract for C89 preprocessor, C89 frontend, and XS
+            translator (`[PP-*]`, `[C89-*]`, `[XS-*]`).
+      3. `perlz_standard_full_miniperl_xs_spec.txt`
+         -> Technical contract for Stage-1 `miniperl`, Stage-1.5 static XS,
+            and Stage-2 full `perlz` + `DynaLoader` (`[MP-*]`, `[XS15-*]`,
+            `[DL-*]`, `[THR-*]`).
+      4. `arch-utils_perlz_upgrade_implementation_spec_plan.txt` (THIS FILE)
+         -> Exact module filenames, directory layout inside Layer 0
+            `arch-utils`, build target linkage rules, phase ordering, and
+            plain-text `proof.txt` verification protocol.
+
+    Conflict rule: Security, footprint, and negative guardrails in
+    `perl5_pitfalls.txt` and `arch-utils-safe-guards.txt` override everything.
+
+1.2 Module Naming Law (Mandatory Human Developer Visibility)
+    - All new compiler and runtime modules reside inside Layer 0 `arch-utils`.
+    - NO cryptic short filenames (e.g., `pp.c`, `lex.c`, `vm.c`, `xs.c`,
+      `dl.c`, `rt.c`, `op.c` are FORBIDDEN).
+    - Every new module MUST use a medium-length, descriptive two-part name
+      after its namespace prefix:
+        * Compiler / Frontend Layer 0 modules : `utility_<domain>_<role>.c/.h`
+        * Embedded `perlz` Layer 0 modules    : `perlz_<domain>_<role>.c/.h`
+    - Existing locked Layer 0 Gen 2 / Gen 2b modules keep their exact existing
+      names so zero existing callers break.
+
+
+2. COMPLETE MODULE MANIFEST INSIDE LAYER 0 `arch-utils`
+--------------------------------------------------------------------------------
+2.1 Existing Locked Layer 0 Modules (REUSE — DO NOT DUPLICATE OR BREAK ABI)
+    File Base          | Role & Locked Invariant
+    -------------------+--------------------------------------------------------
+    `utility_arena`    | Region arena allocator (O(1) teardown, zero leaks)
+    `utility_slice`    | Non-owning `{ const char *ptr; size_t len; }` views
+    `utility_lexer`    | Gen 2 scanner foundation (locked 72-byte LP64 token ABI)
+    `utility_expr`     | Gen 2 Pratt evaluator (locked 24-byte LP64 result ABI)
+    `utility_regex`    | Gen 2 Thompson NFA / Pike VM (locked 280-byte LP64 ABI)
+    `utility_diff`     | Gen 2 Myers diff/patch engine
+    `utility_intern`   | Gen 2b canonical string interning table
+    `utility_symtab`   | Gen 2b scoped symbol table stack
+    `utility_diag`     | Gen 2b structured `file:line:col` diagnostics
+    `utility_scan`     | Gen 2b bounds-checked byte/line scanner
+    `utility_tls13`    | **STRICTLY UNTOUCHED** (SHA-256 verified before & after)
+
+2.2 New Layer 0 `utility_*` Modules (C89 Preprocessor, C89 Frontend, XS Engine)
+    All live in `arch-utils/include/` and `arch-utils/src/` and compile into
+    `libarchutils.a` / `libarchutils.so` (ZERO `libdl`, ZERO `-pthread`):
+
+    Phase | Module Base Name          | Responsibility
+    ------+---------------------------+-----------------------------------------
+    P1    | `utility_preproc_scanner` | C89 Phases 1-3: trigraphs, line splice,
+          |                           | comment-to-space, `pp-token` lexing
+    P1    | `utility_preproc_macros`  | C89 Phase 4: macro table, Prosser hide-
+          |                           | set blue-painting, `#` & `##` expansion
+    P1    | `utility_preproc_engine`  | C89 Phase 4 driver: `#include` stack,
+          |                           | `#if`/`#elif` (`utility_expr`), `#line`,
+          |                           | predefined macros, resource caps
+    P2    | `utility_c89_tokens`      | C89 Phases 5-6: string literal concat,
+          |                           | escapes, strict `pp-number`, 32 keywords
+    P2    | `utility_c89_types`       | C89 type graph, x86_64 SysV LP64 struct/
+          |                           | union/bitfield layout, promotions
+    P2    | `utility_c89_parser`      | Scoped `typedef`-aware C89 recursive-
+          |                           | descent + Pratt parser, arena AST, ICE
+          |                           | folding, declaration harvester
+    P3    | `utility_xs_parser`       | Dual-mode `.xs` scanner (preamble
+          |                           | harvest via `utility_preproc_engine` +
+          |                           | `utility_c89_parser`, XS directives,
+          |                           | legacy Perl 5 pitfall rejection)
+    P3    | `utility_xs_typemap`      | Declarative non-`eval` Tier 3 typemap
+          |                           | resolver (`utility_c89_types` -> ABI)
+    P3    | `utility_xs_emitter`      | Strict C89 Tier 3 wrapper & versioned
+          |                           | `perlz_xs_module_desc_v1` code generator
+
+    Thin CLI wrappers (forwarding directly to the Layer 0 modules above):
+      - `ccc_pp` -> calls `utility_preproc_engine`
+      - `ccc_c`  -> calls `utility_preproc_engine` + `utility_c89_parser`
+      - `ccc_xs` -> calls `utility_xs_parser` + `utility_xs_typemap` +
+                    `utility_xs_emitter`
+
+2.3 Layer 0 `perlz_*` Modules (Residing Inside Layer 0 `arch-utils`)
+    Core modules live in `arch-utils/include/` and `arch-utils/src/` and are
+    compiled into `libperlz_core.a` (and optionally embedded into `arch-utils`
+    under `ARCH_UTILS_EMBED_PERLZ` and `omnivault` applet #61):
+
+    Phase | Module Base Name          | Responsibility
+    ------+---------------------------+-----------------------------------------
+    P4    | `perlz_xs_interface` (.h) | Public Tier 3 XS ABI header: status
+          |                           | enum, `perlz_frame_*` API, versioned
+          |                           | `perlz_xs_module_desc_t` (`PZXS` magic)
+    P4    | `perlz_value_core`        | Private 24-byte LP64 tagged value,
+          |                           | non-mutating reads, byte/UTF-8 slices
+    P4    | `perlz_containers`        | Thread-local arrays, hashes, refs,
+          |                           | `bless`, `@ISA` / `SUPER::` dispatch
+    P4    | `perlz_source_lexer`      | Clean-room Perl source scanner atop
+          |                           | `utility_lexer` + `utility_scan`
+    P4    | `perlz_syntax_parser`     | Recursive-descent + Pratt parser, strict
+          |                           | `my`/`our`/`local`, arena AST
+    P4    | `perlz_bytecode_compiler` | AST -> immutable flat `uint32_t` code,
+          |                           | constant pool, `utility_expr` folding,
+          |                           | compiled `utility_regex` table
+    P4    | `perlz_runtime_engine`    | `switch` bytecode runloop, thread-local
+          |                           | `perlz_thr_t`, `eval`/`die` unwind
+          |                           | (zero `longjmp`), `eval $string`
+    P4    | `perlz_core_builtins`     | Scalar, string, list, `sort`/`map`/
+          |                           | `grep`, `sprintf`, `pack`/`unpack`
+    P4    | `perlz_posix_filesys`     | POSIX C89 3-arg `open`, `read`/`binmode`,
+          |                           | `opendir`/`readdir`, `stat`, file tests
+    P4    | `perlz_module_loader`     | `require`/`use`/`import`, `%INC` dedup
+          |                           | & cycle guard, `PERLZ_PATH`, `--no-env`,
+          |                           | ZERO implicit `.` in `@INC`
+    P4    | `perlz_xs_registry`       | Bounds-checked `perlz_frame_*` runtime,
+          |                           | descriptor validation, unified static &
+          |                           | dynamic module registration (ZERO `libdl`)
+    P4    | `perlz_cli_driver`        | CLI flags (`-I`, `-e`, `--no-env`),
+          |                           | `ARCH_UTILS_EMBED_PERLZ` entry glue
+    P4    | `perlz_entry_miniperl`    | Stage-1 `miniperl` `main()` with empty
+          |                           | `perlz_xs_init()` (ZERO XS, ZERO `libdl`)
+    P5    | `perlz_entry_staticxs`    | Stage-1.5 static XS `main()` linking
+          |                           | `ccc_xs` static descriptors (ZERO `libdl`)
+    P6    | `perlz_dynaloader_posix`  | **STAGE-2 ONLY**: `dlopen(..., RTLD_NOW |`
+          |                           | `RTLD_LOCAL)`, `dlsym`, `dlclose` teardown
+    P6    | `perlz_entry_fullperl`    | **STAGE-2 ONLY**: full `perlz` `main()`
+          |                           | registering `boot_DynaLoader` (`-ldl`)
+
+2.4 Pure-Perl Standard Library Files (Shipped under `arch-utils/lib/perlz/`)
+    - `strict.pm`, `warnings.pm`, `Exporter.pm`, `Carp.pm`
+    - `Text/ParseWords.pm`, `Getopt/Long.pm`, `File/Find.pm`
+    - `DynaLoader.pm` (Stage 2 companion calling `DynaLoader::_dl_load_module`)
+
+2.5 Strict Linkage Partition Table (Prevents `libdl` & `-pthread` Leakage)
+    Target Artifact            | Linked Modules                          | `libdl` | `-pthread`
+    ---------------------------+-----------------------------------------+---------+-----------
+    `libarchutils.a` / `.so`   | Layer 0 + `utility_*` (+ `perlz_*` core | NO      | NO
+                               | when `ARCH_UTILS_EMBED_PERLZ=1`, NEVER  |         |
+                               | `perlz_dynaloader_posix`)               |         |
+    `miniperl` (Stage 1)       | `libarchutils.a` + `perlz_*` core +     | NO      | NO
+                               | `perlz_entry_miniperl.o`                |         |
+    `perlz-static-xs` (Stg 1.5)| `libarchutils.a` + `perlz_*` core +     | NO      | NO
+                               | `perlz_entry_staticxs.o` + static `.xs` |         |
+    `perlz` (Stage 2)          | `libarchutils.a` + `perlz_*` core +     | YES     | NO (only
+                               | `perlz_dynaloader_posix.o` +            | (ONLY   | in TSan
+                               | `perlz_entry_fullperl.o`                | here)   | test bin)
+    `omnivault` (applet #61)   | `libarchutils.a` + `perlz_*` core       | NO      | NO
+
+
+3. PHASE-BY-PHASE AUTONOMOUS EXECUTION PLAN
+--------------------------------------------------------------------------------
+STRICT RULE: Do NOT start Phase N+1 until Phase N compiles with zero warnings
+and every gate in Phase N writes `PASS` to its plain-text `proof.txt`.
+
+3.0 PHASE 0 — PRE-FLIGHT BASELINE LOCK
+    1. Record baseline SHA-256 of `utility_tls13.c` and `utility_tls13.h` to
+       `_build_verify/tls13_baseline.sha256`.
+    2. Run existing `arch-utils-safe-guards.txt` (`audit-layer0`,
+       `audit-footprint`) and confirm existing Gen 2 / Gen 2b tests pass.
+    3. Verify existing ABI locks:
+       `sizeof(utility_lexer_tok_t) == 72`,
+       `sizeof(utility_expr_result_t) == 24`,
+       `sizeof(utility_regex_match_t) == 280`.
+    4. Lock `include/perlz_xs_interface.h` FIRST so both Phase 3
+       (`utility_xs_emitter`) and Phases 4-6 (`perlz_xs_registry` /
+       `perlz_dynaloader_posix`) compile against one immutable ABI header.
+
+3.1 PHASE 1 — ANSI C89 PREPROCESSOR (`ccc_pp`)
+    Deliverables:
+      - `utility_preproc_scanner.h/.c`
+      - `utility_preproc_macros.h/.c`
+      - `utility_preproc_engine.h/.c`
+      - CLI entry wrapper for `ccc_pp`
+      - Test harness: `tests/test_utility_preproc.c`
+    Exit Gate:
+      - All `[PP-01]`..`[PP-10]` PASS in `proof_ccc_pp_c89_xs.txt` under
+        static musl, `-O3`, ASan, and UBSan.
+
+3.2 PHASE 2 — ANSI C89 FRONTEND (`ccc_c`)
+    Deliverables:
+      - `utility_c89_tokens.h/.c`
+      - `utility_c89_types.h/.c`
+      - `utility_c89_parser.h/.c`
+      - CLI entry wrapper for `ccc_c`
+      - Test harness: `tests/test_utility_c89_frontend.c`
+    Exit Gate:
+      - All `[C89-01]`..`[C89-09]` PASS in `proof_ccc_pp_c89_xs.txt`
+        (including `[C89-06]` LP64 offset/sizeof parity with host compiler and
+        `[C89-09]` self-parse of real Layer 0 headers + `utility_preproc_scanner.c`).
+
+3.3 PHASE 3 — C89-BACKED XS TRANSLATOR UPGRADE (`ccc_xs`)
+    Deliverables:
+      - `utility_xs_parser.h/.c`
+      - `utility_xs_typemap.h/.c`
+      - `utility_xs_emitter.h/.c`
+      - CLI entry wrapper for `ccc_xs`
+      - Test harness: `tests/test_utility_xs_translator.c`
+    Exit Gate:
+      - All `[XS-01]`..`[XS-06]` and `[NEG-01]`..`[NEG-04]` PASS in
+        `proof_ccc_pp_c89_xs.txt`.
+      - Emitted C89 output parses cleanly through `utility_preproc_engine` +
+        `utility_c89_parser` AND compiles with zero warnings under strict C89.
+      - Run `[SAFE-01]`..`[SAFE-04]` for `arch-utils` before entering Phase 4.
+
+3.4 PHASE 4 — STAGE-1 FULL `miniperl` INSIDE LAYER 0 `arch-utils`
+    Deliverables:
+      - `perlz_value_core.h/.c`, `perlz_containers.h/.c`,
+        `perlz_source_lexer.h/.c`, `perlz_syntax_parser.h/.c`,
+        `perlz_bytecode_compiler.h/.c`, `perlz_runtime_engine.h/.c`,
+        `perlz_core_builtins.h/.c`, `perlz_posix_filesys.h/.c`,
+        `perlz_module_loader.h/.c`, `perlz_xs_registry.h/.c`,
+        `perlz_cli_driver.h/.c`, `perlz_entry_miniperl.c`
+      - Pure-Perl stdlib modules in `arch-utils/lib/perlz/` (`strict.pm`,
+        `warnings.pm`, `Exporter.pm`, `Carp.pm`, `Text/ParseWords.pm`,
+        `Getopt/Long.pm`, `File/Find.pm`) + `tests/perlz_configgen_test.pl`
+      - Stage-1 binary: `_build_verify/miniperl`
+    Exit Gate:
+      - All `[MP-01]`..`[MP-07]` and `[NEG-05]` PASS in
+        `proof_perlz_miniperl_xs.txt`.
+      - `nm -u _build_verify/miniperl` confirms ZERO `dlopen`/`dlsym`/
+        `dlclose`/`dlerror` symbols.
+
+3.5 PHASE 5 — STAGE-1.5 STATIC XS PROOF (ZERO `libdl`)
+    Deliverables:
+      - Reference `.xs` modules: `tests/xs/FastMath.xs`,
+        `tests/xs/SliceCodec.xs`
+      - Generated via `ccc_xs --static-symbol=perlz_xs_mod_<Mod>_desc_v1`
+      - `perlz_entry_staticxs.c`
+      - Stage-1.5 static binary: `_build_verify/perlz-static-xs`
+    Exit Gate:
+      - All `[XS15-01]`..`[XS15-04]` and `[NEG-08]` PASS in
+        `proof_perlz_miniperl_xs.txt`.
+      - `nm -u _build_verify/perlz-static-xs` confirms ZERO `libdl`.
+      - 2-thread TSan harness invoking `FastMath` & `SliceCodec` concurrently
+        over one shared `const perlz_prog_t` passes with ZERO data races.
+
+3.6 PHASE 6 — STAGE-2 FULL `perlz` + `DynaLoader` & ECOSYSTEM INTEGRATION
+    Deliverables:
+      - `perlz_dynaloader_posix.h/.c`, `perlz_entry_fullperl.c`,
+        `arch-utils/lib/perlz/DynaLoader.pm`
+      - Shared test extensions `FastMath.so`, `SliceCodec.so`, plus negative
+        ABI test `.so` fixtures (bad magic, bad version, bad struct size,
+        missing symbol, colliding internal helper symbol)
+      - Stage-2 binary: `_build_verify/perlz`
+      - Re-verify `ARCH_UTILS_EMBED_PERLZ=1` standalone `arch-utils`,
+        `libarchutils.so`, `omnivault` applet #61, and C++20 `omni_guard.h`
+        `static_assert` ABI checks.
+    Exit Gate:
+      - All `[DL-01]`..`[DL-04]`, `[THR-01]`, `[SAFE-01]`..`[SAFE-03]`,
+        `[NEG-06]`, `[NEG-07]`, `[NEG-09]` PASS in `proof_perlz_miniperl_xs.txt`.
+      - `sha256sum -c _build_verify/tls13_baseline.sha256` PASS.
+
+
+4. MANDATORY COMPILER, SANITIZER & SYMBOL AUDIT MATRIX
+--------------------------------------------------------------------------------
+Every phase MUST execute and pass ALL applicable rows before advancing:
+
+  Build Profile   | Flags & Verification Command
+  ----------------+-------------------------------------------------------------
+  Strict C89      | `gcc -std=c89 -D_POSIX_C_SOURCE=200809L -Wall -Wextra`
+  (Host / `-O3`)  | `-Wpedantic -Werror -Wshadow -Wundef -O3`
+  Static musl     | `musl-gcc -static -std=c89 -D_POSIX_C_SOURCE=200809L`
+                  | `-Wall -Wextra -Wpedantic -Werror -Wshadow -Wundef -O2`
+                  | (Required for `libarchutils.a`, `ccc_pp`, `ccc_c`, `ccc_xs`,
+                  | `miniperl`, `perlz-static-xs`)
+  ASan + UBSan    | `-fsanitize=address,undefined -fno-omit-frame-pointer -g -O1`
+                  | `ASAN_OPTIONS=detect_leaks=1:halt_on_error=1`
+                  | `UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1`
+  2-Thread TSan   | `-fsanitize=thread -g -O1 -pthread` (test harness ONLY;
+                  | NEVER linked into `libarchutils.so` or production binaries)
+                  | `TSAN_OPTIONS=halt_on_error=1`
+  Symbol Audit    | `nm -u libarchutils.so | grep -E 'dlopen|dlsym|pthread'` -> MUST BE EMPTY
+                  | `nm -u miniperl | grep -E 'dlopen|dlsym|dlclose'`        -> MUST BE EMPTY
+                  | `nm -u perlz-static-xs | grep -E 'dlopen|dlsym|dlclose'` -> MUST BE EMPTY
+  Safeguards      | Run `arch-utils-safe-guards.txt` (`audit-layer0`,
+                  | `audit-footprint`) and `sha256sum -c tls13_baseline.sha256`
+
+
+5. AUTONOMOUS CLOUD VM EXECUTION & FAIL-FAST RULES
+--------------------------------------------------------------------------------
+5.1 Unattended Loop Discipline
+    - Execute Phases 0 -> 1 -> 2 -> 3 -> 4 -> 5 -> 6 sequentially without
+      pausing for human confirmation between passing phases.
+    - Never silence a compiler warning with casts that hide UB, never relax
+      `-Werror` or `-std=c89`, and never skip a negative test `[NEG-*]`.
+    - If a gate fails, diagnose the root cause, fix the module cleanly,
+      re-run the full phase test suite + sanitizers, and re-verify zero
+      regressions on earlier phases before advancing.
+    - Retry cap: if a single gate fails after 5 targeted fix attempts, HALT
+      cleanly, write exact `FAIL <GATE_ID> <root_cause>` lines to the active
+      `proof.txt`, and emit a concise diagnostic report (never fabricate a
+      `PASS` or disable a check).
+
+5.2 Plain-Text Human-Readable Proof Artifacts (ZERO JSON)
+    At completion, the VM MUST leave three clean plain-text files readable
+    line-by-line by a human developer:
+      1. `proof_ccc_pp_c89_xs.txt`
+         Lines: `PASS|FAIL <GATE_ID> <detail>` for `[PP-01..10]`,
+         `[C89-01..09]`, `[XS-01..06]`, `[NEG-01..04]`, `[SAFE-01..04]`.
+      2. `proof_perlz_miniperl_xs.txt`
+         Lines: `PASS|FAIL <GATE_ID> <detail>` for `[MP-01..07]`,
+         `[XS15-01..04]`, `[DL-01..04]`, `[THR-01]`, `[NEG-05..09]`,
+         `[SAFE-01..03]`.
+      3. `proof_upgrade_summary.txt`
+         Final roll-up listing:
+           - Exact file list created/modified (`utility_*` and `perlz_*`)
+           - Binary sizes (`miniperl`, `perlz-static-xs`, `perlz`,
+             `libarchutils.a`, `libarchutils.so`)
+           - `utility_tls13.c/.h` SHA-256 verification status
+           - `audit-layer0` and `audit-footprint` pass status
+           - Total gate count (`X/X PASS`) and `OVERALL: PASS` or `OVERALL: FAIL`
+
+5.3 Git Hygiene
+    - Do NOT force-push or push to remote repositories automatically during
+      the unattended run. Leave the workspace clean (no stray temporary object
+      files outside `_build_verify/`) so the human developer can inspect
+      `proof_upgrade_summary.txt`, `git status`, and `git diff --stat` line by
+      line before committing.
+================================================================================

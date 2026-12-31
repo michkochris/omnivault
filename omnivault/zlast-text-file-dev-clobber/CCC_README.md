@@ -1,7 +1,13 @@
-# ccc — Clean C89 Compiler Collection
+# <img src="./docs/ccc-tiny-icon.svg" width="32" height="32" align="absmiddle" alt="CCC" /> ccc — Clean C89 Compiler Collection
+
+[![Version: v1.0.0](https://img.shields.io/badge/Version-v1.0.0-06b6d4?style=flat-square&labelColor=072636)](#architecture)
+[![Libc: musl static](https://img.shields.io/badge/Libc-musl%20static-06b6d4?style=flat-square&labelColor=072636)](https://musl.libc.org/)
+[![Standard: ANSI C89 / C90](https://img.shields.io/badge/Standard-ANSI%20C89%20%2F%20C90-06b6d4?style=flat-square&labelColor=072636)](https://en.wikipedia.org/wiki/ANSI_C)
+[![Dependencies: Zero](https://img.shields.io/badge/Dependencies-Zero-06b6d4?style=flat-square&labelColor=072636)](#quick-build--verification)
+[![License: GPLv3 Platinum Shield](https://img.shields.io/badge/License-GPLv3%20Platinum%20Shield-06b6d4?style=flat-square&labelColor=072636)](https://www.gnu.org/licenses/gpl-3.0)
 
 **High-grade clean-room GNU GPLv3 Platinum Shield compiler collection and bare-metal rescue toolchain.**  
-Pure ANSI C89 Layer 0 (`arch-utils`) foundation · Optional C++20 FFI optimization tier · Standalone & `arch-utils` subcommands (`ccc_c`, `ccc_cc`, `ccc_java`, `ccc_fortran`, `ccc_go`, `ccc_rust`, `ccc_zig`, `ccc_ada`, `ccc_cobol`)
+Pure ANSI C89 Layer 0 (`arch-utils`) foundation · Optional C++20 FFI optimization tier · Standalone & `arch-utils` subcommands (`ccc_c`, `ccc_cc`, `ccc_java`, `ccc_fortran`, `ccc_go`, `ccc_rust`, `ccc_zig`, `ccc_ada`, `ccc_cobol`, `ccc_xs`)
 
 ---
 
@@ -48,6 +54,7 @@ Modern compiler toolchains are massive, fragile to bootstrap, and tightly couple
 * **`ccc_zig`** — Zig bare-metal C-interop frontend (`@import`, `struct`/`enum`/`union`, `pub`/`export`/`extern fn`).
 * **`ccc_ada`** — Ada / GNAT high-reliability systems frontend (`--` comments, `with`, `package`, `procedure`, `function`, `type`, `task`).
 * **`ccc_cobol`** — COBOL divisions & procedures frontend (`*>` comments, `DIVISION`, `PROGRAM-ID`, `SECTION`).
+* **`ccc_xs`** — Clean-room Perl `.xs` parser & ANSI C89 Tier 3 `perlz_api_abi.h` binding generator (`--lex`, `--parse`, `--emit-c`).
 * **`ccc-archgate`** — Architecture-neutral live gatekeeper (zero config files, zero drifting host registries) that activates swappable target ABI, alignment, endianness, and sysroot profiles cleanly mid-build.
 
 ### 2. Direct Layer 0 (`libarchutils.a`) Reuse Matrix
@@ -67,10 +74,22 @@ Following the exact engineering standard of `omnivault` and `arch-utils`:
 
 ---
 
-## Quick Build & Verification
+## <img src="./docs/ccc-tiny-icon.svg" width="32" height="32" align="absmiddle" alt="CCC" /> Quick Build & Verification
+
+### Host System Requirements (Debian / Kali)
+Run inside `ccc/` before building (each dependency script automatically runs `./version.sh` to verify your host toolchain):
 
 ```bash
 cd ccc
+
+./basic_depends.sh    # Standard GNU/Linux GCC toolchain + core build tools
+./clang_depends.sh    # Optional: Clang / LLVM + lld toolchain
+./musl_depends.sh     # Optional: Static musl libc (musl-gcc) toolchain
+./version.sh          # Check host toolchain & C89/C++20 compiler sanity
+```
+
+### Build & Test
+```bash
 make clean-all
 make all            # Builds libarchutils.a, libarchutils.so, arch-utils (+ ccc driver)
 make audit-layer0   # Verifies zero external libs & zero extern global leaks
@@ -78,6 +97,42 @@ make test-lexer     # Runs Layer 0 utility_lexer verification suite (356 checks)
 make test-expr      # Runs Layer 0 utility_expr verification suite (938 checks)
 make test-layer0    # Runs Layer 0 core test suite (29 tests)
 make STATIC=1 all   # Static musl bare-metal build
+```
+
+---
+
+## <img src="./docs/ccc-tiny-icon.svg" width="32" height="32" align="absmiddle" alt="CCC" /> Usage
+
+![ccc CLI Usage](./docs/ccc-usage-logo.svg)
+
+```bash
+# Show version banner or help
+ccc --version
+ccc --help
+
+# Parse or lex across all 10 language frontends
+ccc ccc_c --parse main.c
+ccc ccc_rust --parse lib.rs
+ccc ccc_java --lex App.java
+ccc ccc_c --eval "1 + 2 * 3"
+
+# Compile clean-room .xs bindings to strict ANSI C89 for perlz Tier 3 ABI
+ccc ccc_xs --parse module.xs
+ccc ccc_xs --emit-c module.xs -o module_bindings.c
+```
+
+---
+
+## ⚡ Binary Autocomplete
+
+A ready-to-source `bashrc` helper is included inside `ccc/` to add `_install/bin` to your `PATH` and enable tab-completion across all 10 `ccc_*` frontends and flags.
+
+```bash
+# Instant setup in the current shell (from ccc/)
+source ./bashrc
+
+# Persist across new terminals
+echo "source $(pwd)/bashrc" >> ~/.bashrc
 ```
 
 ---
@@ -118,3 +173,5 @@ Copyright (C) 2026 Christopher Michko
 This program is free software: you can redistribute it and/or modify it under the terms of the **GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version**.
 
 See the [LICENSE](LICENSE) file for the full text.
+
+<img src="./docs/ccc-wide-logo.svg" width="100%" alt="CCC" />

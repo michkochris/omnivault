@@ -1,0 +1,482 @@
+================================================================================
+SPECIFICATION : perlz_standard_full_miniperl_xs_spec.txt
+TITLE         : Clean-Room GPLv3 `perlz` Runtime Specification — Stage-1 Full
+                `miniperl` Parity, Stage-1.5 Static XS, and Stage-2 Full `perlz`
+                with `DynaLoader`
+LICENSE       : GPLv3 (Clean-Room Implementation)
+TARGET ABI    : Linux x86_64 SysV LP64, static musl libc (Stage 1 & Stage 1.5)
+                + POSIX dynamic `libdl` isolated strictly to Stage 2 binary
+BUILD FLAGS   : -std=c89 -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Wpedantic
+                -Werror -Wshadow -Wundef
+STRICT ORDER  : [Stage 1] Full `miniperl` -> [Stage 1.5] Static XS
+                -> [Stage 2] Full `perlz` + `DynaLoader`
+================================================================================
+
+
+1. ARCHITECTURAL CONTRACT & THREE-STAGE BOOTSTRAP MODEL
+--------------------------------------------------------------------------------
+1.1 Core Invariant: One Core VM Library, Three Thin Entry Points
+    The entire `perlz` compiler and bytecode VM (`libperlz_core.a`) is compiled
+    ONCE with zero `dlopen`/`dlsym`/`libdl` references. Transitioning across
+    stages swaps ONLY the thin `main` / `xs_init` translation unit—never core
+    VM bytecode, parser, or value-representation logic:
+
+      [Stage 1: `miniperl`] (`miniperlmain.c`)
+        - Contains 100% of the core Perl language engine, compiler, bytecode
+          VM, `utility_regex` Pike VM, and pure-Perl module loader.
+        - Links an EMPTY `perlz_xs_init()` stub.
+        - ZERO XS execution, ZERO `libdl`, ZERO `-pthread` in `libarchutils.so`.
+        - Graduation proof: runs real pure-Perl toolchain/stdlib modules
+          (`Carp`, `Getopt::Long`, `Text::ParseWords`, `File::Find`, and
+          `configpm`-style code generators).
+
+      [Stage 1.5: `perlz-static-xs`] (`staticxsmain.c`)
+        - Links the exact same `libperlz_core.a` plus one or more `ccc_xs`-
+          generated C89 extension archives compiled with `--static-symbol=...`.
+        - Its `perlz_xs_init()` registers static `const perlz_xs_module_desc_t`
+          descriptors directly via `perlz_xs_register_module()`.
+        - STILL ZERO `libdl`: produces a pure static musl binary capable of
+          executing native C89 XS extensions with full ASan/UBSan/TSan proof.
+
+      [Stage 2: Full `perlz`] (`perlmain.c` + `DynaLoader`)
+        - Links the exact same `libperlz_core.a` plus `perlz_dynaloader.c`
+          (generated/backed by `ccc_xs` Tier 3 ABI) and `perlmain.c` whose
+          `perlz_xs_init()` registers `boot_DynaLoader`.
+        - Loads external `.so` Tier 3 XS modules at runtime using
+          `dlopen(path, RTLD_NOW | RTLD_LOCAL)`, resolves ONE versioned symbol
+          (`perlz_xs_module_desc_v1`), verifies ABI magic/version/size, and
+          registers through the EXACT SAME `perlz_xs_register_module()` path
+          used by Stage 1.5.
+
+1.2 Decoupled XS Codegen Advantage
+    Unlike Perl 5—where Stage-1 `miniperl` must execute `xsubpp` before a
+    single line of `DynaLoader.c` can be compiled—`arch-utils/ccc_xs` translates
+    `.xs` files directly in pure C89. Stage-1 `miniperl` MUST still pass a
+    pure-Perl script/generator stress test to prove full language maturity, but
+    XS ABI bring-up is never blocked by early parser/regex bootstrap bugs.
+
+1.3 Hard Guardrail Compliance (`perl5_pitfalls.txt` & `arch-utils-safe-guards`)
+    - Zero mutable global or function-local `static` runtime state.
+    - Zero `dTHX` / `pTHX_` / `aTHX_` macros anywhere in `perlz`.
+    - Zero `setjmp` / `longjmp` across VM or XS boundaries.
+    - Zero `utility_tls13.c/.h` modifications.
+    - `libarchutils.a` and `libarchutils.so` MUST NOT link `-pthread` or
+      `libdl`, including when `ARCH_UTILS_EMBED_PERLZ` is enabled.
+
+
+2. MEMORY LIFETIMES, THREADING & VALUE REPRESENTATION
+--------------------------------------------------------------------------------
+2.1 Strict Two-Lifetime Split (Zero GIL, Zero `ithreads` Cloning)
+    Every runtime structure belongs exclusively to one of two lifetimes:
+
+    (A) `const perlz_prog_t` — IMMUTABLE, SHARED across threads (zero locks):
+        - Flat contiguous bytecode array (`const uint32_t *code`, `size_t len`).
+        - Immutable constant pool (numbers, interned strings, slices).
+        - `utility_intern_t` canonical symbol table & sub/package metadata.
+        - Compiled `utility_regex_t` Pike VM programs (immutable after compile).
+        - Registered `const perlz_xs_module_desc_t *` read-only extension tables
+          (frozen before multi-threaded `perlz_thr_run()` starts).
+
+    (B) `perlz_thr_t` — THREAD-LOCAL, ISOLATED (one per OS thread / worker):
+        - Dedicated `utility_arena_t` for scratch buffers and short-lived data.
+        - Contiguous tagged value stack (`perlz_val_t *stack`, growable inside
+          `perlz_thr_t` only—never exposed as raw pointers to XS).
+        - Call frame stack, lexical pad frames, and thread-local `local` save
+          stack (for thread-local `$_`, `$@`, `$!`, `$?`, `@INC` overrides).
+        - Thread-owned container heap (arrays, hashes, refs, blessed objects)
+          cleaned up deterministically on `perlz_thr_destroy()`—zero cross-
+          thread refcounting.
+        - Mutable `utility_regex_ctx_t` holding `$0..$15` zero-copy `(off, len)`
+          capture slices.
+
+2.2 Flat Fixed-Size Tagged Value (`perlz_val_t` — Private to VM Core)
+    - Fixed 24-byte LP64 tagged union (NEVER exposed structurally to XS):
+        Tags:
+          `PERLZ_VAL_UNDEF`
+          `PERLZ_VAL_I64`      (`int64_t`)
+          `PERLZ_VAL_U64`      (`uint64_t`)
+          `PERLZ_VAL_F64`      (`double`)
+          `PERLZ_VAL_STR`      (length-prefixed byte/UTF-8 slice; binary-safe)
+          `PERLZ_VAL_ARRAY`    (thread-local container handle)
+          `PERLZ_VAL_HASH`     (thread-local container handle)
+          `PERLZ_VAL_REF`      (typed reference + optional `bless` package ID)
+          `PERLZ_VAL_CODE`     (closure / sub / Tier 3 XS callable handle)
+          `PERLZ_VAL_IO`       (thread-local filehandle wrapper)
+          `PERLZ_VAL_OPAQUE`   (`{ uint64_t type_tag; void *ptr; }`, XS-safe)
+    - Hard rule: Values are NEVER mutated on read. Printing an `I64` formats
+      into scratch output without upgrading or mutating the stored value.
+    - Hard rule: Strings carry explicit byte length (`size_t len`) and explicit
+      encoding flag (`PERLZ_STR_BYTES` vs `PERLZ_STR_UTF8`); embedded `\0` bytes
+      are preserved intact.
+
+
+3. STAGE-1 FULL `miniperl` LANGUAGE & RUNTIME SPECIFICATION
+--------------------------------------------------------------------------------
+3.1 Strict Clean Compiler Pipeline
+    Source -> `utility_lexer` -> Recursive-Descent + Pratt Parser
+           -> Arena AST -> Constant Fold (`utility_expr`) / Peephole Opt
+           -> Immutable Flat `uint32_t` Bytecode (`perlz_prog_t`)
+           -> Tight C89 `switch` Dispatch Runloop (`perlz_thr_run`)
+
+    Explicitly Excluded Legacy Grammar Hazards (`perl5_pitfalls.txt` Sec. 6/10):
+      - No indirect-object method syntax (`new Foo $x`; use `Foo->new($x)`).
+      - No prototype-driven grammar mutation (`sub foo ($@)` changing parse).
+      - No arbitrary `BEGIN { ... }` parser-table mutation mid-lex.
+      - No `wantarray` return-type polymorphism.
+      - Strict lexical variables (`my`) enforced by default; undeclared bare
+        variables fail at compile time with `utility_diag` file:line:col errors.
+
+3.2 Required Stage-1 Language Features (Full `miniperl` Parity Surface)
+    - Variables & Scoping:
+        * Sigils: `$scalar`, `@array`, `%hash`, `&sub`, `\$x`, `\@a`, `\%h`.
+        * Lexical `my` (block-scoped, closure capture supported), package
+          `our`, and thread-local dynamic `local` (restored deterministically on
+          scope exit or error unwind).
+        * Package declarations (`package Foo::Bar;`), qualified lookups
+          (`$Foo::Bar::X`, `Foo::Bar::fn(...)`), and `@ISA` single/linear
+          inheritance method dispatch (`$obj->method(...)`, `Class->new(...)`,
+          `SUPER::method(...)`).
+    - Data Structures & References:
+        * Anonymous array `[ ... ]`, anonymous hash `{ ... }`, anonymous sub
+          `sub { ... }`, backslash ref `\$x` / `\@a` / `\%h`, dereference
+          `@$r`, `%$r`, `$r->[i]`, `$r->{k}`, `$r->(@args)`, `ref($x)`,
+          `bless($ref, $pkg)`.
+        * Slices (`@a[1, 3]`, `@h{'k1', 'k2'}`), auto-vivification for nested
+          lvalue derefs (`$h->{a}{b} = 1`), and `exists` / `delete` / `keys` /
+          `values` / `each`.
+    - Operators & Expressions:
+        * Numeric: `+`, `-`, `*`, `/`, `%`, `**`, `==`, `!=`, `<`, `<=`, `>`,
+          `>=`, `<=>`, bitwise `&`, `|`, `^`, `~`, `<<`, `>>`.
+        * String: `.`, `x`, `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `cmp`.
+        * Logical & control: `&&`, `||`, `//` (defined-or), `!`, `and`, `or`,
+          `not`, ternary `?:`, range `..`, assignment compounds (`+=`, `.=`,
+          `||=`, `//=`, etc.).
+        * Strict numeric coercion: numeric ops on pure numeric strings work
+          predictably; non-numeric strings in strict mode emit explicit
+          `PERLZ_ERR_TYPE` / diagnostic rather than silently coercing `"foo"`
+          to `0`.
+    - Control Flow & Error Handling:
+        * `if` / `elsif` / `else`, `unless`, `while`, `until`, `for` (C-style
+          and `foreach my $x (@list)`), `do { ... }`, statement modifiers
+          (`next if ...;`, `return unless ...;`).
+        * Loop controls with labels: `next`, `last`, `redo`.
+        * `die` / `warn` and `eval { ... }` structured exception trapping into
+          thread-local `$@` (implemented via clean VM frame unwinding—ZERO
+          `setjmp`/`longjmp`).
+        * `eval $string` compiles the string via the same clean pipeline into
+          a temporary `perlz_prog_t`, executes on the current `perlz_thr_t`,
+          and captures compile/runtime diagnostics into `$@`.
+    - Regex Engine (Backed by Layer 0 `utility_regex` Pike VM):
+        * `=~` and `!~` binding operators, `m/.../` (with `i`, `m`, `s`, `g`
+          modifiers), `s/.../.../` (with `g`, `i`, `m`, `s`), and `split`.
+        * Guaranteed linear-time execution, ReDoS-immune, hard step cap
+          `1,000,000`.
+        * Thread-local `$1..$15` capture access with zero global copy penalty.
+    - Core Built-in Functions (Required for Toolchain / Pure-Perl Stdlib):
+        * Scalars/Strings: `defined`, `undef`, `length`, `substr`, `index`,
+          `rindex`, `lc`, `uc`, `lcfirst`, `ucfirst`, `chomp`, `chop`, `chr`,
+          `ord`, `hex`, `oct`, `int`, `abs`, `sprintf`, `pack`/`unpack` (core
+          formats: `C`, `c`, `S`, `s`, `L`, `l`, `Q`, `q`, `n`, `N`, `v`, `V`,
+          `a`, `A`, `Z`, `H`, `h`), `quotemeta`.
+        * Lists/Arrays/Hashes: `push`, `pop`, `shift`, `unshift`, `splice`,
+          `reverse`, `sort` (default lexical + custom `{ $a <=> $b }` block),
+          `map`, `grep`, `join`, `split`, `scalar`, `keys`, `values`, `each`,
+          `exists`, `delete`.
+        * I/O & Filesystem (POSIX C89): `open` (3-arg lexical handle
+          `open(my $fh, '<', $path)`), `close`, `print`, `printf`, `say`,
+          `readline` / `<$fh>`, `read`, `sysread`, `syswrite`, `seek`, `tell`,
+          `eof`, `binmode`, `opendir`, `readdir`, `closedir`, `stat`, `lstat`,
+          file tests (`-e`, `-f`, `-d`, `-r`, `-w`, `-x`, `-s`, `-z`, `-l`),
+          `mkdir`, `rmdir`, `unlink`, `rename`, `chdir`, `getcwd` (via core
+          intrinsic), `exit`.
+        * Runtime Introspection & Modules: `caller`, `wantarray` (always
+          returns clean predictable flag or rejected per strict mode—never
+          alters core VM return contracts), `require`, `use`, `import`,
+          `no`, `%INC`, `@INC`, `@ARGV`, `%ENV`.
+
+3.3 Module Resolution & Security Locks (Already Locked in `perlz_cli.c`)
+    - `@INC` search order:
+        1. `-I<dir>` command-line directories in exact order given.
+        2. `PERLZ_PATH` environment variable entries (colon-separated),
+           SKIPPED completely when `--no-env` is specified.
+        3. Compiled-in pure-Perl standard library directory (if configured).
+    - Hard security lock: Current working directory `.` is NEVER implicitly
+      appended to `@INC`. Users must pass `-I.` explicitly if desired.
+    - `require Foo::Bar;` resolves `Foo/Bar.pm`, checks `%INC` for deduplication
+      and circular-require detection, compiles via the clean pipeline, executes
+      top-level code, and asserts a truthy module return value.
+
+3.4 Stage-1 Graduation Pure-Perl Standard Modules
+    Stage-1 `miniperl` MUST ship and pass end-to-end tests running pure-Perl
+    clean-room implementations (or compatible subsets) of:
+      1. `strict.pm` / `warnings.pm`
+      2. `Exporter.pm` (`@EXPORT`, `@EXPORT_OK`)
+      3. `Carp.pm` (`carp`, `croak`, `confess` via `caller`)
+      4. `Text/ParseWords.pm` (`shellwords`, `quotewords`)
+      5. `Getopt/Long.pm` (`GetOptions` with boolean, string, int, negated,
+         and bundled options)
+      6. `File/Find.pm` (recursive directory traversal with callback sub)
+      7. `ConfigGen` test script (a pure-Perl `configpm`-equivalent generator
+         that parses key/value config data, expands templates via regex, and
+         emits a valid `.pm` file verified by `require`).
+
+
+4. ENTRY-POINT ISOLATION & EMBEDDED BUILD TARGETS
+--------------------------------------------------------------------------------
+4.1 Lifecycle API (`include/perlz.h`)
+    Every entry point drives the VM through the exact same lifecycle sequence:
+
+      ```c
+      typedef perlz_status_t (*perlz_xs_init_fn)(perlz_vm_opts_t *opts,
+                                                 perlz_xs_reg_t *reg);
+
+      perlz_status_t perlz_compile_file(const perlz_vm_opts_t *opts,
+                                        const char *path,
+                                        perlz_prog_t **out_prog,
+                                        utility_diag_t *diag);
+      perlz_status_t perlz_compile_mem(const perlz_vm_opts_t *opts,
+                                       utility_slice_t src,
+                                       const char *logical_name,
+                                       perlz_prog_t **out_prog,
+                                       utility_diag_t *diag);
+      perlz_status_t perlz_prog_freeze_xs(perlz_prog_t *prog,
+                                          const perlz_xs_reg_t *reg);
+      perlz_thr_t   *perlz_thr_create(const perlz_prog_t *prog,
+                                      const perlz_thr_opts_t *opts);
+      perlz_status_t perlz_thr_run(perlz_thr_t *thr, int *out_exit_code);
+      void           perlz_thr_destroy(perlz_thr_t *thr);
+      void           perlz_prog_destroy(perlz_prog_t *prog);
+      ```
+
+4.2 The Three Entry Points
+    1. `src/miniperlmain.c` (Stage-1 `miniperl`):
+       `static perlz_status_t miniperl_xs_init(perlz_vm_opts_t *o, perlz_xs_reg_t *r) { (void)o; (void)r; return PERLZ_OK; }`
+       Compiled with `-DPERLZ_STAGE_MINIPERL`. Zero XS archives, zero `libdl`.
+    2. `src/staticxsmain.c` (Stage-1.5 `perlz-static-xs`):
+       `xs_init` calls `perlz_xs_register_module(reg, &perlz_xs_mod_<name>_desc_v1)`
+       for each statically linked `ccc_xs` module. Zero `libdl`.
+    3. `src/perlmain.c` (Stage-2 Full `perlz`):
+       `xs_init` registers any static modules PLUS `&perlz_xs_mod_DynaLoader_desc_v1`
+       (`boot_DynaLoader`). Linked with `libdl` ONLY on this final executable.
+
+4.3 Embedded & Multi-Call Binary Compatibility
+    - `omnivault` applet #61 (`perlz`) and `arch-utils` compiled under
+      `ARCH_UTILS_EMBED_PERLZ` MUST default to Stage-1 (`miniperl`) or
+      Stage-1.5 (static XS) linkage so `libarchutils.so` and static `omnivault`
+      NEVER gain a `libdl` or `-pthread` dependency.
+
+
+5. UNIFIED TIER 3 XS ABI CONTRACT (`include/perlz_xs_abi.h`)
+--------------------------------------------------------------------------------
+This header is the single source of truth shared between `arch-utils/ccc_xs`
+(code generator), Stage-1.5 static extensions, and Stage-2 `DynaLoader`.
+
+5.1 Status Codes (Zero `setjmp`/`longjmp`)
+    ```c
+    typedef enum perlz_status_e {
+        PERLZ_OK           = 0,
+        PERLZ_ERR_ARITY    = 1,
+        PERLZ_ERR_TYPE     = 2,
+        PERLZ_ERR_RANGE    = 3,
+        PERLZ_ERR_NUL_BYTE = 4,
+        PERLZ_ERR_OPAQUE   = 5,
+        PERLZ_ERR_RUNTIME  = 6,
+        PERLZ_ERR_ABI      = 7,
+        PERLZ_ERR_DLOPEN   = 8,
+        PERLZ_ERR_OOM      = 9
+    } perlz_status_t;
+    ```
+
+5.2 Bounds-Checked Call Frame API (Zero Raw Stack Pointers)
+    ```c
+    typedef struct perlz_thr_s   perlz_thr_t;
+    typedef struct perlz_frame_s perlz_frame_t;
+
+    uint32_t       perlz_frame_argc(const perlz_frame_t *frame);
+    perlz_status_t perlz_frame_arg_i64(const perlz_frame_t *frame, uint32_t idx, int64_t *out);
+    perlz_status_t perlz_frame_arg_u64(const perlz_frame_t *frame, uint32_t idx, uint64_t *out);
+    perlz_status_t perlz_frame_arg_f64(const perlz_frame_t *frame, uint32_t idx, double *out);
+    perlz_status_t perlz_frame_arg_slice(const perlz_frame_t *frame, uint32_t idx, utility_slice_t *out);
+    perlz_status_t perlz_frame_arg_cstr(perlz_thr_t *thr, const perlz_frame_t *frame, uint32_t idx, const char **out);
+    perlz_status_t perlz_frame_arg_opaque(const perlz_frame_t *frame, uint32_t idx, uint64_t expected_tag, void **out);
+
+    perlz_status_t perlz_frame_ret_i64(perlz_thr_t *thr, perlz_frame_t *frame, int64_t v);
+    perlz_status_t perlz_frame_ret_u64(perlz_thr_t *thr, perlz_frame_t *frame, uint64_t v);
+    perlz_status_t perlz_frame_ret_f64(perlz_thr_t *thr, perlz_frame_t *frame, double v);
+    perlz_status_t perlz_frame_ret_slice(perlz_thr_t *thr, perlz_frame_t *frame, utility_slice_t v);
+    perlz_status_t perlz_frame_ret_cstr(perlz_thr_t *thr, perlz_frame_t *frame, const char *s);
+    perlz_status_t perlz_frame_ret_opaque(perlz_thr_t *thr, perlz_frame_t *frame, uint64_t tag, void *ptr);
+    void           perlz_frame_set_error(perlz_thr_t *thr, perlz_frame_t *frame, const char *msg);
+    ```
+    Strict Rules:
+      - `perlz_frame_arg_cstr` MUST scan the full `utility_slice_t` length and
+        return `PERLZ_ERR_NUL_BYTE` if any embedded `\0` is present; it MUST
+        NEVER silently truncate binary data.
+      - `perlz_frame_arg_opaque` MUST verify `val.opaque.type_tag == expected_tag`
+        and return `PERLZ_ERR_OPAQUE` on mismatch.
+      - Any non-`PERLZ_OK` return from a Tier 3 XS function converts cleanly
+        into a trappable `perlz` exception (`$@` inside `eval { ... }`) without
+        `longjmp`—guaranteeing all C89 `CLEANUP:` blocks executed before return.
+
+5.3 Versioned Module Descriptor (`perlz_xs_module_desc_t`)
+    ```c
+    #define PERLZ_XS_ABI_MAGIC      ((uint32_t)0x505A5853UL) /* "PZXS" */
+    #define PERLZ_XS_ABI_VERSION_1  ((uint32_t)1UL)
+
+    typedef perlz_status_t (*perlz_xs_call_fn)(perlz_thr_t *thr,
+                                               perlz_frame_t *frame);
+    typedef perlz_status_t (*perlz_xs_hook_fn)(perlz_thr_t *thr);
+
+    typedef struct perlz_xs_fn_s {
+        const char       *name;      /* e.g. "FastMath::add_i64" */
+        perlz_xs_call_fn  fn;
+        uint32_t          min_args;
+        uint32_t          max_args;
+    } perlz_xs_fn_t;
+
+    typedef struct perlz_xs_module_desc_s {
+        uint32_t             abi_magic;
+        uint32_t             abi_version;
+        uint32_t             struct_size;
+        const char          *module_name;
+        const perlz_xs_fn_t *functions;
+        uint32_t             function_count;
+        perlz_xs_hook_fn     boot_fn;  /* Optional BOOT: hook (or NULL) */
+        perlz_xs_hook_fn     fini_fn;  /* Optional teardown hook (or NULL) */
+    } perlz_xs_module_desc_t;
+    ```
+
+5.4 Descriptor Validation (Enforced Identically in Stage 1.5 and Stage 2)
+    `perlz_xs_register_module()` MUST reject any descriptor with `PERLZ_ERR_ABI`
+    if ANY check fails:
+      1. `desc == NULL`
+      2. `desc->abi_magic != PERLZ_XS_ABI_MAGIC`
+      3. `desc->abi_version != PERLZ_XS_ABI_VERSION_1`
+      4. `desc->struct_size != (uint32_t)sizeof(perlz_xs_module_desc_t)`
+      5. `desc->module_name == NULL || desc->module_name[0] == '\0'`
+      6. `desc->function_count > 0 && desc->functions == NULL`
+      7. Duplicate module name or duplicate qualified function name.
+
+
+6. STAGE-1.5 STATIC XS SPECIFICATION
+--------------------------------------------------------------------------------
+6.1 Purpose
+    Proves the complete `ccc_xs` -> C89 compiler -> `perlz` VM -> multi-threaded
+    TSan execution loop inside a zero-`libdl` static musl executable before
+    introducing OS dynamic linker variables.
+
+6.2 Reference Static Test Modules (Translated by `ccc_xs`)
+    1. `FastMath.xs`: exercises `int64_t`, `uint64_t`, `double`, range checks,
+       arity error handling, and `CLEANUP:` execution.
+    2. `SliceCodec.xs`: exercises binary `utility_slice_t` (with embedded `\0`),
+       `const char *` NUL-rejection (`PERLZ_ERR_NUL_BYTE`), and opaque context
+       pointer tagging (`PERLZ_ERR_OPAQUE` on wrong handle type).
+    - Compiled with `ccc_xs --static-symbol=perlz_xs_mod_FastMath_desc_v1` and
+      `--static-symbol=perlz_xs_mod_SliceCodec_desc_v1`, linked into
+      `perlz-static-xs` via `staticxsmain.c`, and called concurrently from 2 OS
+      threads under TSan.
+
+
+7. STAGE-2 FULL `perlz` + `DynaLoader` SPECIFICATION
+--------------------------------------------------------------------------------
+7.1 `DynaLoader` Architecture (Zero `.bs` Hacks, Zero `RTLD_GLOBAL`)
+    - Pure-Perl companion `lib/DynaLoader.pm` exposes `DynaLoader::bootstrap($mod)`
+      which resolves the `.so` path strictly within configured `@INC` /
+      `auto/<Mod>/<Mod>.so` (rejecting path traversal `..` outside search roots)
+      and calls `DynaLoader::_dl_load_module($mod, $so_path)`.
+    - C89 core `src/perlz_dynaloader.c` (compiled ONLY into Stage-2 `perlz`):
+        1. Calls `dlopen(so_path, RTLD_NOW | RTLD_LOCAL)` — `RTLD_GLOBAL` is
+           strictly FORBIDDEN.
+        2. Calls `dlsym(handle, "perlz_xs_module_desc_v1")`.
+        3. Validates the returned `const perlz_xs_module_desc_t *` via the
+           exact Section 5.4 validation rules; on failure, calls `dlclose()`
+           immediately and returns `PERLZ_ERR_ABI`.
+        4. Registers the module via `perlz_xs_register_module()`, runs optional
+           `boot_fn(thr)`, and records `handle` in the program's owned handle
+           table for deterministic teardown (`fini_fn` followed by `dlclose()`
+           during `perlz_prog_destroy()`).
+    - Multi-thread safety rule: `DynaLoader::bootstrap` runs during program load
+      / initialization phase before spawning concurrent `perlz_thr_t` workers,
+      or acquires an explicit bounded loader lock owned by the Stage-2 host
+      wrapper (never inside `libarchutils.so`).
+
+7.2 Hard Isolation Check
+    - `libarchutils.a` / `libarchutils.so` : ZERO `libdl`, ZERO `-pthread`.
+    - `miniperl` (Stage 1)                 : ZERO `libdl`, ZERO XS symbols.
+    - `perlz-static-xs` (Stage 1.5)        : ZERO `libdl`, static XS only.
+    - `perlz` (Stage 2)                    : `libdl` present ONLY in final
+      Stage-2 binary for `DynaLoader`.
+
+
+8. PUBLIC C89 / C++20 `omni_guard.h` FFI LOCKS
+--------------------------------------------------------------------------------
+- Public headers expose ONLY opaque pointers (`perlz_prog_t *`, `perlz_thr_t *`,
+  `perlz_frame_t *`) and fixed-width C89 structs (`perlz_vm_opts_t`,
+  `perlz_thr_opts_t`, `perlz_xs_fn_t`, `perlz_xs_module_desc_t`).
+- `omni_guard.h` (C++20 `omnivault` integration boundary) locks `sizeof` and
+  `alignof` of all public FFI structs with `static_assert` on x86_64 LP64.
+
+
+9. DETERMINISTIC VERIFICATION GATES (`proof_perlz_miniperl_xs.txt`)
+--------------------------------------------------------------------------------
+Output format MUST be plain-text line-by-line (zero JSON):
+  `PASS|FAIL <GATE_ID> <CONCISE_DETAIL>`
+
+9.1 Stage-1 `miniperl` Gates
+  [MP-01] `nm -u miniperl` confirms ZERO `dlopen`/`dlsym`/`dlclose`/`dlerror`
+          references (`[NEG-05]`).
+  [MP-02] Core language suite: lexical `my`, closures, `our`, thread-local
+          `local`, arrays, hashes, nested refs, auto-vivification, `bless` +
+          `@ISA` method dispatch, and `SUPER::`.
+  [MP-03] Control flow & error handling: labeled `next`/`last`/`redo`, `die` +
+          `eval { ... }` (`$@` capture + `local` unwind), and `eval $string`.
+  [MP-04] Regex suite (`utility_regex` Pike VM): `m//`, `s///g`, `split`,
+          `$1..$15` captures, and pathological ReDoS pattern completes cleanly
+          within step cap.
+  [MP-05] I/O & filesystem suite: 3-arg `open`, `read`/`readline`, `binmode`
+          binary `\0` preservation, `opendir`/`readdir`, `stat`, file tests.
+  [MP-06] Module loader & security lock: `require`/`use`, `%INC` dedup,
+          circular-require rejection, `PERLZ_PATH`, `--no-env`, and ZERO
+          implicit `.` in `@INC`.
+  [MP-07] Pure-Perl stdlib graduation: `strict`, `warnings`, `Exporter`,
+          `Carp`, `Text::ParseWords`, `Getopt::Long`, `File::Find`, and
+          `ConfigGen` code-generator all pass 100% under Stage-1 `miniperl`.
+
+9.2 Stage-1.5 Static XS Gates
+  [XS15-01] `nm -u perlz-static-xs` confirms ZERO `libdl` references.
+  [XS15-02] `FastMath.xs` & `SliceCodec.xs` translated by `ccc_xs`, compiled
+            under strict C89, statically linked via `staticxsmain.c`, and
+            invoked from `perlz` scripts with exact results.
+  [XS15-03] Boundary enforcement: wrong arity (`PERLZ_ERR_ARITY`), integer
+            overflow (`PERLZ_ERR_RANGE`), embedded NUL in `cstr`
+            (`PERLZ_ERR_NUL_BYTE`, `[NEG-08]`), and wrong opaque handle tag
+            (`PERLZ_ERR_OPAQUE`) are cleanly trapped by `eval { ... }` with
+            `CLEANUP:` verified executed and zero leaks under ASan.
+  [XS15-04] Binary `utility_slice_t` round-trip preserves embedded `\0` bytes
+            identically across the XS boundary.
+
+9.3 Stage-2 Full `perlz` + `DynaLoader` Gates
+  [DL-01] `FastMath.so` and `SliceCodec.so` built from the EXACT SAME `ccc_xs`
+          sources as Stage 1.5, loaded at runtime via `DynaLoader::bootstrap`
+          with `RTLD_NOW | RTLD_LOCAL`.
+  [DL-02] Negative ABI gates (`[NEG-07]`): `.so` with bad `abi_magic`, bad
+          `abi_version`, bad `struct_size`, or missing `perlz_xs_module_desc_v1`
+          fails cleanly with `PERLZ_ERR_ABI` and closes handle without leak.
+  [DL-03] Symbol isolation proof: two `.so` extensions exporting conflicting
+          non-static helper symbols do NOT collide under `RTLD_LOCAL`.
+  [DL-04] Deterministic shutdown: `fini_fn` fires before `dlclose()` on
+          `perlz_prog_destroy()`, verified zero-leak under ASan.
+
+9.4 Concurrency, Embedding & Footprint Gates
+  [THR-01] 2-thread concurrent execution sharing ONE `const perlz_prog_t` with
+           active regex captures and Tier 3 XS calls passes TSan with ZERO
+           data races (`[NEG-09]`).
+  [SAFE-01] Strict C89 (`-std=c89 -Wpedantic -Werror`) + `-O3` + ASan + UBSan
+            pass across Stage 1, Stage 1.5, and Stage 2.
+  [SAFE-02] `libarchutils.so` (including with `ARCH_UTILS_EMBED_PERLZ`) shows
+            ZERO `libdl` and ZERO `-pthread` via `nm -u` / `ldd` (`[NEG-06]`),
+            and `utility_tls13.c/.h` is untouched.
+  [SAFE-03] `omnivault` applet #61 (`perlz`) builds cleanly and passes smoke
+            verification with `arch-utils-safe-guards.txt` (`audit-layer0`,
+            `audit-footprint`) 100% PASS.
+================================================================================

@@ -1,0 +1,517 @@
+================================================================================
+SPECIFICATION : arch-utils_pp_c89_xs_upgrade_spec.txt
+TITLE         : Clean-Room GPLv3 ANSI C89 Preprocessor (`ccc_pp`), C89 Frontend
+                (`ccc_c`), and C89-Backed XS Translator (`ccc_xs`) on Layer 0
+                `arch-utils`
+LICENSE       : GPLv3 (Clean-Room Implementation from ANSI X3.159-1989 / ISO C90)
+TARGET ABI    : Linux x86_64 SysV LP64, static musl libc
+BUILD FLAGS   : -std=c89 -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Wpedantic
+                -Werror -Wshadow -Wundef
+STRICT ORDER  : [0] Layer 0 Locks -> [1] ccc_pp -> [2] ccc_c -> [3] ccc_xs
+================================================================================
+
+
+1. ARCHITECTURAL MANDATE & STRICT BUILD ORDER
+--------------------------------------------------------------------------------
+1.1 Strict Dependency DAG (Non-Negotiable)
+    Implementation and verification MUST proceed strictly in this order:
+
+      Layer 0 (`arch-utils` Gen 2 / Gen 2b)
+          |
+          v
+      [Phase 1] `ccc_pp`  (ANSI C89 Translation Phases 1-4)
+          |
+          v
+      [Phase 2] `ccc_c`   (ANSI C89 Translation Phases 5-7: Lexer, Parser,
+          |                Typedef Resolver, AST, Type System, LP64 Layout)
+          v
+      [Phase 3] `ccc_xs`  (Dual-Mode `.xs` Parser + Declarative Tier 3 Typemap
+                           + Strict C89 `perlz` Binding Emitter)
+
+    Rationale:
+      - `ccc_c` MUST consume `ccc_pp` token output; no hardcoded stub
+        preprocessor is permitted inside `ccc_c`.
+      - `ccc_xs` MUST reuse `ccc_pp` (preamble macro/include awareness) and
+        `ccc_c` (real C89 type/declarator parsing); regex-based C signature
+        scraping is explicitly forbidden (see `perl5_pitfalls.txt` Section 13).
+      - Phase N+1 MUST NOT begin until Phase N passes 100% of its `proof.txt`
+        gates under static musl, `-O3`, ASan, and UBSan.
+
+1.2 Clean-Room GPLv3 Provenance
+    - All logic MUST be derived strictly from the ANSI X3.159-1989 / ISO C90
+      specification and this specification pack.
+    - Copying, adapting, or translating code from GCC, Clang, TinyCC, PCC, or
+      Perl 5 (`xsubpp` / `ExtUtils::ParseXS`) is strictly forbidden.
+
+1.3 Zero-Dependency & Footprint Guardrails (`arch-utils-safe-guards.txt`)
+    - Zero external third-party libraries (`-lz`, `-llzma`, `-lzstd`, `libdl`,
+      `libffi`, etc. are forbidden).
+    - `utility_tls13.c` and `utility_tls13.h` MUST remain 100% UNTOUCHED.
+    - `libarchutils.so` and `libarchutils.a` MUST NOT link `-pthread` or
+      `libdl` (verified via `nm -u` and `ldd`).
+    - Zero mutable global or function-local `static` runtime state across
+      `ccc_pp`, `ccc_c`, and `ccc_xs`. Every API call takes an explicit context
+      pointer so multiple translation units can run concurrently on separate
+      threads without locks.
+    - `audit-layer0` and `audit-footprint` MUST pass cleanly after every phase.
+
+
+2. MANDATORY LAYER 0 REUSE & ABI LOCKS
+--------------------------------------------------------------------------------
+The VM MUST reuse existing Layer 0 Gen 2 / Gen 2b modules instead of writing
+duplicate allocators, string tables, or expression evaluators:
+
+  Module            | Mandatory Role in `ccc_pp` / `ccc_c` / `ccc_xs`
+  ------------------+-----------------------------------------------------------
+  `utility_arena`   | Backing arena for token buffers, macro bodies, AST nodes,
+                    | type records, and XS IR; O(1) teardown with zero leaks.
+  `utility_slice`   | Non-owning `{ const char *ptr; size_t len; }` views over
+                    | source files, macro text, string slices, and identifiers.
+  `utility_intern`  | Canonical interning for all C89 keywords, identifiers,
+                    | macro names, struct tags, and XS module/symbol names
+                    | (enabling O(1) pointer equality).
+  `utility_symtab`  | Scoped symbol table stack for C89 `typedef` resolution,
+                    | ordinary identifiers, struct/union/enum tags, labels, and
+                    | XS package/function duplicate checks.
+  `utility_diag`    | Structured `file:line:col` error/warning reporting with
+                    | exact logical source locations (honoring `#line`). No
+                    | library function may call `exit()`, `abort()`, or write
+                    | directly to `stderr` outside CLI wrappers.
+  `utility_scan`    | Safe byte/line/offset scanning and bounds-checked cursor
+                    | advancement.
+  `utility_lexer`   | Locked 72-byte LP64 token ABI foundation. `ccc_pp` emits
+                    | `pp-token` records carrying flags (`BOL`, `HAS_SPACE`,
+                    | hide-set handle) cleanly convertible into `ccc_c` tokens.
+  `utility_expr`    | Locked 24-byte LP64 Pratt evaluator (`CHECKED64`,
+                    | `WRAP32`, `WRAP64_UNSIGNED`, 14 precedence levels,
+                    | short-circuiting, hard depth caps) used for `#if`/`#elif`
+                    | evaluation and C89 integer constant expression folding.
+
+
+3. PHASE 1: `ccc_pp` — ANSI C89 PREPROCESSOR (TRANSLATION PHASES 1-4)
+--------------------------------------------------------------------------------
+3.1 Translation Phase 1 & Phase 2 (Physical Source Normalization)
+    - Trigraphs (`??=` `#`, `??/` `\`, `??'` `^`, `??(` `[`, `??)` `]`,
+      `??!` `|`, `??<` `{`, `??>` `}`, `??-` `~`): supported via explicit
+      config flag `CCC_PP_FLAG_TRIGRAPHS` (strict C89 conformance testable).
+    - Line splicing: `\` followed immediately by `\n` or `\r\n` is removed
+      before tokenization, while physical line counts advance accurately so
+      diagnostics and `__LINE__` remain exact.
+    - Non-empty source files lacking a trailing newline emit a pedantic
+      warning via `utility_diag` without crashing or reading past EOF.
+
+3.2 Translation Phase 3 (`pp-token` Stream)
+    - Exact C89 `pp-token` categories:
+        1. `PP_TOK_HEADER_NAME` (`<...>` and `"..."`, recognized ONLY inside
+           `#include` directives)
+        2. `PP_TOK_IDENT`       (`[A-Za-z_][A-Za-z0-9_]*`)
+        3. `PP_TOK_PP_NUMBER`   (`\.?[0-9]([A-Za-z0-9_.]|[eE][+-])*`)
+        4. `PP_TOK_CHAR_CONST`  (`'...'`, `L'...'`)
+        5. `PP_TOK_STR_LIT`     (`"..."`, `L"..."`)
+        6. `PP_TOK_PUNCT`       (all C89 single/multi-char punctuators,
+                                 including `...`, `##`, `<<=`, `>>=`, `->`,
+                                 `++`, `--`, `<<`, `>>`, `<=`, `>=`, `==`,
+                                 `!=`, `&&`, `||`, and compound assignments)
+        7. `PP_TOK_OTHER`       (any single non-whitespace stray character)
+        8. `PP_TOK_NEWLINE`     (significant inside directives; cleared at
+                                 Phase 4 exit)
+        9. `PP_TOK_EOF`
+    - Comments: `/* ... */` replaced by a single logical space (`HAS_SPACE`
+      flag set on the following token so `a/*comment*/b` never pastes into
+      `ab`). Unterminated block comment is a hard diagnostic error.
+    - Strict C89 rule: `//` is NOT a comment in strict `-std=c89` mode (it
+      lexes as two `/` tokens unless `CCC_PP_FLAG_C99_LINE_COMMENTS` is
+      explicitly enabled).
+
+3.3 Translation Phase 4 (Directives & Prosser Hide-Set Macro Expansion)
+    - Directives recognized ONLY when `#` is the first non-horizontal-
+      whitespace token on a logical line:
+        `#include`, `#define`, `#undef`, `#if`, `#ifdef`, `#ifndef`, `#elif`,
+        `#else`, `#endif`, `#line`, `#error`, `#pragma`, and null `#`.
+    - Unknown directives inside an ACTIVE branch emit a hard error; unknown
+      directives inside an INACTIVE `#if 0` branch are skipped without error
+      (while still tracking nested `#if`/`#ifdef`/`#ifndef`/`#endif` depth).
+    - Macro Definition Rules:
+        * Object-like: `#define NAME replacement-list`
+        * Function-like: `#define NAME(a, b) replacement-list` — strictly NO
+          whitespace allowed between `NAME` and `(` in the definition.
+        * Duplicate parameter names -> hard error.
+        * Benign redefinition: identical token sequence & parameter list is
+          permitted; non-identical redefinition without `#undef` -> error.
+        * Strict C89: variadic macros (`...` / `__VA_ARGS__`) rejected in
+          strict C89 mode.
+    - Prosser Hide-Set (Blue-Painting) Algorithm:
+        * Every token stream node carries an arena-allocated hide-set of
+          interned macro names currently active on its expansion lineage.
+        * Expanding macro `M`:
+            1. If `M` is in the invocation token's hide-set, do NOT expand `M`
+               (leave `M` painted blue for the rest of rescanning).
+            2. For function-like `M(...)`, collect arguments respecting nested
+               parentheses `( ... )`. Macro name NOT followed by `(` is NOT
+               expanded. Empty arguments are tracked cleanly; arity mismatch
+               is a hard error.
+            3. Substitute parameters in replacement list:
+               - Parameter operand of `#` -> stringify raw unexpanded argument
+                 tokens: strip leading/trailing whitespace, collapse internal
+                 whitespace runs to single space, escape `\` and `"` inside
+                 string/char literals only.
+               - Parameter operand of `##` -> substitute raw unexpanded tokens;
+                 concatenate adjacent token spellings and re-lex into a single
+                 valid `pp-token`. If pasting yields multiple tokens or an
+                 invalid token, emit a hard `utility_diag` error.
+               - Leading or trailing `##` in a replacement list -> hard error.
+               - All other parameter occurrences -> substitute fully
+                 macro-expanded argument tokens.
+            4. Compute output hide-set:
+               - Object-like: `HS_out = HS(M_tok) U { M }`.
+               - Function-like: `HS_out = (HS(M_tok) intersect HS(rparen_tok)) U { M }`.
+               - Attach `HS_out` to every token produced by the substitution.
+            5. Push substituted tokens back onto the input stream and rescan.
+    - `#if` / `#elif` Constant Expression Evaluation:
+        1. Scan the directive line: resolve `defined IDENT` and
+           `defined ( IDENT )` BEFORE general macro expansion (turning them
+           into `1` or `0`), while still expanding macros that generate normal
+           expressions (note: macro expanding to `defined` is undefined in C89
+           and flagged as a warning/error).
+        2. Expand remaining macros normally.
+        3. Replace any remaining non-keyword identifier with `0L`.
+        4. Convert character constants (including escapes `'a'`, `'\n'`,
+           `'\x41'`, `'\077'`) to integer values.
+        5. Evaluate via `utility_expr` honoring C89 `long` / `unsigned long`
+           signedness promotion rules, right-shift semantics, and strict
+           short-circuiting (`0 && (1 / 0)` and `1 ? 42 : (1 / 0)` MUST
+           succeed without division-by-zero fault).
+    - `#include` Stack & `#line`:
+        * `"file.h"` searches directory of current physical file first, then
+          configured `-I` search directories in order.
+        * `<file.h>` searches configured `-I` and system include directories.
+        * Computed includes (`#include MACRO_PATH`) expand macros first and
+          re-parse resulting `"..."` or `<...>`.
+        * Hard include-depth cap: `CCC_PP_MAX_INCLUDE_DEPTH = 64`.
+        * `#line N` and `#line N "name"` update logical line/filename reported
+          by `__LINE__`, `__FILE__`, and `utility_diag`.
+    - Predefined C89 Macros:
+        * `__FILE__` (current logical file string literal)
+        * `__LINE__` (current logical 1-based line integer constant)
+        * `__DATE__` (`"Mmm dd yyyy"`, deterministic override supported via
+          config for reproducible builds)
+        * `__TIME__` (`"hh:mm:ss"`, deterministic override supported)
+        * `__STDC__` (`1`)
+        * Attempt to `#undef` or `#define` any predefined macro or `defined`
+          emits a hard diagnostic error.
+    - Hard Safety Caps (Anti-DoS / Anti-OOM):
+        * Max macro expansion nesting depth: `256`
+        * Max `#if` conditional nesting depth: `128`
+        * Max total emitted token budget per translation unit: configurable
+          (default `4,000,000` tokens)
+
+
+4. PHASE 2: `ccc_c` — CLEAN-ROOM ANSI C89 FRONTEND (PHASES 5-7)
+--------------------------------------------------------------------------------
+4.1 Phase 5-6 Conversion (`pp-token` -> `c-token`)
+    - Adjacent string literal concatenation (`"hello " "world"` ->
+      `"hello world"`), including wide-string consistency checks (`L"a" "b"`).
+    - Full ANSI C89 escape sequence decoding (`\'`, `\"`, `\?`, `\\`, `\a`,
+      `\b`, `\f`, `\n`, `\r`, `\t`, `\v`, octal `\o`..`\ooo`, hex `\xH+`).
+    - Strict `pp-number` validation:
+        * Integer constants: decimal, octal (`0...`), hex (`0x`/`0X`), valid
+          suffixes (`u`/`U`, `l`/`L`, `ul`/`lu` etc.; strict C89 rejects `ll`
+          / `ULL` unless an explicit extension flag is set). Exact C89 type
+          selection rule (`int` -> `long` -> `unsigned long` for decimal;
+          `int` -> `unsigned int` -> `long` -> `unsigned long` for octal/hex).
+        * Floating constants: decimal mantissa, optional exponent `[eE][+-]?d+`,
+          optional `f`/`F` (`float`) or `l`/`L` (`long double`), default
+          `double`.
+        * Invalid suffixes or malformed numbers (e.g., `09`, `0x`, `123abc`)
+          produce exact `utility_diag` errors.
+    - All 32 ANSI C89 keywords interned once at context init:
+        `auto`, `break`, `case`, `char`, `const`, `continue`, `default`, `do`,
+        `double`, `else`, `enum`, `extern`, `float`, `for`, `goto`, `if`,
+        `int`, `long`, `register`, `return`, `short`, `signed`, `sizeof`,
+        `static`, `struct`, `switch`, `typedef`, `union`, `unsigned`, `void`,
+        `volatile`, `while`.
+      (Strict C89: C99/C11 keywords such as `inline`, `restrict`, `_Bool`
+      remain ordinary identifiers.)
+
+4.2 Scoped `typedef` Resolution (Solving the C89 Lexer Hack)
+    - `utility_symtab` maintains C89's four distinct namespaces per lexical scope:
+        1. Ordinary identifiers (variables, functions, `typedef` names,
+           `enum` constants)
+        2. Tag names (`struct`, `union`, `enum`)
+        3. Member names (per `struct`/`union` record scope)
+        4. Labels (function scope)
+    - Parser queries `ccc_c_is_typedef_name(ctx, interned_id)` before deciding
+      whether an identifier starts a declaration specifier or an expression.
+    - Shadowing rule MUST pass:
+        `typedef int T;`
+        `int f(void) { int T = 3; int x = 4; return T * x; }` -> multiplication
+        while an unshadowed `T * p;` in an outer or sibling block -> pointer
+        declaration.
+
+4.3 Complete ANSI C89 Grammar Coverage
+    - Declarations & Specifiers:
+        * Storage classes (`typedef`, `extern`, `static`, `auto`, `register`;
+          at most one per declaration).
+        * All valid C89 type specifier combinations (`unsigned long int`,
+          `short int`, `signed char`, `long double`, etc.) and rejection of
+          invalid combinations (`long float`, `short double`, `signed void`,
+          `unsigned struct S`).
+        * Qualifiers `const` and `volatile` (duplicate qualifiers tolerated or
+          flagged per strictness without crashing).
+        * Full recursive declarator & abstract declarator parser:
+          pointers (`* const volatile`), arrays (`a[10]`, `a[]`), function
+          declarators (`int (*signal(int, void (*)(int)))(int)`), variadic
+          `, ...`, and K&R old-style parameter lists.
+        * Initializers: scalar expressions, brace-enclosed nested aggregate
+          initializers (`int a[2][2] = {{1, 2}, {3, 4}};`), char-array string
+          initializers (`char s[] = "abc";`), and constant-initializer checks
+          for `static`/file-scope objects.
+    - Statements:
+        * Strict C89 block rule: inside `{ ... }`, all declarations MUST appear
+          before the first statement (mixed declarations and code rejected in
+          strict C89 mode).
+        * Full statement set: `if`/`else`, `switch`/`case`/`default` (duplicate
+          `case` value and duplicate `default` rejected), `while`, `do-while`,
+          `for(e1; e2; e3)`, `goto` (undefined label rejected at function end),
+          `break`/`continue` (outside loop/switch rejected), `return`.
+    - Expressions (Pratt Parser across all 15 C89 precedence levels):
+        * Primary (`ident`, constants, string literals, `(expr)`), postfix
+          (`[]`, `()`, `.`, `->`, `++`, `--`), unary (`++`, `--`, `&`, `*`,
+          `+`, `-`, `~`, `!`, `sizeof expr`, `sizeof(type-name)`), cast
+          (`(type-name)expr`), multiplicative, additive (including pointer
+          arithmetic & pointer subtraction), shifts, relational, equality,
+          bitwise `&`, `^`, `|`, logical `&&`, `||`, ternary `?:`, all 11
+          assignment operators, and comma `,`.
+
+4.4 Type System, Semantic Validation & x86_64 SysV LP64 Layout
+    - Canonical type sizes and alignments (locked to x86_64 SysV LP64):
+        * `char` / `signed char` / `unsigned char` : size 1, align 1
+        * `short` / `unsigned short`               : size 2, align 2
+        * `int` / `unsigned int` / `enum`          : size 4, align 4
+        * `long` / `unsigned long` / pointers      : size 8, align 8
+        * `float`                                  : size 4, align 4
+        * `double`                                 : size 8, align 8
+        * `long double`                            : size 16, align 16
+    - `struct` / `union` layout engine:
+        * Computes exact byte offsets, trailing padding, total `sizeof`, and
+          alignment; supports bitfields (`int a:3; unsigned b:5; int :0;`).
+        * Rejects incomplete types in object definitions, `sizeof`, pointer
+          arithmetic, and struct value members (while allowing pointers to
+          incomplete types and forward-declared `struct` tags).
+    - Semantic Checks & Conversions:
+        * Integer promotions, usual arithmetic conversions, array-to-pointer
+          and function-to-pointer decay, lvalue modifiability (`const`
+          assignment rejection), function call arity & argument compatibility,
+          implicit `return` validation, integer constant expression (ICE)
+          folding via `utility_expr` for `enum`, array bounds, bitfield widths,
+          and `case` labels.
+    - Immutable AST / IR Handoff Seam:
+        * Every AST expression node carries its resolved `const ccc_type_t *`
+          and folded constant value (if ICE), allocated strictly in the
+          translation unit's `utility_arena`—ready for downstream 3-address IR
+          lowering in `ccc` without mutating parser structures.
+
+
+5. PHASE 3: `ccc_xs` UPGRADE — C89-BACKED CLEAN-ROOM XS TRANSLATOR
+--------------------------------------------------------------------------------
+5.1 Dual-Mode `.xs` Scanner & Real C89 Type Harvesting
+    An `.xs` input file is processed in two clean, isolated modes:
+
+    - MODE A — C89 PREAMBLE (line 1 up to first line starting with `MODULE =`):
+        * Raw preamble text is preserved verbatim for emission into the
+          generated `.c` file (with `#line` directives mapped back to the
+          original `.xs` file for clean compiler diagnostics).
+        * Simultaneously, the preamble is scanned through `ccc_pp` + `ccc_c`
+          declaration harvesting (in header-tolerant mode) to populate
+          `utility_symtab` with all `typedef` names, `enum` constants, and
+          `struct` tags declared or `#include`d in the preamble.
+
+    - MODE B — XS DIRECTIVE BODY (from first `MODULE =` to EOF):
+        * Supported line-anchored directives:
+            `MODULE = <name> [PACKAGE = <pkg>] [PREFIX = <pfx>]`
+            `PROTOTYPES: ENABLE | DISABLE`
+            `BOOT:`
+            `INIT:`
+            `CODE:`
+            `OUTPUT:`
+            `CLEANUP:`
+        * Function signatures in Mode B are parsed by calling `ccc_c`'s REAL
+          type-specifier and declarator parser (with the preamble's
+          `utility_symtab` active).
+        * Supported signature forms:
+            - ANSI C89 single-line:
+                `int64_t add_i64(int64_t a, int64_t b)`
+            - Classic XS two-line (return type on line 1, `name(params)` on
+              line 2, optional indented C89 parameter declarations):
+                `int64_t`
+                `add_i64(a, b)`
+                `    int64_t a`
+                `    int64_t b`
+            - Qualified pointers, `typedef`s, and `const` types resolve cleanly
+              through `ccc_c`'s canonical type engine—zero regex scraping.
+
+5.2 Declarative Tier 3 Typemap Engine (Zero `eval`)
+    Type marshaling maps `ccc_c`'s resolved canonical `ccc_type_t` directly onto
+    `perlz` Tier 3 `perlz_frame_t` C89 calls. No executable code or `eval`
+    strings exist anywhere in typemaps.
+
+    Canonical C89 Type              | Arg Extraction               | Return Emission
+    --------------------------------+------------------------------+---------------------------
+    `void`                          | (forbidden as param type)    | return `PERLZ_OK`
+    `int` / `long` / `int32_t` /    | `perlz_frame_arg_i64` +      | `perlz_frame_ret_i64`
+    `int64_t` / `short` / `signed`  | exact C89 range check        |
+    `unsigned int` / `unsigned long`| `perlz_frame_arg_u64` +      | `perlz_frame_ret_u64`
+    `uint32_t` / `uint64_t` / `size_t` | exact range check         |
+    `double` / `float`              | `perlz_frame_arg_f64`        | `perlz_frame_ret_f64`
+    `utility_slice_t`               | `perlz_frame_arg_slice`      | `perlz_frame_ret_slice`
+                                    | (binary-safe, embedded `\0`) |
+    `const char *`                  | `perlz_frame_arg_cstr`       | `perlz_frame_ret_cstr`
+                                    | (rejects embedded `\0`!)     |
+    `T *` (registered opaque tag)   | `perlz_frame_arg_opaque`     | `perlz_frame_ret_opaque`
+                                    | (strict type-tag verify)     |
+
+    - Optional declarative `.typemap` files accept ONLY static
+      `<c_typedef_name> -> <TIER3_KIND> [opaque_tag]` declarations—zero Perl
+      expressions, zero `$arg`/`$var` string interpolation hacks.
+
+5.3 Emitted Strict C89 Tier 3 Binding Output Contract
+    Every `.c` file emitted by `ccc_xs` MUST:
+      1. Compile cleanly with zero warnings under:
+         `-std=c89 -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Wpedantic -Werror -Wshadow -Wundef`
+         AND parse cleanly through `ccc_pp` -> `ccc_c` itself (self-check gate).
+      2. Emit zero mutable global variables and zero `dTHX`/`pTHX_`/`aTHX_`
+         macros.
+      3. Emit every bound function with the exact Tier 3 signature:
+           `static perlz_status_t perlz_xs_fn_<mod>_<name>(perlz_thr_t *thr, perlz_frame_t *frame)`
+      4. Validate exact arity (`perlz_frame_argc(frame)`) before reading args,
+         propagate `perlz_status_t` errors cleanly without `setjmp`/`longjmp`,
+         and run `CLEANUP:` deterministically on both success and error paths.
+      5. Emit ONE versioned module descriptor symbol usable identically by
+         Stage-1.5 static linkage and Stage-2 `DynaLoader` (`dlopen` with
+         `RTLD_NOW | RTLD_LOCAL`):
+
+         ```c
+         const perlz_xs_module_desc_t perlz_xs_module_desc_v1 = {
+             PERLZ_XS_ABI_MAGIC,
+             PERLZ_XS_ABI_VERSION_1,
+             (uint32_t)sizeof(perlz_xs_module_desc_t),
+             "<MODULE>",
+             perlz_xs_fn_table_<mod>,
+             (uint32_t)(sizeof(perlz_xs_fn_table_<mod>) /
+                        sizeof(perlz_xs_fn_table_<mod>[0])),
+             <boot_fn_or_NULL>,
+             <fini_fn_or_NULL>
+         };
+         ```
+         (For Stage-1.5 static builds with multiple static modules in one
+         binary, `--static-symbol=<sym>` overrides the exported descriptor
+         symbol name to `perlz_xs_mod_<mod>_desc_v1` to avoid linker clashes.)
+
+5.4 Mandatory Legacy Perl 5 XS Rejections (`perl5_pitfalls.txt` Guardrails)
+    `ccc_xs` MUST fail fast with clear `utility_diag` file:line:col errors and
+    non-zero exit code if an `.xs` or `.typemap` input contains ANY forbidden
+    legacy Perl 5 construct:
+      - Context macros   : `pTHX`, `pTHX_`, `aTHX`, `aTHX_`, `dTHX`, `PERL_GET_THX`
+      - Raw stack poking : `dSP`, `dMARK`, `dITEMS`, `dXSARGS`, `PUTBACK`,
+                           `SPAGAIN`, `EXTEND`, `ST(`, `PUSHs`, `XPUSHs`,
+                           `mPUSH`, `XSRETURN`, `PPCODE:`
+      - Raw Perl structs : `SV *`, `AV *`, `HV *`, `CV *`, `GV *`, `SvPVX`,
+                           `SvPV_nolen`, `SvFLAGS`, `SvREFCNT_inc`, `SvREFCNT_dec`,
+                           `SvUTF8`, `SvGETMAGIC`, `SvSETMAGIC`, `croak(`
+      - Executable maps  : Perl code blocks or `$arg`/`$var`/`eval` templates
+                           inside `.typemap`
+
+
+6. PUBLIC C89 HEADERS & CLI SURFACES
+--------------------------------------------------------------------------------
+  Header / Binary      | Responsibility
+  ---------------------+--------------------------------------------------------
+  `include/ccc_pp.h`   | `ccc_pp_ctx_t`, `ccc_pp_cfg_t`, `ccc_pp_tok_t`,
+                       | `ccc_pp_init`, `ccc_pp_add_include_dir`,
+                       | `ccc_pp_define`, `ccc_pp_run_file`, `ccc_pp_run_mem`
+  `include/ccc_c.h`    | `ccc_c_ctx_t`, `ccc_c_tu_t`, `ccc_type_t`,
+                       | `ccc_ast_node_t`, `ccc_c_parse_pp_stream`,
+                       | `ccc_c_type_sizeof`, `ccc_c_type_alignof`,
+                       | `ccc_c_harvest_decls` (used by `ccc_xs`)
+  `include/ccc_xs.h`   | `ccc_xs_ctx_t`, `ccc_xs_cfg_t`, `ccc_xs_translate_file`,
+                       | `ccc_xs_translate_mem`
+  `ccc_pp` CLI         | `-I<dir>`, `-D<name>[=val]`, `-U<name>`, `-trigraphs`,
+                       | `-o <out>` (emits normalized C89 preprocessed output)
+  `ccc_c` CLI          | `-fsyntax-only`, `--dump-ast`, `--dump-types`,
+                       | `-I<dir>`, `-D<name>[=val]`
+  `ccc_xs` CLI         | `<in.xs> -o <out.c> [--typemap <f>] [--static-symbol <s>]`
+
+
+7. DETERMINISTIC VERIFICATION GATES (`proof_ccc_pp_c89_xs.txt`)
+--------------------------------------------------------------------------------
+Output format MUST be plain-text line-by-line (zero JSON):
+  `PASS|FAIL <GATE_ID> <CONCISE_DETAIL>`
+
+7.1 Phase 1 Gates (`ccc_pp`)
+  [PP-01] Trigraphs (when enabled) + backslash-newline splicing across tokens
+          and string literals with exact `__LINE__` preservation.
+  [PP-02] Comment-to-space replacement (`a/*x*/b` -> two tokens; strict C89
+          rejects `//` as comment; unterminated `/*` fails cleanly).
+  [PP-03] Prosser hide-set self-recursion (`#define A A` and `#define F(x) F(x)`)
+          and mutual recursion (`#define A B` / `#define B A`) terminate cleanly
+          without infinite loop.
+  [PP-04] Blue-painting subtle case: nested macro re-invocation where outer
+          macro is NOT blocked inside a separate argument expansion.
+  [PP-05] Stringification (`#`) whitespace collapsing & quote/backslash escaping
+          and token pasting (`##`) valid paste + hard error on invalid paste.
+  [PP-06] `#if` / `#elif` with `defined X`, `defined(X)`, unknown ident -> `0L`,
+          char constants, signed/unsigned `long` promotion, and short-circuit
+          division-by-zero safety (`0 && (1/0)` passes).
+  [PP-07] Nested `#include` (`"..."` vs `<...>`), computed `#include MACRO`,
+          and hard cycle rejection at depth cap `64`.
+  [PP-08] `#line` remapping reflected accurately in `__FILE__`, `__LINE__`, and
+          `utility_diag` error spans.
+  [PP-09] Predefined macros (`__STDC__ == 1`, `__DATE__`, `__TIME__`) and error
+          on `#undef __LINE__` / `#define defined 1`.
+  [PP-10] Resource cap enforcement: pathological exponential macro bomb halts
+          cleanly with diagnostic error and zero OOM/UB.
+
+7.2 Phase 2 Gates (`ccc_c`)
+  [C89-01] All 32 keywords + escape sequences + adjacent string concatenation +
+           strict `pp-number` validation (`09` rejected; hex/octal/float ok).
+  [C89-02] C89 lexer hack & shadowing: `typedef int T;` vs block-scoped
+           `int T = 2; return T * x;` parsed with 100% accuracy.
+  [C89-03] Complex spiral declarators: `int (*(*fp[4])(int, const char *))(void)`
+           and abstract declarators in casts and `sizeof(...)`.
+  [C89-04] Strict C89 block rule: mixed declaration after statement rejected in
+           strict C89 mode.
+  [C89-05] Full expression precedence & associativity across all 15 levels,
+           including ternary `?:`, comma, pointer subtraction, and casts.
+  [C89-06] LP64 `struct`/`union`/bitfield layout: exact `sizeof`, `alignof`,
+           and field offsets match host x86_64 SysV ABI (`gcc`/`musl-gcc`).
+  [C89-07] Integer promotions, usual arithmetic conversions, `const` write
+           rejection, incomplete type rejection, duplicate `case` rejection.
+  [C89-08] Constant folding via `utility_expr` for `enum`, array dimensions,
+           bitfield widths, and `switch` cases.
+  [C89-09] Self-parse stress test: `ccc_pp` + `ccc_c` cleanly parses real
+           Layer 0 `arch-utils` C89 headers and `ccc_pp.c` itself with zero
+           errors.
+
+7.3 Phase 3 Gates (`ccc_xs` Upgrade)
+  [XS-01] Preamble `typedef`/`enum`/`struct` harvesting via `ccc_pp` + `ccc_c`
+          resolves custom typedefs in `.xs` function signatures accurately.
+  [XS-02] Complex C89 parameter types (`const char *`, `uint64_t`, `size_t`,
+          `utility_slice_t`, opaque `foo_ctx_t *`) emit valid Tier 3 bindings.
+  [XS-03] Generated `.c` file parses cleanly through `ccc_pp` + `ccc_c` AND
+          compiles cleanly under `gcc`/`musl-gcc -std=c89 -Wpedantic -Werror`.
+  [XS-04] Emitted `perlz_xs_module_desc_v1` matches exact ABI magic, version,
+          struct size, function count, and `BOOT:`/`CLEANUP:` lifecycle hooks.
+  [XS-05] `--static-symbol` mode emits collision-free static archive descriptors
+          for Stage-1.5 multi-module linkage.
+  [XS-06] Negative guardrails `[NEG-01]`..`[NEG-04]` from `perl5_pitfalls.txt`
+          all FAIL with exact `utility_diag` locations and non-zero exit code.
+
+7.4 Cross-Cutting Safety & Footprint Gates
+  [SAFE-01] Static `musl` build compiles with zero warnings under strict C89.
+  [SAFE-02] `-O3` + ASan + UBSan full test suite runs with zero leaks or UB.
+  [SAFE-03] `nm -u` / `ldd` confirms ZERO `libdl` and ZERO `-pthread` in
+            `libarchutils.a` / `libarchutils.so`, and `utility_tls13.c/.h`
+            checksum is unchanged.
+  [SAFE-04] `arch-utils-safe-guards.txt` (`audit-layer0`, `audit-footprint`)
+            passes 100%.
+================================================================================

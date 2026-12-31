@@ -1,0 +1,20 @@
+# Block build artifacts, compiled binaries, and staging outputs from AI context scans
+_install/
+*.o
+*.a
+*.so
+*.so.*
+*.gcda
+*.gcno
+*.profraw
+*.profdata
+*.fdata
+*.bolt
+*.zip
+*.tar.*
+*.deb
+*.rpm
+*.pkg.tar.*
+node_modules/
+dist/
+.idea/
