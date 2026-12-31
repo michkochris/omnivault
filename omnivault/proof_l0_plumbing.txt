@@ -1,0 +1,138 @@
+=== Layer 0 Gen 2b Compiler Plumbing Verification Suite ===
+[PASS] intern: init default
+[PASS] intern: seed_table 6 C89 keywords
+[PASS] intern: seeded keyword IDs valid and distinct
+[PASS] intern: cstr deduplicates against seeded keyword
+[PASS] intern: find_cstr hits existing keyword
+[PASS] intern: find_cstr misses absent symbol
+[PASS] intern: cstr_by_id returns NUL-terminated string
+[PASS] intern: get returns exact slice
+[PASS] intern: cstr_by_id rejects UTILITY_SYM_INVALID
+[PASS] intern: empty slice {NULL,0} gets non-zero ID
+[PASS] intern: empty cstr deduplicates to same canonical ID
+[PASS] intern: allocate 10240 ID tracking array
+[PASS] intern: 10,240 inserts + round-trip lookup & cstr_by_id identity
+[PASS] intern: put_capped allows existing symbol at cap
+[PASS] intern: put_capped fails closed on new symbol at max_entries
+[PASS] symtab: init heap arena
+[PASS] symtab: init interner
+[PASS] symtab: init max_depth=64 max_symbols=2048
+[PASS] symtab: init diag bag
+[PASS] symtab: pop_scope on depth 0 fails closed
+[PASS] symtab: define rejects UTILITY_SYM_INVALID
+[PASS] symtab: define global typedef foo (ORDINARY)
+[PASS] symtab: define global struct foo (TAG namespace isolated)
+[PASS] symtab: lookup foo (ORDINARY) returns TYPEDEF
+[PASS] symtab: lookup foo (TAG) returns STRUCT
+[PASS] symtab: push inner block scope (depth 1)
+[PASS] symtab: lookup_current misses outer-scope foo
+[PASS] symtab: inner int foo shadows global typedef foo
+[PASS] symtab: lookup foo in inner scope resolves to VAR
+[PASS] symtab: lookup_current hits shadowed foo in depth 1
+[PASS] symtab: duplicate foo in same scope rejected
+[PASS] symtab+diag: emit duplicate-decl diagnostic
+[PASS] symtab+diag: deterministic plain-text file:line:col format
+[PASS] symtab: pop inner block scope back to depth 0
+[PASS] symtab: global typedef foo restored cleanly after pop
+[PASS] symtab: push & shadow across depths 1..64
+[PASS] symtab: push beyond max_depth (64) fails closed
+[PASS] symtab: unwind depths 64..0 restores every level & clears bar
+[PASS] diag: init arena
+[PASS] diag: init interner
+[PASS] diag: init bag max_diags=4
+[PASS] diag: fresh bag has_errors == 0
+[PASS] diag: emit parent #include note frame
+[PASS] diag: NOTE does not set has_errors
+[PASS] diag: emit child error pointing to parent frame
+[PASS] diag: ERROR sets has_errors == 1
+[PASS] diag: parent_idx provenance chain preserved
+[PASS] diag: format_line produces exact plain-text diagnostic
+[PASS] diag: ingest utility_diag_t bridge succeeds
+[PASS] diag: ingested utility_diag_t formats deterministically
+[PASS] diag: 4th diagnostic fills max_diags=4
+[PASS] diag: max_diags truncation + suppressed_count == 5 verified
+[PASS] scan: init arena
+[PASS] scan: init sets line=1 col=1
+[PASS] scan: match_cstr advances col cleanly
+[PASS] scan: LF advances line=2 col=1
+[PASS] scan: CRLF counts as single newline (line=3 col=1)
+[PASS] scan: peek_at(1) reads 'f'
+[PASS] scan: mark/reset restores pos/line/col in O(1)
+[PASS] scan: init quoted escape input
+[PASS] scan: consume opening quote
+[PASS] scan: decode_quoted handles \n \t \$ \x41 \102 \0 and \\\n
+[PASS] scan: cursor positioned cleanly after closing quote
+[PASS] scan: raw single-quoted mode preserves backslashes and $
+[PASS] scan: unterminated quoted string fails closed and rewinds
+[PASS] scan: strict mode rejects unknown escape \q
+===========================================================
+TOTAL: 66 PASS, 0 FAIL
+=== Layer 0 Gen 2b Compiler Plumbing Verification Suite ===
+[PASS] intern: init default
+[PASS] intern: seed_table 6 C89 keywords
+[PASS] intern: seeded keyword IDs valid and distinct
+[PASS] intern: cstr deduplicates against seeded keyword
+[PASS] intern: find_cstr hits existing keyword
+[PASS] intern: find_cstr misses absent symbol
+[PASS] intern: cstr_by_id returns NUL-terminated string
+[PASS] intern: get returns exact slice
+[PASS] intern: cstr_by_id rejects UTILITY_SYM_INVALID
+[PASS] intern: empty slice {NULL,0} gets non-zero ID
+[PASS] intern: empty cstr deduplicates to same canonical ID
+[PASS] intern: allocate 10240 ID tracking array
+[PASS] intern: 10,240 inserts + round-trip lookup & cstr_by_id identity
+[PASS] intern: put_capped allows existing symbol at cap
+[PASS] intern: put_capped fails closed on new symbol at max_entries
+[PASS] symtab: init heap arena
+[PASS] symtab: init interner
+[PASS] symtab: init max_depth=64 max_symbols=2048
+[PASS] symtab: init diag bag
+[PASS] symtab: pop_scope on depth 0 fails closed
+[PASS] symtab: define rejects UTILITY_SYM_INVALID
+[PASS] symtab: define global typedef foo (ORDINARY)
+[PASS] symtab: define global struct foo (TAG namespace isolated)
+[PASS] symtab: lookup foo (ORDINARY) returns TYPEDEF
+[PASS] symtab: lookup foo (TAG) returns STRUCT
+[PASS] symtab: push inner block scope (depth 1)
+[PASS] symtab: lookup_current misses outer-scope foo
+[PASS] symtab: inner int foo shadows global typedef foo
+[PASS] symtab: lookup foo in inner scope resolves to VAR
+[PASS] symtab: lookup_current hits shadowed foo in depth 1
+[PASS] symtab: duplicate foo in same scope rejected
+[PASS] symtab+diag: emit duplicate-decl diagnostic
+[PASS] symtab+diag: deterministic plain-text file:line:col format
+[PASS] symtab: pop inner block scope back to depth 0
+[PASS] symtab: global typedef foo restored cleanly after pop
+[PASS] symtab: push & shadow across depths 1..64
+[PASS] symtab: push beyond max_depth (64) fails closed
+[PASS] symtab: unwind depths 64..0 restores every level & clears bar
+[PASS] diag: init arena
+[PASS] diag: init interner
+[PASS] diag: init bag max_diags=4
+[PASS] diag: fresh bag has_errors == 0
+[PASS] diag: emit parent #include note frame
+[PASS] diag: NOTE does not set has_errors
+[PASS] diag: emit child error pointing to parent frame
+[PASS] diag: ERROR sets has_errors == 1
+[PASS] diag: parent_idx provenance chain preserved
+[PASS] diag: format_line produces exact plain-text diagnostic
+[PASS] diag: ingest utility_diag_t bridge succeeds
+[PASS] diag: ingested utility_diag_t formats deterministically
+[PASS] diag: 4th diagnostic fills max_diags=4
+[PASS] diag: max_diags truncation + suppressed_count == 5 verified
+[PASS] scan: init arena
+[PASS] scan: init sets line=1 col=1
+[PASS] scan: match_cstr advances col cleanly
+[PASS] scan: LF advances line=2 col=1
+[PASS] scan: CRLF counts as single newline (line=3 col=1)
+[PASS] scan: peek_at(1) reads 'f'
+[PASS] scan: mark/reset restores pos/line/col in O(1)
+[PASS] scan: init quoted escape input
+[PASS] scan: consume opening quote
+[PASS] scan: decode_quoted handles \n \t \$ \x41 \102 \0 and \\\n
+[PASS] scan: cursor positioned cleanly after closing quote
+[PASS] scan: raw single-quoted mode preserves backslashes and $
+[PASS] scan: unterminated quoted string fails closed and rewinds
+[PASS] scan: strict mode rejects unknown escape \q
+===========================================================
+TOTAL: 66 PASS, 0 FAIL

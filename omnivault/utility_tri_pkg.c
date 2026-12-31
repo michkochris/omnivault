@@ -1895,27 +1895,39 @@ static const char *const g_tri_target_specs[] = {
 };
 
 static const char *const g_tri_top_tokens[] = {
-    "doctor", "deb-pkg", "rpm-pkg", "arch-pkg", "deb", "rpm", "arch",
+    "psychic-doctor", "doctor", "deb-pkg", "rpm-pkg", "arch-pkg", "deb", "rpm", "arch",
     "ar", "tar", "gzip", "xz", "zstd",
     "mkdir", "rm", "cp", "ln", "chmod", "chown", "touch",
     "md5sum", "sha256sum", "readlink",
-    "diff", "patch", "grep", "egrep", "fgrep", "expr",
+    "diff", "patch", "grep", "egrep", "fgrep", "expr", "m4", "perlz",
+    "ccc_c", "ccc_cc", "ccc_java", "ccc_fortran", "ccc_go",
+    "ccc_rust", "ccc_zig", "ccc_ada", "ccc_cobol", "ccc_xs",
     "--config=", "--root=", "--sysroot=", "--target=", "--allow-live-root",
-    "--completion-script", "--help",
+    "--completion-script", "--version", "--help",
     NULL
 };
 
 static const char *const g_tri_pkg_flags[] = {
-    "doctor",
-    "--sync", "--update", "--install", "--uninstall", "--remove",
+    "psychic-doctor", "doctor",
+    "--sync", "--update", "--install", "--upgrade", "--uninstall", "--remove",
     "--resolve-tree", "--depends",
     "--search", "--info", "--show", "--download", "--extract", "--status",
-    "sync", "update", "install", "uninstall", "remove",
+    "sync", "update", "install", "upgrade", "uninstall", "remove",
     "resolve-tree", "depends",
     "search", "info", "show", "download", "extract", "status",
     "--no-deps", "--with-deps", "--full-deps", "--strict-deps", "--max-depth=",
     "--dry-run", "--target=", "--root=", "--sysroot=",
     "--config=", "--mirror=", "--allow-live-root", "--help",
+    NULL
+};
+
+static const char *const g_ccc_flags[] = {
+    "--lex", "--parse", "--stats", "--eval", "--emit-c", "-o", "--limit=", "--help",
+    NULL
+};
+
+static const char *const g_perlz_flags[] = {
+    "-e", "-n", "-p", "-I", "--no-env", "--no-net", "-v", "--version", "-h", "--help",
     NULL
 };
 
@@ -2373,8 +2385,12 @@ utility_error_t utility_tri_pkg_complete_line_cb(
         } else if (strcmp(t, "arch-pkg") == 0) {
             active_distro = UTILITY_DISTRO_ARCH;
             has_distro_tok = 1;
-        } else if (strcmp(t, "doctor") == 0) {
+        } else if (strcmp(t, "doctor") == 0 || strcmp(t, "psychic-doctor") == 0) {
             action_kind = 3;
+        } else if (strncmp(t, "ccc_", 4) == 0) {
+            action_kind = 4;
+        } else if (strcmp(t, "perlz") == 0) {
+            action_kind = 5;
         } else if (strcmp(t, "--uninstall") == 0 || strcmp(t, "uninstall") == 0 ||
                    strcmp(t, "--remove") == 0 || strcmp(t, "remove") == 0 ||
                    strcmp(t, "--purge") == 0 || strcmp(t, "purge") == 0 ||
@@ -2508,6 +2524,12 @@ utility_error_t utility_tri_pkg_complete_line_cb(
     if (action_kind == 3) {
         ectx.allow_dash_options = 1;
         tri_emit_static_matches(&ectx, g_doctor_flags, cur_word);
+    } else if (action_kind == 4) {
+        ectx.allow_dash_options = 1;
+        tri_emit_static_matches(&ectx, g_ccc_flags, cur_word);
+    } else if (action_kind == 5) {
+        ectx.allow_dash_options = 1;
+        tri_emit_static_matches(&ectx, g_perlz_flags, cur_word);
     } else if (eff_mode == UTILITY_COMPLETE_MODE_DVF) {
         tri_emit_static_matches(&ectx, g_dvf_subcmds, cur_word);
     } else if (eff_mode == UTILITY_COMPLETE_MODE_RUNEPKG) {

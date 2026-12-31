@@ -1,0 +1,203 @@
+================================================================================
+OMNI-PERLZ IMPLEMENTATION PLAN
+Clean-Room, Multi-Threaded Micro-Perl Systems Runtime on Layer 0 `arch-utils`
+================================================================================
+File        : omni-perlz_implementation_plan.txt
+Reference   : perl5_pitfalls.txt, CPERLZ_README.md
+Foundation  : Locked Layer 0 `arch-utils` (`libarchutils.a` — pure ANSI C89)
+Standards   : Strict ANSI C89 (`-std=c89 -Wall -Wextra -Wpedantic -Werror
+              -Wshadow -Wundef`), zero <ctype.h>, zero //, zero %zu/%lld,
+              zero external libs, static `musl` rescue-safe, optional C++20 FFI
+License     : GNU General Public License v3.0 (GPLv3 — Platinum Shield)
+Date        : 2026-12-30
+================================================================================
+
+
+1. ARCHITECTURAL PLACEMENT & BOUNDARY CONTRACT
+--------------------------------------------------------------------------------
+  * Layer 0 (`libarchutils.a`) REMAINS 100% LOCKED:
+      `perlz` NEVER bloats `libarchutils.a`. It links `libarchutils.a` directly
+      and consumes Layer 0's verified engines:
+        - `utility_slice.h`     : Zero-copy slices & `utility_diag_t` spans
+        - `utility_arena.h`     : `utility_arena_t` + `utility_intern_t`
+        - `utility_lexer.h`     : Pull tokenizer + bounded mode stack
+        - `utility_expr.h`      : Compile-time constant folding
+        - `utility_regex.h`     : Linear-time Pike VM (`$0..$15`, zero ReDoS)
+        - `utility_diff.h`      : Native Myers diff & confined patch intrinsics
+        - `utility_deflate/xz/zstd` : Native compression stream intrinsics
+        - `utility_net/http_fsm/tls13` : Native HTTP & TLS 1.3 + ML-KEM-768
+        - `utility_security.h`  : Hard memory, recursion, and step bomb caps
+  * Source Ownership & Export Flow:
+      - Canonical sources live flat in `omnivault/omnivault/perlz_*.{h,c}`
+        (with optional C++20 FFI extensions in `perlz_ext_*.cc`).
+      - `export_>_perlz.sh` exports Layer 0 + `perlz_*` + `Makefile.perlz` +
+        `CPERLZ_README.md` -> `~/perlz/perlz` (and `~/perlz/README.md`).
+      - Standalone binary builds into `_install/bin/perlz` (zero symlinks).
+
+
+2. PERL 5 PITFALL COUNTERMEASURE MATRIX (ALL 11 ITEMS LOCKED FROM COMMIT #1)
+--------------------------------------------------------------------------------
+  Pitfall #1 (PL_* globals & dTHX/pTHX_ macro soup)
+    -> ZERO mutable process globals. Every VM function takes explicit
+       `perlz_thr_t *thr` (thread-local) or `const perlz_prog_t *prog` (shared).
+
+  Pitfall #2 (ithreads full interpreter cloning)
+    -> Hard two-lifetime split:
+         [A] `const perlz_prog_t` (IMMUTABLE, SHARED across all OS threads):
+             Flat `uint32_t` bytecode, constant pool, `utility_intern_t` sym
+             table, compiled `utility_regex_t` Pike VM programs. ZERO mutexes!
+         [B] `perlz_thr_t` (THREAD-LOCAL, ISOLATED, ZERO GIL):
+             Thread-local `utility_arena_t`, tagged value stack, call frames,
+             lexical variable slots, mutable `utility_regex_ctx_t`.
+
+  Pitfall #3 (15-level SV upgrade hierarchy & mutate-on-read + MAGIC chains)
+    -> Flat 24-byte `perlz_val_t` tagged union:
+         typedef struct {
+             utility_u32_t tag;   /* UNDEF, BOOL, INT, FLOAT, STR, ARR, HASH, CHAN */
+             utility_u32_t flags; /* IMMUTABLE / OWNED / BORROWED */
+             union {
+                 utility_i64_t    i;
+                 double           f;
+                 utility_slice_t  s;
+                 void            *obj;
+             } u;
+         } perlz_val_t;
+       Values are NEVER mutated on read. Zero hidden MAGIC vtable chains.
+
+  Pitfall #4 (Non-atomic SvREFCNT churn & circular leaks)
+    -> Compile-time AST/IR lives in `utility_arena_t` (O(1) bulk teardown).
+       Runtime arrays/hashes belong strictly to one `perlz_thr_t` allocator.
+       Sending values across channels deep-copies or transfers ownership cleanly
+       — zero cross-thread refcounting, zero circular leak traps.
+
+  Pitfall #5 (Pointer-chasing OP * tree & indirect op_ppaddr dispatch)
+    -> Contiguous flat `uint32_t` bytecode array + constant pool indices,
+       executed in a tight, cache-friendly C89 `switch (op)` dispatch loop.
+
+  Pitfall #6 (Entangled toke.c + BEGIN grammar mutation + indirect-object syntax)
+    -> Strict one-way compiler pipeline:
+         Source -> `utility_lexer` -> Recursive-Descent + Pratt Parser
+                -> Arena AST -> Constant Fold & Regex Precompile
+                -> Flat Bytecode -> Immutable `const perlz_prog_t`
+       No arbitrary runtime code altering grammar mid-parse; no indirect-object
+       syntax (`new Foo $x`); no prototype-driven grammar hacks.
+
+  Pitfall #7 (Backtracking regex & global $& / $` / $' penalty)
+    -> Layer 0 `utility_regex` (Thompson NFA / Pike VM, 1M step cap).
+       Compiled regex lives in `const perlz_prog_t`; `$0..$15` captures live
+       strictly in `thr->re_ctx` as zero-copy `(offset, len)` slices.
+
+  Pitfall #8 (Global punctuation variables $/ $, $\ $| $! $_)
+    -> `$_` is strictly lexical / thread-local. I/O, codecs, and networking
+       take explicit arguments—zero action-at-a-distance global state.
+
+  Pitfall #9 (Exposing internal SV/AV/HV/OP structs to XS)
+    -> Public API (`perlz.h`) exposes ONLY opaque handles (`perlz_prog_t *`,
+       `perlz_thr_t *`) and fixed-width config/result structs verified by
+       C++20 `static_assert` ABI locks in `omni_guard.h`.
+
+  Pitfall #10 (wantarray context polymorphism & silent "foo" == "bar" coercion)
+    -> Strict-by-default `my` lexical variables; explicit numeric (`==`, `<`,
+       `+`) vs. string (`eq`, `lt`, `.`) operators; fail-closed on non-numeric
+       coercion in strict mode; zero `wantarray` return-type ambiguity.
+
+  Pitfall #11 (25,000-line Configure & #ifdef explosion)
+    -> Clean, deterministic `Makefile.perlz` targeting strict ANSI C89 and
+       static `musl` on Linux, inheriting all codecs/TLS/regex from Layer 0.
+
+
+3. FLAT MODULE INVENTORY (`omnivault/omnivault/perlz_*.{h,c}`)
+--------------------------------------------------------------------------------
+  * `perlz.h`
+      Opaque public API (`perlz_compile`, `perlz_prog_destroy`, `perlz_run`,
+      `perlz_main`) + fixed-width `perlz_cfg_t` & `perlz_result_t` structs.
+  * `perlz_internal.h`
+      Private VM structs (`perlz_val_t`, `perlz_prog_t`, `perlz_thr_t`,
+      opcodes `PERLZ_OP_*`, hard bomb caps). NEVER exposed to external callers.
+  * `perlz_val.c`
+      Flat 24-byte `perlz_val_t` helpers, thread-local `perlz_arr_t` (dynamic
+      array) & `perlz_hash_t` (open-addressed string-keyed hash), string
+      concatenation/formatting into thread-local arena/pool.
+  * `perlz_parse.c`
+      Clean lexer adapter atop `utility_lexer` (handling `$var`, `@arr`, `%hash`,
+      `'...'` raw strings, `"..."` interpolated strings, `m/.../`, `s/.../.../`,
+      `#` comments) + Recursive-Descent statement parser + Pratt expression
+      parser allocating AST nodes in a temporary compile-time `utility_arena_t`.
+  * `perlz_compile.c`
+      Lowers Arena AST -> flat `uint32_t` bytecode chunks:
+        - Compile-time constant folding via `utility_expr`
+        - Pre-compiles literal `m//` & `s///` regexes via `utility_regex_compile`
+        - Resolves lexical `my` variable slots to O(1) integer stack indices
+        - Emits immutable `const perlz_prog_t` and destroys the AST arena.
+  * `perlz_vm.c`
+      Tight C89 `switch` bytecode VM loop:
+        - Explicit `perlz_thr_t *thr` + `const perlz_prog_t *prog`
+        - Hard instruction step cap (`PERLZ_MAX_STEPS`), call-depth cap
+          (`PERLZ_MAX_CALL_DEPTH = 64` for 128 KB static `musl` stacks), and
+          memory cap (`PERLZ_MAX_THR_MEM`)
+        - Core built-ins: `print`, `say`, `chomp`, `length`, `substr`, `index`,
+          `split`, `join`, `push`, `pop`, `keys`, `values`, `exists`, `delete`,
+          `=~`, `!~`, `m//`, `s///`, `$0..$15`
+        - Layer 0 intrinsics: `gzip_enc/dec`, `xz_dec`, `zstd_enc/dec`,
+          `sha256`, `diff_unified`, `http_get` (over `utility_net` + TLS 1.3).
+  * `perlz_chan.c`
+      Bounded thread-safe channels (`pthread_mutex_t` + `pthread_cond_t`) and
+      lightweight `spawn { ... }` worker threads sharing `const perlz_prog_t`
+      with isolated `perlz_thr_t` contexts (zero GIL, zero `perl_clone()`).
+  * `perlz_main.c`
+      Standalone CLI: `perlz [-e 'code'] [-Mstrict] [script.pl] [args...]`.
+
+
+4. PHASED IMPLEMENTATION ROADMAP
+--------------------------------------------------------------------------------
+  [PHASE 1] Core Value Model, Lexer Adapter, Parser & Flat Bytecode VM
+    - Implement `perlz.h`, `perlz_internal.h`, `perlz_val.c`, `perlz_parse.c`,
+      `perlz_compile.c`, `perlz_vm.c`, `perlz_main.c`.
+    - Language subset: `my $x`, integers/floats/strings, arithmetic (`+ - * / %`),
+      string ops (`.`, `eq`, `ne`, `lt`, `gt`), `if`/`elsif`/`else`/`unless`,
+      `while`/`for`, `sub` calls with lexical scopes, `print`/`say`.
+    - Exit Gate: `make test-perlz` passes under `-O3` AND `ASan/UBSan` (0 leaks).
+
+  [PHASE 2] Arrays (`@a`), Hashes (`%h`) & Layer 0 Pike VM Regex (`=~`, `m//`, `s///`)
+    - Add thread-local `@arr` & `%hash` containers (`push`, `pop`, `foreach`,
+      `keys`, `values`, `exists`, `delete`, `split`, `join`).
+    - Wire compile-time `utility_regex_compile` into `const perlz_prog_t` and
+      runtime `utility_regex_exec` into `thr->re_ctx` with `$0..$15` captures.
+    - Exit Gate: ReDoS adversarial regex test finishes in < 10 ms; ASan/UBSan clean.
+
+  [PHASE 3] First-Class Multi-Threading (`spawn` + Bounded Channels)
+    - Implement `perlz_chan.c`: `chan_new(cap)`, `chan_send`, `chan_recv`,
+      `chan_close`, `spawn(sub, args...)`, `join_all`.
+    - Verify N worker threads executing against ONE shared `const perlz_prog_t`
+      and shared compiled `utility_regex_t` with zero locks on read-only state.
+    - Exit Gate: ThreadSanitizer (`-fsanitize=thread`) reports ZERO data races!
+
+  [PHASE 4] Layer 0 Systems Intrinsics & Static `musl` Rescue Verification
+    - Expose native Layer 0 codecs (`gzip`, `xz`, `zstd`), `sha256`, `diff`,
+      and `http_get` (TLS 1.3 + ML-KEM-768) as core `perlz` intrinsics.
+    - Verify `make STATIC=1 all` (`musl-gcc -static`) produces a single
+      zero-dependency static binary in `_install/bin/perlz`.
+
+  [PHASE 5] FFI ABI Guard, `omnivault` Integration & PGO/LTO Tuning
+    - Add C++20 `static_assert` ABI checks in `test_omni_ffi_guard.cc`.
+    - Verify `audit-layer0` (`libarchutils.a` 100% untouched), `make export-all`,
+      and full `sync_and_build_all.sh` green across all 8 repositories.
+
+
+5. VERIFICATION & QUALITY GATES
+--------------------------------------------------------------------------------
+  1. Strict C89 Purity:
+       `-std=c89 -D_POSIX_C_SOURCE=200809L -D_XOPEN_SOURCE=700 -Wall -Wextra
+        -Wpedantic -Werror -Wshadow -Wundef` (zero <ctype.h>, zero //, zero %zu).
+  2. Sanitizer Matrix (`make test-perlz`):
+       - `-O3` release run
+       - `-fsanitize=address,undefined` (ASan + UBSan: 0 leaks, 0 UAF, 0 UB)
+       - `-fsanitize=thread` (TSan on multi-threaded channel + regex stress test)
+  3. Bomb-Cap Fail-Closed Tests:
+       - Infinite `while (1)` loop hits `PERLZ_MAX_STEPS` cleanly
+       - Infinite recursion hits `PERLZ_MAX_CALL_DEPTH` cleanly (128 KB stack safe)
+       - Catastrophic regex `(a+)+b` finishes in linear time via Pike VM
+  4. Layer 0 Lock Audit:
+       - `make audit-layer0` confirms `libarchutils.a` has zero external libs
+         and zero `perlz_*` symbol leakage.
+================================================================================

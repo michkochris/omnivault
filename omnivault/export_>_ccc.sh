@@ -34,6 +34,7 @@ rm -f "$TARGET_DIR"/arch-utils "$TARGET_DIR"/ccc "$TARGET_DIR"/libarchutils.a \
 l0_count=0
 for src in "$SCRIPT_DIR"/utility_*.c "$SCRIPT_DIR"/utility_*.h \
            "$SCRIPT_DIR"/arch_utils_main.c \
+           "$SCRIPT_DIR"/omni_m4.c "$SCRIPT_DIR"/omni_m4.h \
            "$SCRIPT_DIR"/arch-utils-config "$SCRIPT_DIR"/omnivault.h; do
     if [ -f "$src" ]; then
         filename="$(basename "$src")"
@@ -56,12 +57,24 @@ done
 for src in "$SCRIPT_DIR"/ztestsuite/test_layer0.c \
            "$SCRIPT_DIR"/ztestsuite/test_phase1_gen2.c \
            "$SCRIPT_DIR"/ztestsuite/test_phase2_gen2.c \
-           "$SCRIPT_DIR"/ztestsuite/test_phase3_gen2.c; do
+           "$SCRIPT_DIR"/ztestsuite/test_phase3_gen2.c \
+           "$SCRIPT_DIR"/ztestsuite/test_ccc.sh \
+           "$SCRIPT_DIR"/ztestsuite/massive_test.h \
+           "$SCRIPT_DIR"/ztestsuite/massive_test.c \
+           "$SCRIPT_DIR"/ztestsuite/massive_test.cc \
+           "$SCRIPT_DIR"/ztestsuite/massive_test.java \
+           "$SCRIPT_DIR"/ztestsuite/massive_test.f90 \
+           "$SCRIPT_DIR"/ztestsuite/massive_test.go \
+           "$SCRIPT_DIR"/ztestsuite/massive_test.rs \
+           "$SCRIPT_DIR"/ztestsuite/massive_test.zig \
+           "$SCRIPT_DIR"/ztestsuite/massive_test.adb \
+           "$SCRIPT_DIR"/ztestsuite/massive_test.cob "$SCRIPT_DIR"/ztestsuite/massive_test.xs; do
     if [ -f "$src" ]; then
         filename="$(basename "$src")"
         cp -f "$src" "$TARGET_DIR/ztestsuite/$filename"
     fi
 done
+chmod 755 "$TARGET_DIR"/ztestsuite/*.sh 2>/dev/null || true
 
 # Export flat plug-in Makefile.ccc, README, and downstream main Makefile
 if [ -f "$SCRIPT_DIR/CCC_README.md" ]; then

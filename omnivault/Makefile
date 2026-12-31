@@ -182,7 +182,7 @@ endif
 # Zero external compression dependencies (100% clean-room GPLv3 internal codecs)
 LIBS =
 
-CFLAGS   = -std=c89 -Wall -Wextra $(OPT_FLAGS) $(ARCH_FLAGS) $(PLT_FLAGS) $(ALIAS_FLAGS) $(LTO_FLAGS) $(STATIC_FLAGS) $(PGO_FLAGS) -D_GNU_SOURCE -D_XOPEN_SOURCE=700
+CFLAGS   = -std=c89 -Wall -Wextra $(OPT_FLAGS) $(ARCH_FLAGS) $(PLT_FLAGS) $(ALIAS_FLAGS) $(LTO_FLAGS) $(STATIC_FLAGS) $(PGO_FLAGS) -D_GNU_SOURCE -D_XOPEN_SOURCE=700 -DOMNIVAULT_EMBED_PERLZ
 CXXFLAGS = -std=c++20 -Wall -Wextra $(OPT_FLAGS) $(ARCH_FLAGS) $(PLT_FLAGS) $(ALIAS_FLAGS) -fno-exceptions -fno-rtti $(LTO_FLAGS) $(STATIC_FLAGS) $(PGO_FLAGS)
 LDFLAGS  = $(LTO_FLAGS) $(LDFLAGS_OPT) $(STATIC_FLAGS) $(PGO_FLAGS) $(LIBS) -pthread
 
@@ -208,10 +208,11 @@ C_SOURCES   = omni_core.c omni_cli.c omni_solaris.c omni_orbit.c omni_vanguard.c
               runepkg_config.c utility_host.c runepkg_storage.c utility_hashtable.c utility_package.c \
               runepkg_completion.c runepkg_state.c runepkg_handle.c runepkg_crypto.c runepkg_install.c runepkg_cli.c \
               util_dvf_cli.c util_dvf_auto.c util_dvf_config.c util_dvf_db.c util_dvf_fsm.c util_dvf_rpm.c \
-              omni_ipc.c omni_broker.c omni_spawn.c omni_event_loop.c \
+              omni_ipc.c omni_broker.c omni_spawn.c omni_event_loop.c omni_m4.c \
+              perlz_chan.c perlz_io.c perlz_parse.c perlz_sys.c perlz_val.c perlz_vm.c perlz_cli.c \
               omni_beacon.c omni_http_fsm.c omni_stream.c \
               utility_config.c utility_state.c utility_stream.c utility_http_fsm.c utility_net.c utility_h2.c utility_h3.c utility_deflate.c utility_xz.c utility_zstd.c utility_cpio.c \
-              utility_tri_pkg.c utility_tri_pkg_deb.c utility_tri_pkg_rpm.c utility_tri_pkg_alpm.c utility_resolver.c utility_security.c utility_slice.c utility_arena.c utility_lexer.c utility_expr.c utility_regex.c utility_diff.c utility_keccak.c utility_mlkem768.c $(TLS_DRIVER_SRC)
+              utility_tri_pkg.c utility_tri_pkg_deb.c utility_tri_pkg_rpm.c utility_tri_pkg_alpm.c utility_resolver.c utility_security.c utility_slice.c utility_arena.c utility_intern.c utility_symtab.c utility_diag.c utility_scan.c utility_lexer.c utility_expr.c utility_regex.c utility_diff.c utility_keccak.c utility_mlkem768.c $(TLS_DRIVER_SRC)
 
 # --- STANDALONE LAYER 0 ARCH-UTILS INVENTORY (PURE ANSI C89, ZERO EXTERNAL LIBS) ---
 LAYER0_LTO_OPT = $(if $(filter 1,$(LAYER0_LTO)),$(LTO_FLAGS) -ffat-lto-objects,)
@@ -220,7 +221,7 @@ LAYER0_CFLAGS  = -std=c89 -D_POSIX_C_SOURCE=200809L -D_XOPEN_SOURCE=700 -Wall -W
 LAYER0_SOURCES = utility_config.c utility_state.c utility_stream.c utility_http_fsm.c utility_net.c \
                  utility_h2.c utility_h3.c utility_cpio.c \
                  utility_tri_pkg.c utility_tri_pkg_deb.c utility_tri_pkg_rpm.c utility_tri_pkg_alpm.c utility_resolver.c utility_psychic.c \
-                 utility_security.c utility_slice.c utility_arena.c utility_lexer.c utility_expr.c utility_regex.c utility_diff.c utility_keccak.c utility_mlkem768.c $(TLS_DRIVER_SRC) \
+                 utility_security.c utility_slice.c utility_arena.c utility_intern.c utility_symtab.c utility_diag.c utility_scan.c utility_lexer.c utility_expr.c utility_regex.c utility_diff.c utility_keccak.c utility_mlkem768.c $(TLS_DRIVER_SRC) \
                  utility_digestion.c utility_defensive.c utility_host.c utility_antimatter.c \
                  utility_deflate.c utility_xz.c utility_zstd.c \
                  utility_truematter.c utility_rawmatter.c utility_neomatter.c utility_voidmatter.c \
@@ -239,8 +240,8 @@ SO_C_OBJS   = $(C_SOURCES:.c=.so.o)
 SO_CXX_OBJS = $(CXX_SOURCES:.cc=.so.o)
 
 APPLETS     = ar cat chmod chown cp dd diff doctor echctl echelond egrep expr fgrep grep \
-              gunzip gzip halt httpd init insmod kill less linuxrc ln ls md5sum mkdir modprobe \
-              more mount mv nice omniash patch ping poweroff readlink reboot rm rmmod sanitize \
+              gunzip gzip halt httpd init insmod kill less linuxrc ln ls m4 md5sum mkdir modprobe \
+              more mount mv nice omniash patch perlz ping poweroff readlink reboot rm rmmod sanitize \
               sed service sh sha256sum tar tictactoe touch tui umount unxz unzstd vi wget \
               xz xzcat zcat zstd zstdcat
 
@@ -388,10 +389,10 @@ $(LIB_DIR)/libarchutils.a: $(LAYER0_OBJS)
 
 libarchutils.a: $(LIB_DIR)/libarchutils.a
 
-$(BIN_DIR)/arch-utils: $(LIB_DIR)/libarchutils.a arch_utils_main.c
+$(BIN_DIR)/arch-utils: $(LIB_DIR)/libarchutils.a arch_utils_main.c ccc_frontend.c ccc_frontend.h omni_m4.c omni_m4.h
 	@mkdir -p $(BIN_DIR)
 	@printf "$(C_CYAN)$(C_BOLD)==> Linking standalone multi-call Layer 0 binary ($@)...$(C_RESET)\n"
-	@$(CC) $(LAYER0_CFLAGS) arch_utils_main.c $(LIB_DIR)/libarchutils.a -o $@
+	@$(CC) $(LAYER0_CFLAGS) arch_utils_main.c ccc_frontend.c omni_m4.c $(LIB_DIR)/libarchutils.a -o $@
 	@chmod 755 $@
 	@printf "$(C_GREEN)==> $@ built cleanly (STATIC=$(STATIC), zero external compression libs).$(C_RESET)\n"
 
@@ -528,6 +529,25 @@ test-psychic: $(LIB_DIR)/libarchutils.a $(TEST_DIR)/test_utility_psychic.c
 test-psychic-proof:
 	@bash $(TEST_DIR)/test_utility_psychic_proof.sh
 
+test-ccc: test-ccc-c test-ccc-cc test-ccc-java test-ccc-fortran test-ccc-go test-ccc-rust test-ccc-zig test-ccc-ada test-ccc-cobol
+
+test-ccc-c test-ccc-cc test-ccc-java test-ccc-fortran test-ccc-go test-ccc-rust test-ccc-zig test-ccc-ada test-ccc-cobol: $(BIN_DIR)/arch-utils $(TEST_DIR)/test_ccc.sh
+	@bash $(TEST_DIR)/test_ccc.sh $(BIN_DIR)/arch-utils $(patsubst test-ccc-%,%,$@)
+
+test-m4: $(LIB_DIR)/libarchutils.a omni_m4.c omni_m4.h $(TEST_DIR)/test_omni_m4.c
+	@mkdir -p $(BIN_DIR)
+	@printf "$(C_CYAN)$(C_BOLD)==> [m4 -O3] Building & running POSIX omni-m4 test suite...$(C_RESET)\n"
+	@$(CC) $(LAYER0_CFLAGS) omni_m4.c $(TEST_DIR)/test_omni_m4.c $(LIB_DIR)/libarchutils.a -o $(BIN_DIR)/test_omni_m4
+	@$(BIN_DIR)/test_omni_m4
+	@rm -f $(BIN_DIR)/test_omni_m4
+	@printf "$(C_CYAN)$(C_BOLD)==> [m4 ASan/UBSan] Building & running POSIX omni-m4 under AddressSanitizer + UBSan...$(C_RESET)\n"
+	@$(CC) -std=c89 -D_POSIX_C_SOURCE=200809L -D_XOPEN_SOURCE=700 -Wall -Wextra -Wpedantic -Werror -Wshadow -Wundef -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer -I. omni_m4.c utility_slice.c utility_arena.c utility_lexer.c utility_expr.c utility_defensive.c utility_security.c $(TEST_DIR)/test_omni_m4.c -pthread -o $(BIN_DIR)/test_omni_m4_asan
+	@$(BIN_DIR)/test_omni_m4_asan
+	@rm -f $(BIN_DIR)/test_omni_m4_asan
+
+test-perlz:
+	@$(MAKE) --no-print-directory -f Makefile.perlz test-perlz
+
 test-zstd-real: $(BIN_DIR)/arch-utils
 	@printf "$(C_CYAN)$(C_BOLD)==> Cross-testing clean-room ZSTD decoder against host zstd (-1, -3, -19)...$(C_RESET)\n"
 	@command -v zstd >/dev/null 2>&1 || { printf "$(C_RED)zstd CLI not found on host.$(C_RESET)\n"; exit 1; }
@@ -604,7 +624,7 @@ test-text-realignment-proof: $(TEST_DIR)/test_text_realignment_proof.sh $(TEST_D
 clean:
 	@printf "$(C_YELLOW)==> Cleaning all intermediate objects and any stray root executables...$(C_RESET)\n"
 	@rm -rf *.o *.so.o *.pic.o *.l0.o *.l0pic.o *.el0.o *.ech.o *.echs.o *.echtest.o \
-	        *.cccl0.o *.cccl0pic.o *.ccc.o \
+	        *.cccl0.o *.cccl0pic.o *.ccc.o *.pzl0.o *.pzl0pic.o *.pz.o \
 	        *.pfl0.o *.pf.o *.ck.o *.rl0.o *.rl0t1.o *.rl0t2.o *.rt1.o *.rt2.o \
 	        *.dvfl0.o *.dvf.o *.dvfpic.o *.test.o *.d *.gcda *.gcno .compile.stamp .tls_hybrid.mode \
 	        omnivault arch-utils echelon echelond echctl init service \
@@ -641,7 +661,8 @@ export-all:
 	@bash './export_>_ccc.sh' --force
 	@bash './export_>_echelon.sh' --force
 	@bash './export_>_pacfiend.sh' --force
+	@bash './export_>_perlz.sh' --force
 	@bash './export_>_runepkg.sh' --force
 	@bash './export_>_util_dvf.sh' --force
 
-.PHONY: FORCE all all-standalone compile binary shared standalone standalone-execs pgo pgo-binary bolt analyze clean clean-all install uninstall libarchutils.a arch-utils audit-layer0 test-layer0 test-gen2-phase1 test-gen2-phase1-proof test-gen2-phase2 test-gen2-phase2-proof test-gen2-phase3 test-gen2-phase3-proof test-gen2-phase4a test-gen2-phase4a-proof test-gen2-phase4b test-gen2-phase4b-proof test-tls13-hybrid test-rpm-v6 test-hybrid-suite test-layer0-security test-security-audit test-pkg-batch-proof test-resolver test-resolver-proof test-layer0-lockdown test-layer0-lockdown-proof test-psychic test-psychic-proof test-zstd-real echelon-init echelon-standalone test-titan-dag test-precise-failure test-text-realignment test-text-realignment-proof export-all
+.PHONY: FORCE all all-standalone compile binary shared standalone standalone-execs pgo pgo-binary bolt analyze clean clean-all install uninstall libarchutils.a arch-utils audit-layer0 test-layer0 test-gen2-phase1 test-gen2-phase1-proof test-gen2-phase2 test-gen2-phase2-proof test-gen2-phase3 test-gen2-phase3-proof test-gen2-phase4a test-gen2-phase4a-proof test-gen2-phase4b test-gen2-phase4b-proof test-tls13-hybrid test-rpm-v6 test-hybrid-suite test-layer0-security test-security-audit test-pkg-batch-proof test-resolver test-resolver-proof test-layer0-lockdown test-layer0-lockdown-proof test-psychic test-psychic-proof test-ccc test-ccc-c test-ccc-cc test-ccc-java test-ccc-fortran test-ccc-go test-ccc-rust test-ccc-zig test-ccc-ada test-ccc-cobol test-m4 test-perlz test-zstd-real echelon-init echelon-standalone test-titan-dag test-precise-failure test-text-realignment test-text-realignment-proof export-all

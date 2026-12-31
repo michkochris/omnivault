@@ -110,7 +110,7 @@ TARGET_AU    = $(BIN_DIR)/arch-utils
 TARGET_CCC   = $(BIN_DIR)/ccc
 
 .DEFAULT_GOAL := all
-.PHONY: all static shared arch-utils ccc check-purity audit-layer0 test-layer0 test-lexer test-expr clean clean-all
+.PHONY: all static shared arch-utils ccc check-purity audit-layer0 test-layer0 test-lexer test-expr test-ccc test-ccc-c test-ccc-cc test-ccc-java test-ccc-fortran test-ccc-go test-ccc-rust test-ccc-zig test-ccc-ada test-ccc-cobol test-ccc-xs clean clean-all
 
 all: check-purity static shared arch-utils ccc
 	@printf "$(C_GREEN)$(C_BOLD)==> [CCC] Clean C89 Compiler Collection & Layer 0 Staged in $(INSTALL_DIR)/ (Zero Symlinks)!$(C_RESET)\n"
@@ -148,10 +148,10 @@ $(TARGET_L0_SO): $(L0_PIC_OBJS)
 	@printf "$(C_CYAN)$(C_BOLD)==> [LINK-SO] Creating Layer 0 Shared Library ($@)...$(C_RESET)\n"
 	@$(CC) -shared $(L0_PIC_OBJS) -o $@ $(LIBS)
 
-$(TARGET_AU): arch_utils_main.c $(TARGET_L0_A) $(CCC_C_OBJS)
+$(TARGET_AU): arch_utils_main.c omni_m4.c omni_m4.h $(TARGET_L0_A) $(CCC_C_OBJS)
 	@mkdir -p $(BIN_DIR) $(INC_DIR)
 	@printf "$(C_CYAN)$(C_BOLD)==> [LINK-AU] Linking arch-utils + CCC subcommand host ($@)...$(C_RESET)\n"
-	@$(CC) $(CFLAGS) arch_utils_main.c $(CCC_C_OBJS) $(TARGET_L0_A) $(LIBS) -o $@
+	@$(CC) $(CFLAGS) arch_utils_main.c omni_m4.c $(CCC_C_OBJS) $(TARGET_L0_A) $(LIBS) -o $@
 	@chmod 755 $@
 	@cp -f utility_*.h $(INC_DIR)/ 2>/dev/null || true
 	@cp -f ccc_*.h $(INC_DIR)/ 2>/dev/null || true
@@ -205,6 +205,12 @@ test-layer0: $(TEST_DIR)/test_layer0.c $(TARGET_L0_A)
 	@$(CC) $(CFLAGS) $(TEST_DIR)/test_layer0.c $(TARGET_L0_A) $(LIBS) -o $(BIN_DIR)/test_layer0
 	@$(BIN_DIR)/test_layer0
 	@rm -f $(BIN_DIR)/test_layer0
+
+test-ccc: test-ccc-c test-ccc-cc test-ccc-java test-ccc-fortran test-ccc-go test-ccc-rust test-ccc-zig test-ccc-ada test-ccc-cobol test-ccc-xs
+
+test-ccc-c test-ccc-cc test-ccc-java test-ccc-fortran test-ccc-go test-ccc-rust test-ccc-zig test-ccc-ada test-ccc-cobol test-ccc-xs: $(TARGET_AU) ccc $(TEST_DIR)/test_ccc.sh
+	@bash $(TEST_DIR)/test_ccc.sh $(TARGET_AU) $(patsubst test-ccc-%,%,$@)
+	@if [ -x $(TARGET_CCC) ]; then bash $(TEST_DIR)/test_ccc.sh $(TARGET_CCC) $(patsubst test-ccc-%,%,$@); fi
 
 clean:
 	@printf "$(C_YELLOW)==> [CCC] Cleaning object files and stray root binaries...$(C_RESET)\n"

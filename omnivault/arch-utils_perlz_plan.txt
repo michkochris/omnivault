@@ -1,0 +1,134 @@
+================================================================================
+IMPLEMENTATION PLAN: EMBEDDING `perlz` INTO STANDALONE `arch-utils` BINARY
+================================================================================
+File    : arch-utils_perlz_plan.txt
+Target  : omnivault/omnivault (master) -> exported to ~/arch-utils/arch-utils
+Date    : 2026-12-31
+License : GPLv3 (Pure ANSI C89, Zero External Libraries)
+================================================================================
+
+1. ARCHITECTURAL BOUNDARY (THE IRON RULE)
+--------------------------------------------------------------------------------
+We keep a strict, impenetrable wall between the Layer 0 library and the
+standalone `arch-utils` rescue binary:
+
+  +----------------------------------+-----------------------------------------+
+  | Artifact                         | Contents & Guarantees                   |
+  +----------------------------------+-----------------------------------------+
+  | libarchutils.a / libarchutils.so | 100% LOCKED Layer 0 floor ONLY          |
+  |                                  | (utility_*.c). Zero perlz_* symbols,    |
+  |                                  | zero VM code, audit-layer0 clean for    |
+  |                                  | echelon PID 1, runepkg, pacfiend, ccc.  |
+  +----------------------------------+-----------------------------------------+
+  | _install/bin/arch-utils          | Layer 0 commands + psychic-doctor +     |
+  | (standalone multi-call binary)   | deb/rpm/arch-pkg + ccc_* + m4 + perlz   |
+  |                                  | (links perlz_*.aupz.o + libarchutils.a  |
+  |                                  | + -pthread; static musl ready).         |
+  +----------------------------------+-----------------------------------------+
+
+Why this is a secret weapon for bare-metal rescue & CLFS/compiler bootstrap:
+  - Pairing `m4` + `perlz` + `ccc_*` (and future `omniash` / `sh`) inside one
+    static `musl` binary eliminates host Perl/m4/sh bootstrap dependencies.
+  - `perlz` inside `arch-utils` adds only 7 compact pure-C89 translation units
+    (`perlz_val.c`, `perlz_parse.c`, `perlz_vm.c`, `perlz_chan.c`, `perlz_io.c`,
+    `perlz_sys.c`, `perlz_cli.c`), reusing the exact `libarchutils.a` codecs,
+    Pike VM regex, SHA-256, Myers diff, and TLS 1.3 already linked into the
+    binary.
+
+
+2. EXACT FILES TO MODIFY
+--------------------------------------------------------------------------------
+A. `perlz_cli.c`
+   - Update the `main()` guard at the bottom from:
+       #ifndef OMNIVAULT_EMBED_PERLZ
+     to:
+       #if !defined(OMNIVAULT_EMBED_PERLZ) && !defined(ARCH_UTILS_EMBED_PERLZ)
+   - Keep `PERLZ_API int perlz_main(int argc, char **argv);` unchanged.
+   - Zero changes to any `perlz` VM, parser, regex, channel, I/O, or sys code.
+
+B. `arch_utils_main.c`
+   - Include `"perlz_api.h"` and declare `extern int perlz_main(int argc, char **argv);`
+     (or add a clean prototype in `perlz_api.h` / `arch_utils_main.c`).
+   - Add two clean dispatch hooks matching `m4`:
+     1) Busybox/symlink multi-call invocation (`argv[0] == "perlz"`):
+          if (strcmp(prog, "perlz") == 0) {
+              return perlz_main(argc, argv);
+          }
+     2) Direct subcommand invocation (`arch-utils perlz [args...]`):
+          if (strcmp(argv[arg_idx], "perlz") == 0) {
+              return perlz_main(argc - arg_idx, argv + arg_idx);
+          }
+   - Note on `argv` pass-through: `arch_utils_main.c`'s global-opt loop stops at
+     the first non-global-opt token (`perlz`), so `arch-utils perlz -e ...`,
+     `-pe ...`, `-I ...`, `--no-env`, `--no-net`, `-v`, `-h`, and `script.pl`
+     pass straight into `perlz_main()` untouched.
+   - Update `au_print_help()` to list `perlz` cleanly alongside `m4` under
+     `Coreutils, Text & Build Tools` (or `Scripting & Build Tools: m4 | perlz`).
+
+C. `Makefile.arch-utils`
+   - Add dedicated embedded `perlz` object list (compiled ONLY for `$(TARGET_BIN)`,
+     NEVER added to `STD_OBJS`, `PIC_OBJS`, `$(TARGET_A)`, or `$(TARGET_SO)`):
+       PERLZ_EMBED_SRCS = perlz_val.c perlz_parse.c perlz_vm.c perlz_chan.c \
+                          perlz_io.c perlz_sys.c perlz_cli.c
+       PERLZ_EMBED_OBJS = $(PERLZ_EMBED_SRCS:.c=.aupz.o)
+   - Pattern rule for `%.aupz.o: %.c`:
+       @$(CC) $(CFLAGS) -DARCH_UTILS_EMBED_PERLZ -c $< -o $@
+   - Update `$(TARGET_BIN)` rule to depend on and link `$(PERLZ_EMBED_OBJS)`:
+       $(TARGET_BIN): arch_utils_main.c ccc_frontend.c ccc_frontend.h \
+                      omni_m4.c omni_m4.h $(PERLZ_EMBED_OBJS) $(TARGET_A)
+   - Update `check-purity` to also scan `perlz_*.c perlz_*.h` for forbidden
+     external headers (`stdbool|zlib|lzma|zstd|pcre`).
+   - Update `clean` to remove `*.aupz.o`.
+   - Add `test-arch-utils-perlz` target verifying live `arch-utils perlz`
+     execution (`-e`, `-pe`, `spawn`/`chan`, Pike VM regex, virtual
+     `Digest::SHA`/`Compress::Zstd`, `-I`, `PERLZ_PATH`, `--no-env`, `--no-net`,
+     `--version`, `--help`) on both dynamic and `STATIC=1` (`make musl-all`)
+     builds.
+
+D. `export_>_arch-utils.sh`
+   - Add `perlz_*.c`, `perlz_api.h`, `perlz_internal.h` to the exported source
+     loop so standalone `~/arch-utils/arch-utils` is 100% self-contained.
+   - Keep `libarchutils.a` / `libarchutils.so` export contract untouched.
+
+E. Docs & Usage Graphics (Sync)
+   - Update `~/arch-utils/docs/arch-utils-usage-logo.svg` to include `perlz`
+     beside `m4` (exact 1-to-1 match with `arch-utils --help`).
+   - Update `~/arch-utils/README.md` (and sync to `CARCH_UTILS_README.md`) to
+     show `arch-utils perlz` usage examples (e.g. `arch-utils perlz -e`,
+     `arch-utils perlz script.pl`).
+
+
+3. VERIFICATION GATES (ALL MUST PASS BEFORE SIGN-OFF)
+--------------------------------------------------------------------------------
+Gate 1 — Layer 0 Library Purity (CRITICAL):
+  - `make -f Makefile.arch-utils audit-layer0` PASSES.
+  - `nm -g --defined-only _install/lib/libarchutils.a | grep perlz_` returns
+    ZERO matches (proves zero `perlz_*` leakage into `libarchutils.a`).
+  - `utility_tls13*` and all Gen 2 `.l0.o` units stay 100% untouched.
+
+Gate 2 — Strict ANSI C89 & Dual TLS Build:
+  - `make -f Makefile.arch-utils all` (TLS_HYBRID=0) compiles cleanly with
+    `-std=c89 -Wall -Wextra -Wpedantic -Werror -Wshadow -Wundef`.
+  - `make -f Makefile.arch-utils TLS_HYBRID=1 all` compiles and runs
+    `arch-utils perlz -e 'use Digest::SHA qw(sha256_hex); say sha256_hex("ok");'`
+    cleanly.
+
+Gate 3 — Static musl 128 KB Stack Proof (`make musl-all`):
+  - `make -f Makefile.arch-utils musl-all && make -f Makefile.arch-utils strip`
+    produces a statically linked, stripped ELF64 `_install/bin/arch-utils`.
+  - Run `arch-utils perlz` live inside that static musl binary:
+      * `-e` arithmetic & string interpolation
+      * `-pe` stream filtering with `next` / `last` / `s///g`
+      * 4-worker `spawn` + bounded `chan` + Pike VM regex + `gzip`/`zstd`/`sha256`
+      * Virtual `Digest::SHA` & `Compress::Zstd`
+      * `-I` / `PERLZ_PATH` / `--no-env` / `--no-net`
+      * `arch-utils perlz --version` and `arch-utils perlz --help`
+
+Gate 4 — Standalone Export & Full Multi-Repo Regression:
+  - Run `make export-all` in `omnivault/omnivault`.
+  - Verify standalone `~/arch-utils/arch-utils` builds cleanly with both
+    `make all` and `make musl-all`, and passes `make test-arch-utils-perlz`
+    + `make audit-layer0`.
+  - Confirm `omnivault`, `perlz`, `ccc`, `echelon`, `runepkg`, `pacfiend`,
+    and `util_dvf` have zero regressions (`sync_and_build_all.sh`).
+================================================================================

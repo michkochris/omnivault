@@ -19,6 +19,7 @@ C_RED     = \033[1;31m
 TOOLCHAIN  ?= auto
 STATIC     ?= 0
 TLS_HYBRID ?= 0
+STRIP      ?= strip
 PREFIX     ?= /usr/local
 DESTDIR    ?=
 ETCDIR     ?= /etc
@@ -69,11 +70,15 @@ else
   STATIC_FLAGS :=
 endif
 
-CFLAGS   = -std=c89 -D_POSIX_C_SOURCE=200809L -D_XOPEN_SOURCE=700 \
-           -Wall -Wextra -Wpedantic -Werror -Wshadow -Wundef \
-           -O3 -DNDEBUG -I. $(STATIC_FLAGS)
-SO_FLAGS = -fPIC -fvisibility=hidden
-LIBS     = -pthread $(STATIC_FLAGS)
+CFLAGS     = -std=c89 -D_POSIX_C_SOURCE=200809L -D_XOPEN_SOURCE=700 \
+             -Wall -Wextra -Wpedantic -Werror -Wshadow -Wundef \
+             -O3 -DNDEBUG -I. $(STATIC_FLAGS)
+SO_FLAGS   = -fPIC -fvisibility=hidden
+LIBS       = $(STATIC_FLAGS)
+BIN_LIBS   = -pthread -Wl,--gc-sections $(STATIC_FLAGS)
+FOOTPRINT_REPORT       = arch-utils_footprint_report.txt
+MAX_TOTAL_DATA_BSS     = 65536
+MAX_PERLZ_OBJ_DATA_BSS = 4096
 
 # --- DEDICATED STAGING DIRECTORY (_install/) ---
 INSTALL_DIR = _install
@@ -89,19 +94,35 @@ C_SOURCES   = $(filter-out arch_utils_main.c utility_md5sums.c $(TLS_EXCLUDE), $
 STD_OBJS  = $(C_SOURCES:.c=.l0.o)
 PIC_OBJS  = $(C_SOURCES:.c=.l0pic.o)
 
+# Embedded perlz runtime objects (linked ONLY into $(TARGET_BIN), NEVER into libarchutils.a/.so)
+PERLZ_EMBED_SRCS = perlz_val.c perlz_parse.c perlz_vm.c perlz_chan.c \
+                   perlz_io.c perlz_sys.c perlz_cli.c
+PERLZ_EMBED_OBJS = $(PERLZ_EMBED_SRCS:.c=.aupz.o)
+
 TARGET_BIN = $(BIN_DIR)/arch-utils
 TARGET_A   = $(LIB_DIR)/libarchutils.a
 TARGET_SO  = $(LIB_DIR)/libarchutils.so
 
 .DEFAULT_GOAL := all
-.PHONY: all shared static binary arch-utils check-purity audit-layer0 test-layer0 test-gen2-phase1 test-gen2-phase1-proof test-gen2-phase2 test-gen2-phase2-proof test-gen2-phase3 test-gen2-phase3-proof test-gen2-phase4a test-gen2-phase4a-proof test-gen2-phase4b test-gen2-phase4b-proof test-tls13-hybrid test-rpm-v6 test-hybrid-suite test-layer0-security test-security-audit test-pkg-batch-proof test-resolver test-resolver-proof test-layer0-lockdown test-layer0-lockdown-proof test-psychic test-psychic-proof test-zstd-real clean clean-all install uninstall
+.PHONY: all musl-all shared static binary arch-utils strip check-purity audit-layer0 audit-footprint test-layer0 test-layer0-plumbing test-gen2-phase1 test-gen2-phase1-proof test-gen2-phase2 test-gen2-phase2-proof test-gen2-phase3 test-gen2-phase3-proof test-gen2-phase4a test-gen2-phase4a-proof test-gen2-phase4b test-gen2-phase4b-proof test-tls13-hybrid test-rpm-v6 test-hybrid-suite test-layer0-security test-security-audit test-pkg-batch-proof test-resolver test-resolver-proof test-layer0-lockdown test-layer0-lockdown-proof test-psychic test-psychic-proof test-ccc test-ccc-c test-ccc-cc test-ccc-java test-ccc-fortran test-ccc-go test-ccc-rust test-ccc-zig test-ccc-ada test-ccc-cobol test-ccc-xs test-m4 test-arch-utils-perlz test-zstd-real clean clean-all install uninstall
 
 all: check-purity static shared binary
 	@printf "$(C_GREEN)$(C_BOLD)==> [Arch-Utils] Pure C89 Suite Built & Staged in $(INSTALL_DIR)/ (Zero Symlinks)!$(C_RESET)\n"
 
+musl-all:
+	@$(MAKE) --no-print-directory -f $(firstword $(MAKEFILE_LIST)) clean >/dev/null
+	@$(MAKE) --no-print-directory -f $(firstword $(MAKEFILE_LIST)) STATIC=1 check-purity static binary
+	@printf "$(C_GREEN)$(C_BOLD)==> [Arch-Utils] Static musl Binary & Static Library Staged in $(INSTALL_DIR)/ (Zero Symlinks)!$(C_RESET)\n"
+
+strip:
+	@printf "$(C_CYAN)$(C_BOLD)==> [Arch-Utils] Stripping staged binaries and shared libraries in $(INSTALL_DIR)/...$(C_RESET)\n"
+	@if [ -f $(TARGET_BIN) ]; then $(STRIP) --strip-unneeded $(TARGET_BIN); fi
+	@if [ -f $(TARGET_SO) ]; then $(STRIP) --strip-unneeded $(TARGET_SO); fi
+	@printf "$(C_GREEN)$(C_BOLD)==> [Arch-Utils] Stripped $(INSTALL_DIR)/ cleanly.$(C_RESET)\n"
+
 check-purity:
 	@printf "$(C_AZURE)$(C_BOLD)==> [Arch-Utils] Verifying Zero External Library Header Purity Contract...$(C_RESET)\n"
-	@if grep -rnE '#include *[<"](stdbool|zlib|lzma|zstd)\.h[">]' utility_*.c utility_*.h arch_utils_main.c 2>/dev/null; then \
+	@if grep -rnE '#include *[<"](stdbool|zlib|lzma|zstd|pcre)\.h[">]' utility_*.c utility_*.h arch_utils_main.c perlz_*.c perlz_*.h 2>/dev/null; then \
 		printf "$(C_RED)$(C_BOLD)ERROR: Forbidden external library headers detected in arch-utils!$(C_RESET)\n"; exit 1; \
 	fi
 
@@ -113,6 +134,10 @@ check-purity:
 	@printf "$(C_BLUE)  [CC-PIC] $(C_SKY)%-30s$(C_RESET)\n" "$<"
 	@$(CC) $(CFLAGS) $(SO_FLAGS) -c $< -o $@
 
+%.aupz.o: %.c perlz_api.h perlz_internal.h
+	@printf "$(C_CYAN)  [PERLZ]  $(C_SKY)%-30s$(C_RESET)\n" "$<"
+	@$(CC) $(CFLAGS) -ffunction-sections -fdata-sections -pthread -DARCH_UTILS_EMBED_PERLZ -c $< -o $@
+
 $(TARGET_A): $(STD_OBJS)
 	@mkdir -p $(LIB_DIR)
 	@printf "$(C_CYAN)$(C_BOLD)==> [LINK-AR] Creating Static Library ($@, TLS_HYBRID=$(TLS_HYBRID))...$(C_RESET)\n"
@@ -122,14 +147,16 @@ $(TARGET_A): $(STD_OBJS)
 $(TARGET_SO): $(PIC_OBJS)
 	@mkdir -p $(LIB_DIR)
 	@printf "$(C_CYAN)$(C_BOLD)==> [LINK-SO] Creating Shared Library ($@)...$(C_RESET)\n"
-	@$(CC) -shared $(PIC_OBJS) -o $@ $(LIBS)
+	@$(CC) -shared $(PIC_OBJS) -o $@
 
-$(TARGET_BIN): arch_utils_main.c $(TARGET_A)
+$(TARGET_BIN): arch_utils_main.c ccc_frontend.c ccc_frontend.h ccc_xs.c ccc_xs.h omni_m4.c omni_m4.h $(PERLZ_EMBED_OBJS) $(TARGET_A)
 	@mkdir -p $(BIN_DIR) $(INC_DIR)
 	@printf "$(C_CYAN)$(C_BOLD)==> [LINK-BIN] Linking Standalone arch-utils Executable ($@)...$(C_RESET)\n"
-	@$(CC) $(CFLAGS) arch_utils_main.c $(TARGET_A) $(LIBS) -o $@
+	@$(CC) $(CFLAGS) -ffunction-sections -fdata-sections -DARCH_UTILS_EMBED_PERLZ arch_utils_main.c ccc_frontend.c ccc_xs.c omni_m4.c $(PERLZ_EMBED_OBJS) $(TARGET_A) $(BIN_LIBS) -o $@
 	@chmod 755 $@
 	@cp -f utility_*.h $(INC_DIR)/ 2>/dev/null || true
+	@cp -f ccc_frontend.h ccc_xs.h $(INC_DIR)/ 2>/dev/null || true
+	@cp -f omni_m4.h $(INC_DIR)/ 2>/dev/null || true
 	@if [ -f omnivault.h ]; then cp -f omnivault.h $(INC_DIR)/omnivault.h; fi
 
 static: $(TARGET_A)
@@ -148,6 +175,61 @@ audit-layer0: $(TARGET_A)
 	@rm -f /tmp/.au_def.txt /tmp/.au_undef.txt /tmp/.au_ext.txt
 	@printf "$(C_GREEN)$(C_BOLD)==> AUDIT PASSED: Zero external compression libs, zero extern global leaks!$(C_RESET)\n"
 
+audit-footprint: $(TARGET_BIN) $(TARGET_A) $(TARGET_SO)
+	@printf "$(C_CYAN)$(C_BOLD)==> [AUDIT] Generating $(FOOTPRINT_REPORT)...$(C_RESET)\n"
+	@{ \
+	  echo "================================================================"; \
+	  echo "ARCH-UTILS FOOTPRINT & LEAKAGE REPORT"; \
+	  echo "================================================================"; \
+	  echo ""; \
+	  echo "[1] Binary File Size & ELF Sections ($(TARGET_BIN)):"; \
+	  ls -lh $(TARGET_BIN); \
+	  size $(TARGET_BIN); \
+	  echo ""; \
+	  echo "[2] Per-Unit perlz Object Breakdown (perlz_*.aupz.o):"; \
+	  size $(PERLZ_EMBED_OBJS); \
+	  echo ""; \
+	  echo "[3] Top 15 Largest Writable Data/BSS Symbols (perlz_*.aupz.o):"; \
+	  nm --radix=d --size-sort -r $(PERLZ_EMBED_OBJS) 2>/dev/null \
+	    | awk '$$2 ~ /^[BbDdGgSs]$$/ { print }' | head -n 15; \
+	  echo ""; \
+	  echo "[4] Top 15 Largest Code/Rodata Symbols (perlz_*.aupz.o):"; \
+	  nm --radix=d --size-sort -r $(PERLZ_EMBED_OBJS) 2>/dev/null \
+	    | awk '$$2 ~ /^[TtRr]$$/ { print }' | head -n 15; \
+	  echo ""; \
+	  echo "[5] Duplicate Static Data/Rodata Symbol Check (>=256B across perlz):"; \
+	  nm --radix=d --size-sort $(PERLZ_EMBED_OBJS) 2>/dev/null \
+	    | awk '$$2 ~ /^[rRdDbB]$$/ && ($$1 + 0) >= 256 { cnt[$$3]++ } \
+	           END { found=0; for (k in cnt) if (cnt[k] > 1) { \
+	                   print "  DUPLICATE: " k " (" cnt[k] " copies)"; found=1 } \
+	                 if (!found) print "  PASS: zero duplicated tables (>=256B)" }'; \
+	  echo ""; \
+	  echo "[6] Layer 0 Boundary Check:"; \
+	  a_leaks=$$(nm -g --defined-only $(TARGET_A) | grep -c ' perlz_' || true); \
+	  so_leaks=$$(nm -g --defined-only $(TARGET_SO) | grep -c ' perlz_' || true); \
+	  pt_leaks=$$(readelf -d $(TARGET_SO) | grep -c 'pthread' || true); \
+	  echo "  libarchutils.a  perlz_* symbols : $$a_leaks"; \
+	  echo "  libarchutils.so perlz_* symbols : $$so_leaks"; \
+	  echo "  libarchutils.so pthread NEEDED  : $$pt_leaks"; \
+	} > $(FOOTPRINT_REPORT)
+	@cat $(FOOTPRINT_REPORT)
+	@tot_db=$$(size $(TARGET_BIN) | awk 'NR==2 { print $$2 + $$3 }'); \
+	 if [ "$$tot_db" -gt "$(MAX_TOTAL_DATA_BSS)" ]; then \
+	   printf "$(C_RED)[FAIL] $(TARGET_BIN) data+bss=%s exceeds canary $(MAX_TOTAL_DATA_BSS)!$(C_RESET)\n" "$$tot_db"; \
+	   exit 1; \
+	 fi
+	@for obj in $(PERLZ_EMBED_OBJS); do \
+	   obj_db=$$(size "$$obj" | awk 'NR==2 { print $$2 + $$3 }'); \
+	   if [ "$$obj_db" -gt "$(MAX_PERLZ_OBJ_DATA_BSS)" ]; then \
+	     printf "$(C_RED)[FAIL] %s data+bss=%s exceeds canary $(MAX_PERLZ_OBJ_DATA_BSS)!$(C_RESET)\n" "$$obj" "$$obj_db"; \
+	     exit 1; \
+	   fi; \
+	 done
+	@test $$(nm -g --defined-only $(TARGET_A) | grep -c ' perlz_' || true) -eq 0
+	@test $$(nm -g --defined-only $(TARGET_SO) | grep -c ' perlz_' || true) -eq 0
+	@test $$(readelf -d $(TARGET_SO) | grep -c 'pthread' || true) -eq 0
+	@printf "$(C_GREEN)$(C_BOLD)==> [PASS] audit-footprint green.$(C_RESET)\n"
+
 test-layer0: $(TEST_DIR)/test_layer0.c $(TARGET_A)
 	@mkdir -p $(BIN_DIR)
 	@printf "$(C_CYAN)$(C_BOLD)==> Building & running Layer 0 standalone test suite...$(C_RESET)\n"
@@ -155,6 +237,18 @@ test-layer0: $(TEST_DIR)/test_layer0.c $(TARGET_A)
 	@$(BIN_DIR)/test_layer0
 	@rm -f $(BIN_DIR)/test_layer0
 	@printf "$(C_GREEN)$(C_BOLD)ALL LAYER 0 ARCH-UTILS TESTS PASSED!$(C_RESET)\n"
+
+test-layer0-plumbing: $(TEST_DIR)/test_utility_compiler_plumbing.c $(TARGET_A)
+	@mkdir -p $(BIN_DIR)
+	@printf "$(C_CYAN)$(C_BOLD)==> [Gen 2b -O3] Running Layer 0 compiler plumbing suite (intern/symtab/diag)...$(C_RESET)\n"
+	@$(CC) $(CFLAGS) $(TEST_DIR)/test_utility_compiler_plumbing.c $(TARGET_A) $(LIBS) -o $(BIN_DIR)/test_l0_plumbing
+	@$(BIN_DIR)/test_l0_plumbing | tee proof_l0_plumbing.txt
+	@rm -f $(BIN_DIR)/test_l0_plumbing
+	@printf "$(C_CYAN)$(C_BOLD)==> [Gen 2b ASan/UBSan] Running Layer 0 compiler plumbing under sanitizers...$(C_RESET)\n"
+	@$(CC) -std=c89 -D_POSIX_C_SOURCE=200809L -D_XOPEN_SOURCE=700 -Wall -Wextra -Wpedantic -Werror -Wshadow -Wundef -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer -I. utility_slice.c utility_arena.c utility_intern.c utility_symtab.c utility_diag.c utility_scan.c utility_security.c $(TEST_DIR)/test_utility_compiler_plumbing.c -o $(BIN_DIR)/test_l0_plumbing_asan
+	@$(BIN_DIR)/test_l0_plumbing_asan >> proof_l0_plumbing.txt
+	@rm -f $(BIN_DIR)/test_l0_plumbing_asan
+	@printf "$(C_GREEN)$(C_BOLD)==> GEN 2b COMPILER PLUMBING PASSED (-O3 + ASan/UBSan -> proof_l0_plumbing.txt)!$(C_RESET)\n"
 
 test-gen2-phase1: $(TEST_DIR)/test_phase1_gen2.c $(TARGET_A)
 	@mkdir -p $(BIN_DIR)
@@ -280,6 +374,46 @@ test-psychic: $(TEST_DIR)/test_utility_psychic.c $(TARGET_A)
 test-psychic-proof:
 	@bash $(TEST_DIR)/test_utility_psychic_proof.sh
 
+test-ccc: test-ccc-c test-ccc-cc test-ccc-java test-ccc-fortran test-ccc-go test-ccc-rust test-ccc-zig test-ccc-ada test-ccc-cobol test-ccc-xs
+
+test-ccc-c test-ccc-cc test-ccc-java test-ccc-fortran test-ccc-go test-ccc-rust test-ccc-zig test-ccc-ada test-ccc-cobol test-ccc-xs: $(TARGET_BIN) $(TEST_DIR)/test_ccc.sh
+	@bash $(TEST_DIR)/test_ccc.sh $(TARGET_BIN) $(patsubst test-ccc-%,%,$@)
+
+test-m4: $(TARGET_A) omni_m4.c omni_m4.h $(TEST_DIR)/test_omni_m4.c
+	@mkdir -p $(BIN_DIR)
+	@printf "$(C_CYAN)$(C_BOLD)==> [m4 -O3] Building & running POSIX omni-m4 test suite...$(C_RESET)\n"
+	@$(CC) $(CFLAGS) omni_m4.c $(TEST_DIR)/test_omni_m4.c $(TARGET_A) $(LIBS) -o $(BIN_DIR)/test_omni_m4
+	@$(BIN_DIR)/test_omni_m4
+	@rm -f $(BIN_DIR)/test_omni_m4
+
+test-arch-utils-perlz: $(TARGET_BIN)
+	@printf "$(C_CYAN)$(C_BOLD)==> [arch-utils perlz] Running embedded perlz multi-call & concurrency proofs...$(C_RESET)\n"
+	@OUT=$$($(TARGET_BIN) perlz -e 'say 6 * 7;'); \
+	 if [ "$$OUT" != "42" ]; then printf "$(C_RED)FAIL: -e returned [%s]$(C_RESET)\n" "$$OUT"; exit 1; fi
+	@OUT_PE=$$(printf '# skip\nalpha foo\nSTOP\nnever\n' | $(TARGET_BIN) perlz -pe 'next if m/^#/; last if m/^STOP/; s/foo/BAR/g'); \
+	 if [ "$$OUT_PE" != "alpha BAR" ]; then printf "$(C_RED)FAIL: -pe returned [%s]$(C_RESET)\n" "$$OUT_PE"; exit 1; fi
+	@OUT_VM=$$($(TARGET_BIN) perlz -e 'use Digest::SHA qw(sha256_hex); use Compress::Zstd qw(zstd_compress zstd_decompress); my $$s="au_secret_weapon"; say (zstd_decompress(zstd_compress($$s)) eq $$s), ":", length(sha256_hex($$s));'); \
+	 if [ "$$OUT_VM" != "1:64" ]; then printf "$(C_RED)FAIL: virtual modules returned [%s]$(C_RESET)\n" "$$OUT_VM"; exit 1; fi
+	@OUT_MT=$$($(TARGET_BIN) perlz -e 'sub w($$in,$$out){ while(1){ my $$s=chan_recv($$in); if(!defined($$s)){last;} if($$s =~ /n=(\d+)/){ chan_send($$out,$$1); } } } my $$i=chan(4); my $$o=chan(16); spawn w($$i,$$o); spawn w($$i,$$o); spawn w($$i,$$o); spawn w($$i,$$o); chan_send($$i,"n=10"); chan_send($$i,"n=20"); chan_send($$i,"n=30"); chan_send($$i,"n=40"); chan_close($$i); join_all(); chan_close($$o); my $$sum=0; while(1){ my $$v=chan_recv($$o); if(!defined($$v)){last;} $$sum += $$v; } say $$sum;'); \
+	 if [ "$$OUT_MT" != "100" ]; then printf "$(C_RED)FAIL: 4-worker spawn+regex returned [%s]$(C_RESET)\n" "$$OUT_MT"; exit 1; fi
+	@mkdir -p /tmp/.au_pz_inc
+	@printf 'package AuMod; use Exporter "import"; our @EXPORT = qw(au_ok); sub au_ok() { return "AU_PERLZ_OK"; } 1;\n' > /tmp/.au_pz_inc/AuMod.pm
+	@OUT_ENV=$$(PERLZ_PATH=":/tmp/.au_pz_inc::" $(TARGET_BIN) perlz -e 'use AuMod; say au_ok();'); \
+	 if [ "$$OUT_ENV" != "AU_PERLZ_OK" ]; then rm -rf /tmp/.au_pz_inc; printf "$(C_RED)FAIL: PERLZ_PATH returned [%s]$(C_RESET)\n" "$$OUT_ENV"; exit 1; fi
+	@if PERLZ_PATH="/tmp/.au_pz_inc" $(TARGET_BIN) perlz --no-env -e 'use AuMod; say au_ok();' >/dev/null 2>&1; then \
+	   rm -rf /tmp/.au_pz_inc; printf "$(C_RED)FAIL: --no-env did not block PERLZ_PATH$(C_RESET)\n"; exit 1; \
+	 fi
+	@rm -rf /tmp/.au_pz_inc
+	@mkdir -p /tmp/.au_sym_dir
+	@ln -sf "$$(pwd)/$(TARGET_BIN)" /tmp/.au_sym_dir/perlz
+	@OUT_SYM_V=$$(/tmp/.au_sym_dir/perlz --version | grep -c 'perlz_v1'); \
+	 OUT_SYM_E=$$(/tmp/.au_sym_dir/perlz -e 'say "symlink ok";'); \
+	 rm -rf /tmp/.au_sym_dir; \
+	 if [ "$$OUT_SYM_V" -lt 1 ] || [ "$$OUT_SYM_E" != "symlink ok" ]; then \
+	   printf "$(C_RED)FAIL: symlink dispatch check failed (v=%s e=%s)$(C_RESET)\n" "$$OUT_SYM_V" "$$OUT_SYM_E"; exit 1; \
+	 fi
+	@printf "$(C_GREEN)$(C_BOLD)==> [arch-utils perlz] ALL EMBEDDED PERLZ PROOFS PASSED (subcmd + 4-worker + virtual mods + PERLZ_PATH + symlink)!$(C_RESET)\n"
+
 test-zstd-real: $(TARGET_BIN)
 	@printf "$(C_CYAN)$(C_BOLD)==> Cross-testing clean-room ZSTD decoder against host zstd (-1, -3, -19)...$(C_RESET)\n"
 	@command -v zstd >/dev/null 2>&1 || { printf "$(C_RED)zstd CLI not found on host.$(C_RESET)\n"; exit 1; }
@@ -297,7 +431,7 @@ test-zstd-real: $(TARGET_BIN)
 
 clean:
 	@printf "$(C_YELLOW)==> [Arch-Utils] Cleaning object files and stray root binaries...$(C_RESET)\n"
-	@rm -f *.o *.l0.o *.l0pic.o *.pic.o *.d *.gcda *.gcno \
+	@rm -f *.o *.l0.o *.l0pic.o *.aupz.o *.pic.o *.d *.gcda *.gcno \
 	       arch-utils test_layer0 test_phase1_gen2 test_phase2_gen2 test_phase3_gen2 test_phase4a_gen2 test_phase4b_gen2 test_utility_resolver test_layer0_lockdown test_utility_psychic test_tls13_hybrid test_rpm_v6 test_layer0_security test_pkg_vercmp_ux libarchutils.a libarchutils.so *.exe
 
 clean-all: clean

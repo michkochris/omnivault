@@ -1,0 +1,174 @@
+================================================================================
+IMPLEMENTATION PLAN: `ccc_xs` — CLEAN-ROOM `.xs` FRONTEND & `perlz` TIER 3
+BINDING GENERATOR (C89 `xsubpp` REPLACEMENT)
+================================================================================
+File    : ccc_xs_implementation_plan.txt
+Target  : omnivault/omnivault (master) -> exported to ~/arch-utils & ~/ccc
+Date    : 2026-12-31
+License : GPLv3 (Pure ANSI C89, Zero External Libraries, Static musl Safe)
+================================================================================
+
+1. ARCHITECTURAL VISION & IRON RULES
+--------------------------------------------------------------------------------
+`ccc_xs` is the 10th CCC language frontend (`CCC_LANG_XS = 9`) and the first
+real compiler consumer of Layer 0 Gen 2b (`utility_intern`, `utility_symtab`,
+`utility_diag`, `utility_scan`).
+
+What `ccc_xs` IS:
+  - A clean-room `.xs` lexer, parser, validator, and ANSI C89 code generator
+    (replacing Perl 5's `xsubpp`) that compiles `.xs` C-extension interface files
+    into safe, opaque, zero-GIL C89 wrapper modules targeting `perlz_api.h`
+    Tier 3 (`perlz_prog_register_fn` + `perlz_call_*`).
+  - Zero runtime VM coupling: `ccc_xs` only emits C89 source code that includes
+    `"perlz_api.h"`. Neither `libarchutils.a` nor `ccc` ever links `libperlz.a`
+    or `-pthread`.
+
+What `ccc_xs` PERMANENTLY REFUSES (Perl 5 Pitfall #9 Guardrail):
+  - Legacy Perl 5 binary XS internals (`SV*`, `AV*`, `HV*`, `dTHX`, `pTHX`,
+    `aTHX`, `SvREFCNT`, `MAGIC`, `ST(n)`, `XSRETURN`, `PPCODE:`).
+  - Encountering any legacy Perl 5 XS token emits a pinpointed `file:line:col`
+    diagnostic via `utility_diag_bag_t` explaining why it is rejected and how
+    to express it cleanly in `perlz_api.h` Tier 3.
+
+Safeguards Enforced:
+  - Pure ANSI C89 (`-std=c89 -Wall -Wextra -Wpedantic -Werror -Wshadow -Wundef`).
+  - Zero `<ctype.h>`, zero `//`, zero `%zu`/`%lld`, zero hidden static buffers
+    (Safeguard Rule 1 — `audit-footprint` clean).
+  - Dedicated modular translation unit (`ccc_xs.h` / `ccc_xs.c`, Safeguard
+    Rule 4) rather than bloating `ccc_frontend.c`.
+  - Frozen Layer 0 files untouched (`utility_tls13*`, `utility_lexer*`,
+    `utility_expr*`, `utility_regex*`, `utility_diff*`, `perlz_*`).
+
+
+2. SUPPORTED `.xs` GRAMMAR (PHASE 1 — `perlz` TIER 3 DIALECT)
+--------------------------------------------------------------------------------
+A. C Preamble (before the first `MODULE =` directive):
+   - Passed through verbatim to the generated C89 file (`#include`, `static`
+     C89 helper functions, `#define` constants).
+   - Scanned with `utility_lexer` so `#include` / `#define` / helper functions
+     appear in `--parse` AST summaries.
+
+B. Module / Package Directive:
+   - `MODULE = <ModName>  PACKAGE = <PkgName>  [PREFIX = <pfx>]`
+   - Optional `PROTOTYPES: DISABLE` / `PROTOTYPES: ENABLE` (accepted cleanly).
+   - Supports multiple `PACKAGE =` sections inside one `.xs` file, tracked via
+     `utility_symtab_t` scope push/pop so duplicate XSUB names in the SAME
+     package fail closed cleanly while distinct packages may share names.
+
+C. XSUB Declarations:
+   <ret_type>
+   <xsub_name>(<param_list>)
+       [PREINIT:
+           <c89_decls>]
+       [CODE:
+           <c89_body>]
+       [OUTPUT:
+           RETVAL]
+
+   Supported ABI types (mapped 1-to-1 onto `perlz_api.h` Tier 3):
+     +-------------------------+----------------------------------------------+
+     | .xs Type                | perlz_api.h Tier 3 Mapping                   |
+     +-------------------------+----------------------------------------------+
+     | int64_t / long / int    | perlz_call_arg_i64() / perlz_call_ret_i64()  |
+     | double                  | perlz_call_arg_f64() / perlz_call_ret_f64()  |
+     | const char * / str      | perlz_call_arg_str() / perlz_call_ret_str()  |
+     | void                    | (return only) perlz_call_ret_undef()         |
+     +-------------------------+----------------------------------------------+
+
+   - If `CODE:` is omitted, `ccc_xs` generates an automatic forwarding call to
+     `<prefix><xsub_name>(args...)` (stripping `PREFIX` from the exposed Perl
+     name, matching classic XS ergonomics).
+   - If `CODE:` is present, `RETVAL` is declared with the exact C89 return type
+     and returned via `perlz_call_ret_*` when `OUTPUT: RETVAL` is present.
+   - For `const char *` parameters, `ccc_xs` binds both `<name>` (`const char *`)
+     and `<name>_len` (`size_t`) so binary-safe slices work with zero `strlen`.
+
+D. Generated C89 Output (`ccc_xs --emit-c <in.xs> [-o <out.c>]`):
+   - Emits strict ANSI C89 (`-std=c89 -Wall -Wextra -Wpedantic -Werror` clean):
+       1) Header banner + `#include "perlz_api.h"` + verbatim C preamble
+       2) One `static int32_t pz_xs_<pkg>_<fn>(perlz_call_t *call, void *ud)`
+          per XSUB:
+            - Validates `perlz_call_argc(call) == <N>` -> `PERLZ_ERR_TYPE`
+            - Unpacks each argument via `perlz_call_arg_*` -> `PERLZ_ERR_TYPE`
+            - Runs `PREINIT:` + `CODE:` (or auto-calls C helper)
+            - Returns result via `perlz_call_ret_*`
+       3) Registration function:
+            `int32_t perlz_xs_register_<ModName>(perlz_prog_t *prog, void *ud)`
+          calling `perlz_prog_register_fn()` for every XSUB (both short name
+          and `Pkg::name` when `PACKAGE` is set).
+
+
+3. CLI MODES & INVOCATION
+--------------------------------------------------------------------------------
+  ccc_xs --lex    <file.xs>              # Token stream dump (utility_lexer)
+  ccc_xs --parse  <file.xs>              # AST + symtab + diag summary
+  ccc_xs --emit-c <file.xs> [-o <out.c>] # Emit strict ANSI C89 Tier 3 glue
+
+Invocable via:
+  - `arch-utils ccc_xs ...` (and symlink `ccc_xs ...`)
+  - `ccc ccc_xs ...`        (and symlink `ccc_xs ...`)
+
+
+4. EXACT FILES TO CREATE / MODIFY
+--------------------------------------------------------------------------------
+New files (in `omnivault/omnivault` master):
+  - `ccc_xs.h`
+  - `ccc_xs.c`
+  - `ztestsuite/massive_test.xs` (positive `.xs` corpus: C preamble, `MODULE`,
+    `PACKAGE`, `PREFIX`, `int64_t`/`double`/`const char *`/`void` XSUBs,
+    auto-wrap + `CODE:`/`OUTPUT: RETVAL`)
+
+Modified files:
+  1. `ccc_frontend.h` & `ccc_frontend.c`:
+     - Add `CCC_LANG_XS = 9`, `ccc_lang_name()` -> `"ccc_xs"`,
+       `ccc_parse_subcmd("ccc_xs")` -> `CCC_LANG_XS`, and delegate
+       `CCC_LANG_XS` in `ccc_cmd_main()` to `ccc_xs_cmd_main()`.
+  2. `Makefile.arch-utils`, `Makefile.ccc`, `Makefile`:
+     - Add `ccc_xs.c` alongside `ccc_frontend.c` in binary targets (NEVER in
+       `libarchutils.a` / `libarchutils.so`).
+     - Add `test-ccc-xs` to `test-ccc` in `Makefile.arch-utils` and
+       `Makefile.ccc`.
+  3. `ztestsuite/test_ccc.sh`:
+     - Add `xs` language case testing `--lex`, `--parse`, `--emit-c`, negative
+       fail-closed checks (duplicate XSUB in same package, legacy `SV*`/`dTHX`
+       rejection), and end-to-end compile-and-run against `libperlz.a` (when
+       available).
+  4. `export_>_arch-utils.sh` & `export_>_ccc.sh`:
+     - Export `ccc_xs.h`, `ccc_xs.c`, and `ztestsuite/massive_test.xs`.
+  5. `arch_utils_main.c`, `docs/arch-utils-usage-logo.svg`,
+     `CARCH_UTILS_README.md`, `CCC_README.md`:
+     - Add `ccc_xs` to the `CCC Lexer/Parser Frontends` list (10 frontends).
+
+
+5. VERIFICATION GATES (ALL MUST PASS BEFORE SIGN-OFF)
+--------------------------------------------------------------------------------
+Gate 1 — Strict C89, Layer 0 Purity & Footprint Canary:
+  - Compiles with `-std=c89 -Wall -Wextra -Wpedantic -Werror -Wshadow -Wundef`.
+  - `make -f Makefile.arch-utils audit-layer0` PASSES.
+  - `make -f Makefile.arch-utils audit-footprint` PASSES (`libarchutils.{a,so}`
+    zero `perlz_*`, zero `pthread`, zero stray `.bss`/`.data`).
+
+Gate 2 — Parser, Diagnostics & Negative Fail-Closed Tests:
+  - `ccc_xs --lex ztestsuite/massive_test.xs` PASSES.
+  - `ccc_xs --parse ztestsuite/massive_test.xs` PASSES (verified under both
+    `-O3` and ASan/UBSan — zero leaks, zero UB).
+  - Duplicate XSUB in same `PACKAGE` fails closed with `utility_diag_bag_t`
+    `file:line:col: error[E...]`.
+  - Legacy Perl 5 XS (`SV*`, `dTHX`, `SvREFCNT`, `PPCODE:`) fails closed with
+    explicit migration diagnostic.
+
+Gate 3 — End-to-End Live `perlz` Tier 3 Binding Proof:
+  - Run `ccc_xs --emit-c ztestsuite/massive_test.xs -o /tmp/xs_gen.c`.
+  - Compile `/tmp/xs_gen.c` + tiny C89 host driver with
+    `gcc -std=c89 -Wall -Wextra -Wpedantic -Werror` against `libperlz.a`.
+  - Execute a live `perlz` script calling all generated XSUBs (`int64_t`,
+    `double`, binary-safe `const char *`, `void`) — including 2 concurrent OS
+    threads sharing `const perlz_prog_t *` — verified under `-O3`, ASan/UBSan,
+    and TSan!
+
+Gate 4 — Export & Full 8-Repo Green Sweep:
+  - `make export-all` followed by `sync_and_build_all.sh` exits 0 across all
+    8 repositories (`omnivault`, `arch-utils`, `ccc`, `echelon`, `pacfiend`,
+    `perlz`, `runepkg`, `util_dvf`), with `ccc` remaining 100% decoupled from
+    `perlz` and `-pthread`.
+================================================================================

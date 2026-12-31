@@ -13,6 +13,10 @@
 #include "utility_security.h"
 #include "utility_slice.h"
 #include "utility_arena.h"
+#include "utility_intern.h"
+#include "utility_symtab.h"
+#include "utility_diag.h"
+#include "utility_scan.h"
 #include "utility_lexer.h"
 #include "utility_expr.h"
 #include "utility_regex.h"
@@ -23,6 +27,7 @@
 #include "utility_cmd.h"
 #include "utility_config.h"
 #include "omni_echelon_shm.h"
+#include "perlz_api.h"
 
 #ifdef __cplusplus
 #include <cstddef>
@@ -33,6 +38,23 @@ namespace omnivault {
 namespace guard {
 
 /* Compile-time C89 <-> C++20 ABI Layout Locks */
+/* perlz Public Embedding ABI Locks (perlz_api.h) */
+static_assert(PERLZ_ABI_VERSION == 2U, "PERLZ_ABI_VERSION ABI mismatch");
+static_assert(offsetof(perlz_cfg_t, abi_version) == 0U, "perlz_cfg_t.abi_version offset mismatch");
+static_assert(offsetof(perlz_cfg_t, struct_size) == 4U, "perlz_cfg_t.struct_size offset mismatch");
+static_assert(offsetof(perlz_cfg_t, max_steps) == 8U, "perlz_cfg_t.max_steps offset mismatch");
+static_assert(offsetof(perlz_cfg_t, max_thr_mem) == 16U, "perlz_cfg_t.max_thr_mem offset mismatch");
+static_assert(offsetof(perlz_cfg_t, max_call_depth) == 24U, "perlz_cfg_t.max_call_depth offset mismatch");
+static_assert(offsetof(perlz_cfg_t, flags) == 28U, "perlz_cfg_t.flags offset mismatch");
+static_assert(sizeof(perlz_cfg_t) == 40U + 4U * sizeof(void *), "perlz_cfg_t portable ABI size mismatch");
+static_assert(offsetof(perlz_result_t, status_code) == 0U, "perlz_result_t.status_code offset mismatch");
+static_assert(offsetof(perlz_result_t, exit_code) == 4U, "perlz_result_t.exit_code offset mismatch");
+static_assert(offsetof(perlz_result_t, err_msg) == 32U, "perlz_result_t.err_msg offset mismatch");
+static_assert(sizeof(perlz_result_t) == 160U, "perlz_result_t ABI size mismatch");
+#if defined(__LP64__) || defined(_LP64)
+static_assert(sizeof(perlz_cfg_t) == 72U, "perlz_cfg_t LP64 ABI size mismatch");
+#endif
+
 static_assert(sizeof(echelon_fd_msg_t) == 24U, "echelon_fd_msg_t ABI size mismatch");
 static_assert(offsetof(echelon_fd_msg_t, magic) == 0U, "echelon_fd_msg_t.magic offset mismatch");
 static_assert(offsetof(echelon_fd_msg_t, op) == 4U, "echelon_fd_msg_t.op offset mismatch");
@@ -120,6 +142,43 @@ static_assert(sizeof(utility_sym_id_t) == 4U, "utility_sym_id_t ABI size mismatc
 static_assert(sizeof(utility_slice_t) == 16U, "utility_slice_t LP64 ABI size mismatch");
 static_assert(offsetof(utility_slice_t, len) == 8U, "utility_slice_t.len LP64 offset mismatch");
 #endif
+
+/* Layer 0 Gen 2b Compiler Plumbing (utility_symtab.h / utility_diag.h) ABI Locks */
+static_assert(UTILITY_SYM_INVALID == 0U, "UTILITY_SYM_INVALID ABI mismatch");
+static_assert(offsetof(utility_sym_entry_t, sym_id) == 0U, "utility_sym_entry_t.sym_id offset mismatch");
+static_assert(offsetof(utility_sym_entry_t, ns) == 4U, "utility_sym_entry_t.ns offset mismatch");
+static_assert(offsetof(utility_sym_entry_t, kind) == 6U, "utility_sym_entry_t.kind offset mismatch");
+static_assert(offsetof(utility_sym_entry_t, scope_depth) == 8U, "utility_sym_entry_t.scope_depth offset mismatch");
+static_assert(offsetof(utility_sym_entry_t, flags) == 12U, "utility_sym_entry_t.flags offset mismatch");
+static_assert(offsetof(utility_sym_entry_t, type_id) == 16U, "utility_sym_entry_t.type_id offset mismatch");
+static_assert(offsetof(utility_sym_entry_t, line) == 20U, "utility_sym_entry_t.line offset mismatch");
+static_assert(offsetof(utility_sym_entry_t, col) == 24U, "utility_sym_entry_t.col offset mismatch");
+static_assert(offsetof(utility_sym_entry_t, reserved) == 28U, "utility_sym_entry_t.reserved offset mismatch");
+static_assert(offsetof(utility_sym_entry_t, aux_u64) == 32U, "utility_sym_entry_t.aux_u64 offset mismatch");
+static_assert(offsetof(utility_sym_entry_t, user_ptr) == 40U, "utility_sym_entry_t.user_ptr offset mismatch");
+static_assert(sizeof(utility_sym_entry_t) == 40U + sizeof(void *),
+              "utility_sym_entry_t portable ABI size mismatch");
+static_assert(offsetof(utility_diag_item_t, severity) == 0U, "utility_diag_item_t.severity offset mismatch");
+static_assert(offsetof(utility_diag_item_t, code) == 4U, "utility_diag_item_t.code offset mismatch");
+static_assert(offsetof(utility_diag_item_t, file_id) == 8U, "utility_diag_item_t.file_id offset mismatch");
+static_assert(offsetof(utility_diag_item_t, line) == 12U, "utility_diag_item_t.line offset mismatch");
+static_assert(offsetof(utility_diag_item_t, col) == 16U, "utility_diag_item_t.col offset mismatch");
+static_assert(offsetof(utility_diag_item_t, span_len) == 20U, "utility_diag_item_t.span_len offset mismatch");
+static_assert(offsetof(utility_diag_item_t, parent_idx) == 24U, "utility_diag_item_t.parent_idx offset mismatch");
+static_assert(offsetof(utility_diag_item_t, reserved) == 28U, "utility_diag_item_t.reserved offset mismatch");
+static_assert(offsetof(utility_diag_item_t, msg_slice) == 32U, "utility_diag_item_t.msg_slice offset mismatch");
+static_assert(sizeof(utility_diag_item_t) == 32U + sizeof(utility_slice_t),
+              "utility_diag_item_t portable ABI size mismatch");
+#if defined(__LP64__) || defined(_LP64)
+static_assert(sizeof(utility_sym_entry_t) == 48U, "utility_sym_entry_t LP64 ABI size mismatch");
+static_assert(sizeof(utility_diag_item_t) == 48U, "utility_diag_item_t LP64 ABI size mismatch");
+static_assert(sizeof(utility_scan_t) == 32U, "utility_scan_t LP64 ABI size mismatch");
+static_assert(offsetof(utility_scan_t, line) == 24U, "utility_scan_t.line LP64 offset mismatch");
+static_assert(offsetof(utility_scan_t, col) == 28U, "utility_scan_t.col LP64 offset mismatch");
+#endif
+static_assert(offsetof(utility_scan_t, data) == 0U, "utility_scan_t.data offset mismatch");
+static_assert(sizeof(utility_scan_t) == 3U * sizeof(void *) + 8U,
+              "utility_scan_t portable ABI size mismatch");
 
 /* Layer 0 Gen 2 Phase [2] Portable + LP64 ABI Layout Locks */
 static_assert(offsetof(utility_token_t, kind) == 0U, "utility_token_t.kind offset mismatch");

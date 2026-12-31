@@ -1,0 +1,298 @@
+/******************************************************************************
+- Filename:    perlz_cli.c
+- Author:      <michkochris@gmail.com>
+- Date:        2026-12-30
+- Description: Standalone CLI entrypoint for perlz (Clean-Room, Multi-Threaded
+               Micro-Perl Systems Runtime on Layer 0 arch-utils).
+               Supports -e, -n, -p, -ne, -pe one-liner loops with lexical $_,
+               multi-file + "-" / stdin streaming, and PERLZ_CFG_FLAG_ALLOW_IO.
+               Pure ANSI C89, zero <ctype.h>, zero external libs.
+- LICENSE:     GPLv3
+ ******************************************************************************/
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "perlz_api.h"
+
+static int perlz_use_color(FILE *out) {
+    const char *no_color = getenv("NO_COLOR");
+    const char *term = getenv("TERM");
+    if (no_color != NULL && no_color[0] != '\0') return 0;
+    if (term != NULL && strcmp(term, "dumb") == 0) return 0;
+    return isatty(fileno(out)) ? 1 : 0;
+}
+
+static void perlz_print_banner(FILE *out) {
+    int color = perlz_use_color(out);
+    const char *c_hi  = color ? "\033[1;36m" : "";
+    const char *c_wht = color ? "\033[1;37m" : "";
+    const char *c_rst = color ? "\033[0m"    : "";
+
+    fprintf(out, "%s _=_   _  _  _ | _%s\n", c_hi, c_rst);
+    fprintf(out, "%s( / ) |_)(/_|  | /_%s\n", c_hi, c_rst);
+    fprintf(out, "%s `-'  |%s\n", c_hi, c_rst);
+    fprintf(out, "%s[%s %sperlz_v1.0.0%s %s|%s %smulti-thread%s %s|%s %sGPLv3%s %s]%s\n",
+            c_hi, c_rst, c_wht, c_rst, c_hi, c_rst, c_wht, c_rst,
+            c_hi, c_rst, c_wht, c_rst, c_hi, c_rst);
+}
+
+static void perlz_print_version(FILE *out) {
+    perlz_print_banner(out);
+}
+
+static void perlz_print_help(FILE *out) {
+    int color = perlz_use_color(out);
+    const char *c_hi  = color ? "\033[1;36m" : "";
+    const char *c_wht = color ? "\033[1;37m" : "";
+    const char *c_rst = color ? "\033[0m"    : "";
+
+    perlz_print_banner(out);
+    fprintf(out, "\n%sUsage: perlz [options] [script.pl] [files...]%s\n\n",
+            c_wht, c_rst);
+    fprintf(out, "  %s-e <code>%s       %srun one-liner code%s\n", c_hi, c_rst, c_wht, c_rst);
+    fprintf(out, "  %s-n%s              %sloop over input lines (lexical $_)%s\n", c_hi, c_rst, c_wht, c_rst);
+    fprintf(out, "  %s-p%s              %sloop and auto-print $_%s\n", c_hi, c_rst, c_wht, c_rst);
+    fprintf(out, "  %s-I <dir>%s        %sadd module search path%s\n", c_hi, c_rst, c_wht, c_rst);
+    fprintf(out, "  %s--no-env%s        %signore PERLZ_PATH%s\n", c_hi, c_rst, c_wht, c_rst);
+    fprintf(out, "  %s--no-net%s        %sdisable network access%s\n", c_hi, c_rst, c_wht, c_rst);
+    fprintf(out, "  %s-v, --version%s   %sprint version%s\n", c_hi, c_rst, c_wht, c_rst);
+    fprintf(out, "  %s-h, --help%s      %sprint this help%s\n", c_hi, c_rst, c_wht, c_rst);
+}
+
+static int perlz_read_file(const char *path, char **out_buf, size_t *out_len) {
+    FILE *fp = fopen(path, "rb");
+    long sz;
+    char *buf;
+    size_t got;
+    if (!fp) return -1;
+    if (fseek(fp, 0L, SEEK_END) != 0) { fclose(fp); return -1; }
+    sz = ftell(fp);
+    if (sz < 0L || (size_t)sz > (size_t)(4U * 1024U * 1024U)) { fclose(fp); return -1; }
+    rewind(fp);
+    buf = (char *)malloc((size_t)sz + 1U);
+    if (!buf) { fclose(fp); return -1; }
+    got = (sz > 0L) ? fread(buf, 1U, (size_t)sz, fp) : 0U;
+    buf[got] = '\0';
+    fclose(fp);
+    *out_buf = buf;
+    *out_len = got;
+    return 0;
+}
+
+static char *perlz_wrap_line_loop(const char *code, size_t code_len, int auto_print, size_t *out_len) {
+    const char *prefix = "while (1) { my $_ = readline(); if (!defined($_)) { last; } ";
+    const char *suffix = auto_print ? "; print $_; }" : "; }";
+    size_t plen = strlen(prefix);
+    size_t slen = strlen(suffix);
+    size_t total = plen + code_len + slen;
+    char *buf = (char *)malloc(total + 1U);
+    if (!buf) return NULL;
+    memcpy(buf, prefix, plen);
+    memcpy(buf + plen, code, code_len);
+    memcpy(buf + plen + code_len, suffix, slen);
+    buf[total] = '\0';
+    if (out_len) *out_len = total;
+    return buf;
+}
+
+PERLZ_API int perlz_main(int argc, char **argv) {
+    const char *inline_code = NULL;
+    const char *script_path = NULL;
+    char *file_buf = NULL;
+    char *wrapped_buf = NULL;
+    size_t file_len = 0U;
+    const char *src = NULL;
+    size_t src_len = 0U;
+    int flag_n = 0;
+    int flag_p = 0;
+    int allow_net = 1;
+    int allow_env = 1;
+    char *env_path_buf = NULL;
+    const char *inc_dirs[16];
+    utility_u32_t inc_count = 0U;
+    int first_file_arg = argc;
+    perlz_prog_t *prog = NULL;
+    perlz_cfg_t cfg;
+    perlz_result_t res;
+    utility_i32_t rc;
+    int i;
+
+    for (i = 1; i < argc; i++) {
+        const char *a = argv[i];
+        if (strcmp(a, "-h") == 0 || strcmp(a, "--help") == 0) {
+            perlz_print_help(stdout);
+            return 0;
+        } else if (strcmp(a, "-v") == 0 || strcmp(a, "--version") == 0) {
+            perlz_print_version(stdout);
+            return 0;
+        } else if (strcmp(a, "--no-net") == 0) {
+            allow_net = 0;
+        } else if (strcmp(a, "--no-env") == 0) {
+            allow_env = 0;
+        } else if (strcmp(a, "--") == 0) {
+            first_file_arg = i + 1;
+            break;
+        } else if (a[0] == '-' && a[1] != '\0') {
+            const char *p = a + 1;
+            while (*p != '\0') {
+                if (*p == 'n') {
+                    flag_n = 1;
+                    p++;
+                } else if (*p == 'p') {
+                    flag_p = 1;
+                    p++;
+                } else if (*p == 'I') {
+                    const char *dir = NULL;
+                    if (p[1] != '\0') {
+                        dir = p + 1;
+                    } else if (i + 1 < argc) {
+                        dir = argv[++i];
+                    } else {
+                        fprintf(stderr, "perlz: -I requires directory argument\n");
+                        return 2;
+                    }
+                    if (dir && dir[0] != '\0' && inc_count < 16U) {
+                        inc_dirs[inc_count++] = dir;
+                    }
+                    break;
+                } else if (*p == 'e') {
+                    if (p[1] != '\0') {
+                        inline_code = p + 1;
+                    } else if (i + 1 < argc) {
+                        inline_code = argv[++i];
+                    } else {
+                        fprintf(stderr, "perlz: -e requires code argument\n");
+                        return 2;
+                    }
+                    break;
+                } else {
+                    fprintf(stderr, "perlz: unknown option '-%c'\n", *p);
+                    return 2;
+                }
+            }
+        } else {
+            if (!inline_code && !script_path) {
+                script_path = a;
+                first_file_arg = i + 1;
+            } else {
+                first_file_arg = i;
+            }
+            break;
+        }
+    }
+
+    if (inline_code) {
+        src = inline_code;
+        src_len = strlen(inline_code);
+    } else if (script_path) {
+        if (perlz_read_file(script_path, &file_buf, &file_len) != 0) {
+            fprintf(stderr, "perlz: cannot open '%s'\n", script_path);
+            return 1;
+        }
+        src = file_buf;
+        src_len = file_len;
+    } else {
+        perlz_print_help(stdout);
+        return 1;
+    }
+
+    if (flag_n || flag_p) {
+        wrapped_buf = perlz_wrap_line_loop(src, src_len, flag_p, &src_len);
+        if (!wrapped_buf) {
+            free(file_buf);
+            fprintf(stderr, "perlz: out of memory\n");
+            return 1;
+        }
+        src = wrapped_buf;
+    }
+
+    /* Append PERLZ_PATH entries AFTER -I flags; skip empty ':' segments (never implicit '.') */
+    if (allow_env) {
+        const char *env_val = getenv("PERLZ_PATH");
+        if (env_val && env_val[0] != '\0') {
+            size_t elen = strlen(env_val);
+            env_path_buf = (char *)malloc(elen + 1U);
+            if (env_path_buf) {
+                char *cur = env_path_buf;
+                memcpy(env_path_buf, env_val, elen + 1U);
+                while (*cur != '\0' && inc_count < 16U) {
+                    char *colon = strchr(cur, ':');
+                    if (colon) *colon = '\0';
+                    if (cur[0] != '\0') {
+                        inc_dirs[inc_count++] = cur;
+                    }
+                    if (!colon) break;
+                    cur = colon + 1;
+                }
+            }
+        }
+    }
+
+    perlz_cfg_init(&cfg);
+    cfg.flags |= PERLZ_CFG_FLAG_ALLOW_IO;
+    if (allow_net) cfg.flags |= PERLZ_CFG_FLAG_ALLOW_NET;
+    if (inc_count > 0U) {
+        cfg.inc_dirs = inc_dirs;
+        cfg.inc_dir_count = inc_count;
+    }
+
+    rc = perlz_compile(&cfg, src, src_len, &prog, &res);
+    free(env_path_buf);
+    free(wrapped_buf);
+    free(file_buf);
+    if (rc != PERLZ_OK) {
+        fprintf(stderr, "perlz: compile error at %lu:%lu: %s\n",
+                (unsigned long)res.err_line, (unsigned long)res.err_col,
+                res.err_msg[0] ? res.err_msg : "syntax error");
+        return 1;
+    }
+
+    if ((flag_n || flag_p) && first_file_arg < argc) {
+        int exit_code = 0;
+        for (i = first_file_arg; i < argc; i++) {
+            const char *path = argv[i];
+            FILE *in_fp = NULL;
+            int close_in = 0;
+            if (strcmp(path, "-") == 0) {
+                in_fp = stdin;
+            } else {
+                in_fp = fopen(path, "rb");
+                if (!in_fp) {
+                    fprintf(stderr, "perlz: cannot open '%s'\n", path);
+                    perlz_prog_destroy(prog);
+                    return 1;
+                }
+                close_in = 1;
+            }
+            rc = perlz_run_with_stdin(prog, &cfg, in_fp, stdout, stderr, &res);
+            if (close_in) fclose(in_fp);
+            if (rc != PERLZ_OK) {
+                fprintf(stderr, "perlz: runtime fault (code %d, steps=%lu)\n",
+                        (int)rc, (unsigned long)res.steps_executed);
+                perlz_prog_destroy(prog);
+                return 1;
+            }
+            if (res.exit_code != 0) exit_code = (int)res.exit_code;
+        }
+        perlz_prog_destroy(prog);
+        return exit_code;
+    }
+
+    rc = perlz_run_with_stdin(prog, &cfg, stdin, stdout, stderr, &res);
+    perlz_prog_destroy(prog);
+    if (rc != PERLZ_OK) {
+        fprintf(stderr, "perlz: runtime fault (code %d, steps=%lu)\n",
+                (int)rc, (unsigned long)res.steps_executed);
+        return 1;
+    }
+    return (int)res.exit_code;
+}
+
+#if !defined(OMNIVAULT_EMBED_PERLZ) && !defined(ARCH_UTILS_EMBED_PERLZ)
+int main(int argc, char **argv) {
+    return perlz_main(argc, argv);
+}
+#endif

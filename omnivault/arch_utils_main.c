@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include "utility_nullmatter.h"
 #include "utility_config.h"
@@ -20,6 +21,13 @@
 #include "utility_psychic.h"
 #include "utility_net.h"
 #include "utility_tls13.h"
+#include "ccc_frontend.h"
+#include "omni_m4.h"
+#ifdef ARCH_UTILS_EMBED_PERLZ
+#include "perlz_api.h"
+
+extern int perlz_main(int argc, char **argv);
+#endif
 
 static const char *base_name(const char *path) {
     const char *slash;
@@ -28,6 +36,11 @@ static const char *base_name(const char *path) {
     }
     slash = strrchr(path, '/');
     return slash ? (slash + 1) : path;
+}
+
+static int is_psychic_doctor_cmd(const char *tok) {
+    if (!tok) return 0;
+    return (strcmp(tok, "psychic-doctor") == 0 || strcmp(tok, "doctor") == 0) ? 1 : 0;
 }
 
 static int parse_distro_token(const char *tok, utility_distro_id_t *out_distro, const char **out_label) {
@@ -120,33 +133,124 @@ static int cli_upgrade_scan_cb(const char *name, void *ctx) {
     return 0;
 }
 
+static int au_use_color(FILE *out) {
+    const char *no_color = getenv("NO_COLOR");
+    if (no_color != NULL && no_color[0] != '\0') {
+        return 0;
+    }
+    return isatty(fileno(out)) ? 1 : 0;
+}
+
+static void au_print_banner(FILE *out) {
+    int color = au_use_color(out);
+    const char *c_hi  = color ? "\033[1;36m" : "";
+    const char *c_wht = color ? "\033[1;37m" : "";
+    const char *c_rst = color ? "\033[0m"    : "";
+
+    fprintf(out, "%s   /\\%s\n", c_wht, c_rst);
+    fprintf(out, "%s  /__\\%s     %s_   _  _ |_        _|_ . |  _%s\n",
+            c_wht, c_rst, c_hi, c_rst);
+    fprintf(out, "%s /   |\\%s   %s(_| |  (_ | | - |_|  |_ | | _>%s\n",
+            c_hi, c_rst, c_hi, c_rst);
+    fprintf(out, "%s/____|_\\%s\n", c_hi, c_rst);
+    fprintf(out, "%s[ %sarch-utils%s | %sLayer 0%s | %spure ANSI C89%s | %sGPLv3%s ]%s\n",
+            c_hi, c_wht, c_hi, c_wht, c_hi, c_wht, c_hi, c_wht, c_hi, c_rst);
+}
+
+static void au_print_help(FILE *out) {
+    int color = au_use_color(out);
+    const char *c_hi  = color ? "\033[1;36m" : "";
+    const char *c_blu = color ? "\033[1;34m" : "";
+    const char *c_wht = color ? "\033[1;37m" : "";
+    const char *c_rst = color ? "\033[0m"    : "";
+
+    au_print_banner(out);
+    fprintf(out, "\n%sUsage:%s %sarch-utils%s %s[global-opts] <command> [args...]%s\n\n",
+            c_wht, c_rst, c_hi, c_rst, c_wht, c_rst);
+
+    fprintf(out, "%sGlobal Options:%s\n", c_blu, c_rst);
+    fprintf(out, "  %s--root=<dir>%s, %s--sysroot=<dir>%s   %starget install root / rescue sysroot%s\n",
+            c_hi, c_rst, c_hi, c_rst, c_wht, c_rst);
+    fprintf(out, "  %s--config=<path>%s                 %scustom arch-utils-config file%s\n",
+            c_hi, c_rst, c_wht, c_rst);
+    fprintf(out, "  %s--target=<arch>[:<triplet>]%s     %scross-arch target (e.g. arm64)%s\n",
+            c_hi, c_rst, c_wht, c_rst);
+    fprintf(out, "  %s--allow-live-root%s               %spermit writes to live '/'%s\n",
+            c_hi, c_rst, c_wht, c_rst);
+    fprintf(out, "  %s-v, --version%s                   %sprint version%s\n",
+            c_hi, c_rst, c_wht, c_rst);
+    fprintf(out, "  %s-h, --help%s                      %sprint this help%s\n\n",
+            c_hi, c_rst, c_wht, c_rst);
+
+    fprintf(out, "%sTri-Distro Package Recovery%s %s(%sdeb-pkg%s | %srpm-pkg%s | %sarch-pkg%s):%s\n",
+            c_blu, c_rst, c_wht, c_hi, c_wht, c_hi, c_wht, c_hi, c_wht, c_rst);
+    fprintf(out, "  %s--update%s  %s--sync%s  %s--install%s  %s--upgrade%s  %s--uninstall%s  %s--extract%s\n",
+            c_hi, c_rst, c_hi, c_rst, c_hi, c_rst, c_hi, c_rst, c_hi, c_rst, c_hi, c_rst);
+    fprintf(out, "  %sresolve-tree%s  %spsychic-doctor%s  %s--status%s   %s(run `<pkg-cmd> --help` for full options)%s\n\n",
+            c_hi, c_rst, c_hi, c_rst, c_hi, c_rst, c_wht, c_rst);
+
+    fprintf(out, "%sSystem Rescue & Diagnostics:%s\n", c_blu, c_rst);
+    fprintf(out, "  %spsychic-doctor%s  %saudit/repair usr-merge, ld.so, ELF, & package DBs (alias: doctor)%s\n\n",
+            c_hi, c_rst, c_wht, c_rst);
+
+    fprintf(out, "%sArchives & Compression:%s\n", c_blu, c_rst);
+    fprintf(out, "  %sar%s | %star%s | %sgzip%s | %sxz%s | %szstd%s\n\n",
+            c_hi, c_rst, c_hi, c_rst, c_hi, c_rst, c_hi, c_rst, c_hi, c_rst);
+
+    fprintf(out, "%sCoreutils, Text & Build Tools:%s\n", c_blu, c_rst);
+    fprintf(out, "  %smkdir%s | %srm%s | %scp%s | %sln%s | %schmod%s | %schown%s | %stouch%s | %sreadlink%s\n",
+            c_hi, c_rst, c_hi, c_rst, c_hi, c_rst, c_hi, c_rst,
+            c_hi, c_rst, c_hi, c_rst, c_hi, c_rst, c_hi, c_rst);
+#ifdef ARCH_UTILS_EMBED_PERLZ
+    fprintf(out, "  %smd5sum%s | %ssha256sum%s | %sdiff%s | %spatch%s | %sgrep%s | %segrep%s | %sfgrep%s | %sexpr%s | %sm4%s | %sperlz%s\n\n",
+            c_hi, c_rst, c_hi, c_rst, c_hi, c_rst, c_hi, c_rst,
+            c_hi, c_rst, c_hi, c_rst, c_hi, c_rst, c_hi, c_rst,
+            c_hi, c_rst, c_hi, c_rst);
+#else
+    fprintf(out, "  %smd5sum%s | %ssha256sum%s | %sdiff%s | %spatch%s | %sgrep%s | %segrep%s | %sfgrep%s | %sexpr%s | %sm4%s\n\n",
+            c_hi, c_rst, c_hi, c_rst, c_hi, c_rst, c_hi, c_rst,
+            c_hi, c_rst, c_hi, c_rst, c_hi, c_rst, c_hi, c_rst, c_hi, c_rst);
+#endif
+
+    fprintf(out, "%sCCC Lexer/Parser Frontends:%s\n", c_blu, c_rst);
+    fprintf(out, "  %sccc_c%s | %sccc_cc%s | %sccc_java%s | %sccc_fortran%s | %sccc_go%s | %sccc_rust%s | %sccc_zig%s | %sccc_ada%s | %sccc_cobol%s | %sccc_xs%s\n",
+            c_hi, c_rst, c_hi, c_rst, c_hi, c_rst, c_hi, c_rst, c_hi, c_rst,
+            c_hi, c_rst, c_hi, c_rst, c_hi, c_rst, c_hi, c_rst, c_hi, c_rst);
+}
+
 static void print_tri_pkg_usage(const char *distro_label) {
-    const char *d = distro_label ? distro_label : "deb";
-    printf("Usage: arch-utils %s [OPTIONS] <SUBCOMMAND> [ARGS...]\n\n", d);
-    printf("Options:\n");
-    printf("  --config=<path>             Load custom arch-utils-config file\n");
-    printf("  --root=<dir>                Explicit target install root / rescue sysroot\n");
-    printf("  --sysroot=<dir>             Alias for --root=<dir>\n");
-    printf("  --target=<arch>[:<triplet>] Cross-arch target (e.g. arm64:aarch64-linux-gnu)\n");
-    printf("  --mirror=<url>              Override repository mirror URL\n");
-    printf("  --no-deps                   Disable dependency resolution (primitive single-pkg install)\n");
-    printf("  --with-deps                 Enable minimal-rescue dependency resolution on live root '/'\n");
-    printf("  --full-deps                 Resolve full transitive closure (disable minimal pruning)\n");
-    printf("  --strict-deps               Fail closed on unindexed or version-mismatched dependencies\n");
-    printf("  --max-depth=<N>             Set resolver DFS depth limit (default 16, max 32)\n");
-    printf("  --dry-run                   Preview install / upgrade transaction without writing\n");
-    printf("  --allow-live-root           Permit live '/' writes (also requires %s=1)\n\n",
-           UTILITY_LIVE_ROOT_ENV_VAR);
-    printf("Subcommands:\n");
-    printf("  --update | update [file]    Sync remote repo index (or index local Packages / primary.xml)\n");
-    printf("  --sync   | sync             Import host installed packages into target root binary DB\n");
-    printf("  resolve-tree | depends <p>  Show white-hat thin -> dependency tree and rescue install plan\n");
-    printf("  --install | -i <pkg...>     Install packages (auto minimal-rescue deps on alt --root)\n");
-    printf("  --upgrade [--dry-run]       Compare installed DB against repo index and upgrade outdated pkgs\n");
-    printf("  --uninstall <pkg>           LIFO uninstall package and update installed DB\n");
-    printf("  --extract <file> <dest>     Extract package payload into destination directory\n");
-    printf("  doctor [options...]         Audit/repair root usr-merge, ld.so, ELF & installed DB\n");
-    printf("  --status                    Show resolved config, target arch, host sync, and DB paths\n");
+    int color = au_use_color(stdout);
+    const char *c_hi  = color ? "\033[1;36m" : "";
+    const char *c_blu = color ? "\033[1;34m" : "";
+    const char *c_wht = color ? "\033[1;37m" : "";
+    const char *c_rst = color ? "\033[0m"    : "";
+    const char *d = distro_label ? distro_label : "deb-pkg";
+
+    printf("%sUsage:%s %sarch-utils %s%s %s[options] <subcommand> [args...]%s\n\n",
+           c_wht, c_rst, c_hi, d, c_rst, c_wht, c_rst);
+    printf("%sOptions:%s\n", c_blu, c_rst);
+    printf("  %s--config=<path>%s             %sload custom arch-utils-config file%s\n", c_hi, c_rst, c_wht, c_rst);
+    printf("  %s--root=<dir>%s, %s--sysroot=<d>%s %starget install root / rescue sysroot%s\n", c_hi, c_rst, c_hi, c_rst, c_wht, c_rst);
+    printf("  %s--target=<arch>[:<triplet>]%s %scross-arch target (e.g. arm64:aarch64-linux-gnu)%s\n", c_hi, c_rst, c_wht, c_rst);
+    printf("  %s--mirror=<url>%s              %soverride repository mirror URL%s\n", c_hi, c_rst, c_wht, c_rst);
+    printf("  %s--no-deps%s                   %sdisable dependency resolution (single-pkg)%s\n", c_hi, c_rst, c_wht, c_rst);
+    printf("  %s--with-deps%s                 %senable minimal-rescue deps on live root '/'%s\n", c_hi, c_rst, c_wht, c_rst);
+    printf("  %s--full-deps%s                 %sresolve full transitive closure%s\n", c_hi, c_rst, c_wht, c_rst);
+    printf("  %s--strict-deps%s               %sfail closed on unindexed/mismatched deps%s\n", c_hi, c_rst, c_wht, c_rst);
+    printf("  %s--max-depth=<N>%s             %sresolver DFS depth limit (default 16, max 32)%s\n", c_hi, c_rst, c_wht, c_rst);
+    printf("  %s--dry-run%s                   %spreview install/upgrade without writing%s\n", c_hi, c_rst, c_wht, c_rst);
+    printf("  %s--allow-live-root%s           %spermit live '/' writes (requires %s=1)%s\n\n",
+           c_hi, c_rst, c_wht, UTILITY_LIVE_ROOT_ENV_VAR, c_rst);
+    printf("%sSubcommands:%s\n", c_blu, c_rst);
+    printf("  %s--update%s | %supdate [file]%s    %ssync remote repo index (or index local file)%s\n", c_hi, c_rst, c_hi, c_rst, c_wht, c_rst);
+    printf("  %s--sync%s   | %ssync%s             %simport host installed pkgs into target DB%s\n", c_hi, c_rst, c_hi, c_rst, c_wht, c_rst);
+    printf("  %sresolve-tree%s | %sdepends <p>%s  %sshow dependency tree & rescue install plan%s\n", c_hi, c_rst, c_hi, c_rst, c_wht, c_rst);
+    printf("  %s--install%s | %s-i <pkg...>%s     %sinstall packages (auto minimal-rescue deps)%s\n", c_hi, c_rst, c_hi, c_rst, c_wht, c_rst);
+    printf("  %s--upgrade [--dry-run]%s       %supgrade outdated packages against repo index%s\n", c_hi, c_rst, c_wht, c_rst);
+    printf("  %s--uninstall <pkg>%s           %sLIFO uninstall package & update installed DB%s\n", c_hi, c_rst, c_wht, c_rst);
+    printf("  %s--extract <file> <dest>%s     %sextract package payload into destination dir%s\n", c_hi, c_rst, c_wht, c_rst);
+    printf("  %spsychic-doctor [options...]%s %saudit/repair usr-merge, ld.so, ELF & DB (alias: doctor)%s\n", c_hi, c_rst, c_wht, c_rst);
+    printf("  %s--status%s                    %sshow resolved config, target arch & DB paths%s\n", c_hi, c_rst, c_wht, c_rst);
 }
 
 static int run_tri_pkg_cli(
@@ -187,7 +291,7 @@ static int run_tri_pkg_cli(
     {
         int doc_idx = -1;
         for (i = 0; i < argc; i++) {
-            if (argv[i] && strcmp(argv[i], "doctor") == 0) {
+            if (is_psychic_doctor_cmd(argv[i])) {
                 doc_idx = i;
                 break;
             }
@@ -853,9 +957,23 @@ int main(int argc, char **argv) {
     memset(&ctx, 0, sizeof(ctx));
     utility_tls13_register_default();
 
-    /* Support busybox-style symlink multi-call invocation (e.g. argv[0] == "mkdir", "deb-pkg", "doctor") */
+    /* Support busybox-style symlink multi-call invocation (e.g. argv[0] == "mkdir", "deb-pkg", "doctor", "ccc_c") */
     prog = base_name((argc > 0 && argv[0]) ? argv[0] : "arch-utils");
-    if (strcmp(prog, "doctor") == 0) {
+    {
+        ccc_lang_t ccc_lang;
+        if (ccc_parse_subcmd(prog, &ccc_lang)) {
+            return ccc_cmd_main(ccc_lang, argc - 1, argv + 1);
+        }
+    }
+    if (strcmp(prog, "m4") == 0) {
+        return omni_m4_main(argc, argv);
+    }
+#ifdef ARCH_UTILS_EMBED_PERLZ
+    if (strcmp(prog, "perlz") == 0) {
+        return perlz_main(argc, argv);
+    }
+#endif
+    if (is_psychic_doctor_cmd(prog)) {
         return utility_psychic_cmd_doctor(UTILITY_PSYCHIC_DISTRO_AUTO, NULL, 0, argc - 1, argv + 1);
     }
     if (parse_distro_token(prog, &distro, &distro_label)) {
@@ -922,29 +1040,42 @@ int main(int argc, char **argv) {
         ) == UTILITY_SUCCESS) ? 0 : 1;
     }
 
-    if (arg_idx >= argc ||
-        strcmp(argv[arg_idx], "-h") == 0 ||
-        strcmp(argv[arg_idx], "--help") == 0 ||
-        strcmp(argv[arg_idx], "--list") == 0) {
-        printf("arch-utils: Layer 0 Pure C89 Universal Archive, Coreutils & Tri-Distro Package Engine\n\n");
-        printf("Usage:\n");
-        printf("  arch-utils [GLOBAL_OPTS] doctor [--root DIR] [--fix] [--merge-split] [--check-elf] [--check-db] [--strict]\n");
-        printf("  arch-utils [GLOBAL_OPTS] <deb-pkg|rpm-pkg|arch-pkg> [SUBCMD] [ARGS...]\n");
-        printf("  arch-utils [--sysroot=<dir>] <utility> [ARGS...]\n");
-        printf("  eval \"$(arch-utils --completion-script)\"\n\n");
-        printf("Tri-Distro Package Engines:\n");
-        printf("  deb-pkg   Debian/Ubuntu (.deb)    [Priority 1 - Active]\n");
-        printf("  rpm-pkg   Fedora/RHEL (.rpm)      [Priority 2 - Active]\n");
-        printf("  arch-pkg  Arch Linux (.pkg.tar.*) [Priority 3 - Active]\n\n");
-        printf("Core Utilities & Applets:\n");
-        printf("  doctor | ar tx | tar -xtzJvfC | gzip -dc | xz -dc | zstd -dc | mkdir -pm | rm -rRf | cp -arRpf | ln -sfn | chmod | chown -hH | touch -ctr | md5sum -c | sha256sum -c | readlink -fn\n");
-        printf("  diff -uUqL | patch -pNiFr | grep/egrep/fgrep -EFivncqlHhe | expr --checked64|--wrap32|--u64\n\n");
-        printf("Registered utilities & applets:\n");
+    if (arg_idx < argc &&
+        (strcmp(argv[arg_idx], "-v") == 0 || strcmp(argv[arg_idx], "--version") == 0)) {
+        au_print_banner(stdout);
+        return 0;
+    }
+
+    if (arg_idx < argc && strcmp(argv[arg_idx], "--list") == 0) {
         utility_nullmatter_print_applets();
         return 0;
     }
 
-    if (strcmp(argv[arg_idx], "doctor") == 0) {
+    if (arg_idx >= argc ||
+        strcmp(argv[arg_idx], "-h") == 0 ||
+        strcmp(argv[arg_idx], "--help") == 0) {
+        au_print_help(stdout);
+        return 0;
+    }
+
+    {
+        ccc_lang_t ccc_lang;
+        if (ccc_parse_subcmd(argv[arg_idx], &ccc_lang)) {
+            return ccc_cmd_main(ccc_lang, argc - arg_idx - 1, argv + arg_idx + 1);
+        }
+    }
+
+    if (strcmp(argv[arg_idx], "m4") == 0) {
+        return omni_m4_main(argc - arg_idx, argv + arg_idx);
+    }
+
+#ifdef ARCH_UTILS_EMBED_PERLZ
+    if (strcmp(argv[arg_idx], "perlz") == 0) {
+        return perlz_main(argc - arg_idx, argv + arg_idx);
+    }
+#endif
+
+    if (is_psychic_doctor_cmd(argv[arg_idx])) {
         return utility_psychic_cmd_doctor(
             UTILITY_PSYCHIC_DISTRO_AUTO,
             pre_root,

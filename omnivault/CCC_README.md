@@ -1,7 +1,7 @@
 # ccc — Clean C89 Compiler Collection
 
 **High-grade clean-room GNU GPLv3 Platinum Shield compiler collection and bare-metal rescue toolchain.**  
-Pure ANSI C89 Layer 0 (`arch-utils`) foundation · Optional C++20 FFI optimization tier · Standalone & `arch-utils` subcommands (`ccc_c`, `ccc_cc`, `ccc_gcj`)
+Pure ANSI C89 Layer 0 (`arch-utils`) foundation · Optional C++20 FFI optimization tier · Standalone & `arch-utils` subcommands (`ccc_c`, `ccc_cc`, `ccc_java`, `ccc_fortran`, `ccc_go`, `ccc_rust`, `ccc_zig`, `ccc_ada`, `ccc_cobol`)
 
 ---
 
@@ -9,7 +9,7 @@ Pure ANSI C89 Layer 0 (`arch-utils`) foundation · Optional C++20 FFI optimizati
 
 `ccc` (**Clean C89 Compiler Collection**) is a clean-room GNU GPLv3 systems compiler suite built directly on top of Omnivault's locked Layer 0 **`arch-utils`** foundation (`libarchutils.a`).
 
-Development is actively underway on lexing and parsing **`.c` (`ccc_c`)**, **`.cc` (`ccc_cc`)**, and **`.java` (`ccc_gcj`)** source files directly atop `arch-utils`'s strict ANSI C89 `utility_lexer`, `utility_expr`, `utility_slice`, `utility_arena`, `utility_hashtable`, `utility_state`, and `utility_security` engines—exercising Layer 0 under real compiler workloads while building toward a self-hosted, zero-dependency toolchain.
+Development is actively underway on lexing and parsing **`.c` (`ccc_c`)**, **`.cc` (`ccc_cc`)**, **`.java` (`ccc_java`)**, **`.f90` (`ccc_fortran`)**, **`.go` (`ccc_go`)**, **`.rs` (`ccc_rust`)**, **`.zig` (`ccc_zig`)**, **`.adb` (`ccc_ada`)**, and **`.cob` (`ccc_cobol`)** source files directly atop `arch-utils`'s strict ANSI C89 `utility_lexer`, `utility_expr`, `utility_slice`, `utility_arena`, `utility_hashtable`, `utility_state`, and `utility_security` engines—exercising Layer 0 under real multi-language compiler workloads while building toward a self-hosted, zero-dependency toolchain.
 
 `ccc` is part of a unified lineage of clean-room C89 systems software built and maintained by the author:
 
@@ -28,9 +28,9 @@ Development is actively underway on lexing and parsing **`.c` (`ccc_c`)**, **`.c
 Modern compiler toolchains are massive, fragile to bootstrap, and tightly coupled to host libraries that are often the first things broken during a bare-metal Linux failure. `ccc` is engineered around four core principles:
 
 1. **GPLv3 Platinum Shield:** Written 100% clean-room from first principles under the GNU General Public License v3—zero proprietary blobs, zero external library bloat, and full source freedom against lock-in (Tivoization).
-2. **Built Directly on Layer 0 `arch-utils`:** Rather than duplicating lexers, arenas, hash tables, or security guards, `ccc` links `libarchutils.a` directly and exposes its compiler frontends as first-class `arch-utils` subcommands (`ccc_c`, `ccc_cc`, `ccc_gcj`).
+2. **Built Directly on Layer 0 `arch-utils`:** Rather than duplicating lexers, arenas, hash tables, or security guards, `ccc` links `libarchutils.a` directly and exposes its compiler frontends as first-class `arch-utils` subcommands (`ccc_c`, `ccc_cc`, `ccc_java`, `ccc_fortran`, `ccc_go`, `ccc_rust`, `ccc_zig`, `ccc_ada`, `ccc_cobol`).
 3. **Compiler-Assisted Linux System Rescue (`utility_psychic` Synergy):** Combining a self-hosted, zero-dependency compiler with `arch-utils` (`utility_psychic` / `doctor`, ELF/SONAME auditing, and tri-distro package primitives) enables rescue tooling capable of diagnosing, patching, recompiling, and repairing broken Linux userlands, linkers, and critical binaries right from a bare-metal recovery environment.
-4. **Resurrecting Ahead-of-Time Native Java (`ccc_gcj`):** Alongside clean C and C++, `ccc` resurrects the spirit of the classic GNU Compiler for Java (`gcj`) as `ccc_gcj`, bringing ahead-of-time native compilation of Java back into a transparent, self-contained systems compiler collection.
+4. **Multi-Language Heritage (`ccc_java`, `ccc_fortran`, `ccc_go`, `ccc_rust`, `ccc_zig`, `ccc_ada`, `ccc_cobol`):** Alongside clean C and C++, `ccc` resurrects ahead-of-time native Java (`ccc_java`, inspired by classic GNU `gcj`), scientific Fortran (`ccc_fortran`), Go (`ccc_go`), Rust (`ccc_rust`), Zig (`ccc_zig`), Ada (`ccc_ada`), and COBOL (`ccc_cobol`) under one unified Layer 0 engine.
 
 ---
 
@@ -39,9 +39,15 @@ Modern compiler toolchains are massive, fragile to bootstrap, and tightly couple
 ### 1. `arch-utils` Subcommands & Multi-Call Frontends
 `ccc` is architected as a modular compiler collection sharing a single Layer 0 frontend/runtime floor, invocable either standalone or as `arch-utils` subcommands:
 
-* **`ccc_c`** — Clean ANSI C89/C compiler frontend and driver (`ccc_pp` preprocessor with Blue-paint hide-sets, recursive-descent parser with scoped typedef disambiguation, flat 3-address SSA-friendly IR, and direct assembly/ELF64 codegen).
-* **`ccc_cc`** — C++ compiler frontend and driver engineered around strict C89 <-> C++ `extern "C"` FFI ABI discipline (`-fno-exceptions`, `-fno-rtti` systems profile support).
-* **`ccc_gcj`** — Clean-room resurrection of classic GNU Java (`gcj`) ahead-of-time native compilation, targeting the same flat IR and native ELF64 backend.
+* **`ccc_c`** — Clean ANSI C89/C compiler frontend and driver (`ccc_pp` preprocessor, recursive-descent parser, flat 3-address IR, and direct assembly/ELF64 codegen).
+* **`ccc_cc`** — C++20 compiler frontend and driver engineered around strict C89 <-> C++ `extern "C"` FFI ABI discipline (`-fno-exceptions`, `-fno-rtti`).
+* **`ccc_java`** — Clean-room resurrection of classic GNU Java (`gcj`, also aliased as `ccc_gcj`) for ahead-of-time native compilation.
+* **`ccc_fortran`** — Fortran 90+ scientific computing frontend (`!` comments, `PROGRAM`, `MODULE`, `USE`, `SUBROUTINE`, `FUNCTION`, `TYPE`).
+* **`ccc_go`** — Go systems & concurrency frontend (`package`, `import`, `type`, `func`, method receivers).
+* **`ccc_rust`** — Rust systems frontend (`mod`, `use`, `struct`, `enum`, `trait`, `impl`, `fn`, `extern "C"` FFI).
+* **`ccc_zig`** — Zig bare-metal C-interop frontend (`@import`, `struct`/`enum`/`union`, `pub`/`export`/`extern fn`).
+* **`ccc_ada`** — Ada / GNAT high-reliability systems frontend (`--` comments, `with`, `package`, `procedure`, `function`, `type`, `task`).
+* **`ccc_cobol`** — COBOL divisions & procedures frontend (`*>` comments, `DIVISION`, `PROGRAM-ID`, `SECTION`).
 * **`ccc-archgate`** — Architecture-neutral live gatekeeper (zero config files, zero drifting host registries) that activates swappable target ABI, alignment, endianness, and sysroot profiles cleanly mid-build.
 
 ### 2. Direct Layer 0 (`libarchutils.a`) Reuse Matrix

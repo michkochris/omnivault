@@ -1,0 +1,237 @@
+Save this as arch-utils-safe-guards.txt and keep it in the repo (or hand it to Antigravity whenever you want the audit-footprint target wired into Makefile.arch-utils and export_>_arch-utils.sh). It frames footprint checks strictly as bug and leakage canaries—never feature-stripping—anchored to your Checkpoint A baseline (data: 14,248 · bss: 7,784).
+
+Plaintext
+================================================================================
+SAFEGUARDS & ANTI-BLOAT DISCIPLINE: `arch-utils` & EMBEDDED `perlz`
+================================================================================
+File    : arch-utils-safe-guards.txt
+Scope   : omnivault/omnivault -> exported ~/arch-utils/arch-utils
+Baseline: Checkpoint A (2026-12-31, stripped static musl _install/bin/arch-utils)
+          Total: 1,001,360 bytes (978 KB)
+          ELF  : text=980,985  data=14,248  bss=7,784  (data+bss = 22,032 bytes)
+License : GPLv3 (Pure ANSI C89, Zero External Libraries)
+================================================================================
+
+1. CORE PRINCIPLE: CANARY ALARMS, NOT FEATURE STRIPPING
+--------------------------------------------------------------------------------
+`arch-utils` is a full-strength, GNU/Linux-grade rescue and compiler substrate,
+NOT BusyBox. Legitimate `.text` growth from real features (new utilities,
+expanded `perlz` capabilities, `ccc` frontends, future `omniash`) is expected
+and welcome.
+
+What these safeguards prevent is SILENT, ACCIDENTAL BLOAT caused by bugs:
+  - Stray `static` scratch buffers inflating `.bss` / `.data` across all applets
+  - `static const` lookup tables accidentally placed in `.h` headers (duplicated
+    into every `.c` file that includes the header)
+  - `perlz` re-implementing algorithms that already exist in `libarchutils.a`
+  - Unintended linker pulls dragging dead code or unused translation units into
+    `_install/bin/arch-utils` or sibling repos (`ccc`, `echelon`, `runepkg`)
+  - Debug fixtures, test strings, or `-pthread` / `perlz_*` symbols leaking into
+    `libarchutils.a` / `libarchutils.so`
+
+
+2. MANDATORY C89 PROGRAMMING PRACTICES (PREVENT BLOAT AT THE SOURCE)
+--------------------------------------------------------------------------------
+
+Rule 1 — Zero Hidden Static Scratch Buffers (`.bss` / `.data` Discipline)
+  BAD : `static char line_buf[65536];` or `static int work[8192];` at file scope
+        or inside a function.
+  WHY : Permanently inflates `.bss`/`.data` for every applet invocation, breaks
+        re-entrancy/thread-safety for multi-threaded `perlz`, and hides memory
+        lifetime.
+  GOOD: Allocate working buffers from a caller-owned `utility_arena_t`, a small
+        bounded stack buffer (<= 4 KB for hot paths), or explicit VM state in
+        `perlz_vm_t` (freed on teardown).
+
+Rule 2 — All Lookup Tables Must Be `static const` Inside `.c` Files (NEVER `.h`)
+  BAD : Defining `static const unsigned char tbl[4096] = { ... };` in a header
+        like `perlz_internal.h` or `utility_*.h`.
+  WHY : Every `.c` file that includes that header gets its own copy. Across 7
+        `perlz_*.aupz.o` units, a single 8 KB table silently turns into 56 KB.
+  GOOD: Declare `extern const unsigned char pz_tbl[...];` in the header and
+        define it ONCE in a single `.c` file so it lives in `.rodata` once.
+
+Rule 3 — Reuse Layer 0; Never Duplicate Engines Inside `perlz`
+  Before adding any non-trivial algorithm to `perlz_*.c` (regex, compression,
+  hashing, diffing, TLS, string interning, expression parsing, symbol tables),
+  check `libarchutils.a` first.
+  WHY : Because `_install/bin/arch-utils` links `perlz_*.aupz.o` directly against
+        `libarchutils.a`, writing a second regex/hash/codec inside `perlz` pays
+        the `.text` cost twice and doubles the security audit surface.
+
+Rule 4 — Keep Translation Units Modular (One Responsibility per `.c` File)
+  Static linking (`musl` / `ld`) pulls archive members from `libarchutils.a` at
+  the `.o` file boundary. If one small helper lives inside a huge `.c` file
+  alongside an unrelated subsystem, calling that helper pulls the entire `.o`.
+  GOOD: Keep distinct features in separate `.c` files and separate optional
+        `perlz` subsystems cleanly so the linker stays surgical.
+
+Rule 5 — Enable Section Garbage Collection on Final Binaries
+  Compile final binary objects (`%.aupz.o` and `arch_utils_main.c`) with:
+      -ffunction-sections -fdata-sections
+  And link `$(TARGET_BIN)` with:
+      -Wl,--gc-sections
+  WHY : Automatically drops unreferenced helper functions and unreachable data
+        at link time without ugly `#ifdef` clutter.
+
+Rule 6 — Strict Embedding Guards (`#ifdef ARCH_UTILS_EMBED_PERLZ`)
+  Any hook wiring `perlz` (or future `omniash`) into `arch_utils_main.c` MUST
+  stay guarded behind its dedicated embed macro so sibling repos (`ccc`, etc.)
+  never accidentally pull `perlz_*.o` or `-pthread`.
+
+Rule 7 — Never Ship Test Corpora or Verbose Trace Tables in Production `.c`
+  Keep selftest strings, benchmark blobs, and verbose AST/opcode dump tables in
+  `test_*.c` or behind `#ifdef PERLZ_DEBUG`. Production units only emit concise
+  diagnostic messages.
+
+Rule 8 — Preserve the Iron Rule on Layer 0 (`libarchutils.a` / `.so`)
+  - Zero `-pthread` in Layer 0 `CFLAGS` / `LDFLAGS` (scope strictly to
+    `%.aupz.o` and `$(TARGET_BIN)`).
+  - Zero `perlz_*` symbols in `libarchutils.a` or `libarchutils.so`.
+  - Keep `perlz_*.aupz.o` strictly BEFORE `$(TARGET_A)` on the link line so
+    static `musl` resolves symbols cleanly left-to-right.
+
+
+3. MANDATORY POST-EXPORT CHECK (`audit-footprint`)
+--------------------------------------------------------------------------------
+Run this check EVERY TIME updated `perlz` code (or any new Layer 0 / applet
+code) is exported into `arch-utils` via `export_>_arch-utils.sh`.
+
+Output format: ONE plain-text, human-readable verification file
+(`arch-utils_footprint_report.txt`) read line-by-line (zero JSON).
+
+What `audit-footprint` verifies:
+  [Check 1] ELF Section Totals (`size _install/bin/arch-utils`)
+            Records exact `text`, `data`, `bss`, and stripped file size.
+  [Check 2] Writable State Canary (`data + bss` hard alarm)
+            FAILS automatically if total `data + bss` exceeds a generous safety
+            ceiling (initial canary: 65,536 bytes; baseline is 22,032 bytes),
+            OR if any single `perlz_*.aupz.o` unit has `data + bss > 4096` bytes.
+            (Real features grow `.text`; unexpected `.data`/`.bss` is almost
+            always an accidental static array.)
+  [Check 3] Per-File `perlz` Object Breakdown (`size perlz_*.aupz.o`)
+            Lists exact `text`, `data`, `bss` for all 7 `perlz` units side by
+            side so any sudden jump after a `perlz` update points straight to
+            the exact `.c` file.
+  [Check 4] Top 15 Largest Writable Data/BSS Symbols & Top 15 Code Symbols
+            Uses `nm --size-sort -r` on the unstripped binary (or `.aupz.o`
+            objects) so any stray buffer, duplicated table, or bloated function
+            appears immediately at the top of the report.
+  [Check 5] Duplicate Static Table Detection Across `perlz_*.aupz.o`
+            Flags any read-only/data symbol (`r`/`d`/`b`) >= 256 bytes whose
+            name appears in more than one `perlz_*.aupz.o` file (catches Rule 2
+            header-table mistakes instantly).
+  [Check 6] Layer 0 Boundary & Static Purity Re-Verification
+            - 0 `perlz_*` symbols in `_install/lib/libarchutils.a`
+            - 0 `perlz_*` symbols in `_install/lib/libarchutils.so`
+            - 0 `pthread` `DT_NEEDED` entries in `_install/lib/libarchutils.so`
+            - Static `musl` binary confirms no dynamic interpreter (`PT_INTERP`).
+
+
+4. DROP-IN `Makefile.arch-utils` TARGET (READY FOR ANTIGRAVITY)
+--------------------------------------------------------------------------------
+Add the following target to `Makefile.arch-utils` and call it at the end of
+`test-arch-utils-perlz` and inside `export_>_arch-utils.sh` verification:
+
+# ---- Begin Makefile.arch-utils snippet ----
+FOOTPRINT_REPORT = arch-utils_footprint_report.txt
+MAX_TOTAL_DATA_BSS = 65536
+MAX_PERLZ_OBJ_DATA_BSS = 4096
+
+.PHONY: audit-footprint
+audit-footprint: $(TARGET_BIN) $(TARGET_A) $(TARGET_SO)
+	@echo "[AUDIT] Generating $(FOOTPRINT_REPORT)..."
+	@{ \
+	  echo "================================================================"; \
+	  echo "ARCH-UTILS FOOTPRINT & LEAKAGE REPORT"; \
+	  echo "================================================================"; \
+	  echo ""; \
+	  echo "[1] Binary File Size & ELF Sections ($(TARGET_BIN)):"; \
+	  ls -lh $(TARGET_BIN); \
+	  size $(TARGET_BIN); \
+	  echo ""; \
+	  echo "[2] Per-Unit perlz Object Breakdown (perlz_*.aupz.o):"; \
+	  size $(PERLZ_EMBED_OBJS); \
+	  echo ""; \
+	  echo "[3] Top 15 Largest Writable Data/BSS Symbols (perlz_*.aupz.o):"; \
+	  nm --size-sort -r $(PERLZ_EMBED_OBJS) 2>/dev/null \
+	    | awk '$$2 ~ /^[BbDdGgSs]$$/ { print }' | head -n 15; \
+	  echo ""; \
+	  echo "[4] Top 15 Largest Code/Rodata Symbols (perlz_*.aupz.o):"; \
+	  nm --size-sort -r $(PERLZ_EMBED_OBJS) 2>/dev/null \
+	    | awk '$$2 ~ /^[TtRr]$$/ { print }' | head -n 15; \
+	  echo ""; \
+	  echo "[5] Duplicate Static Data/Rodata Symbol Check (>=256B across perlz):"; \
+	  nm --size-sort $(PERLZ_EMBED_OBJS) 2>/dev/null \
+	    | awk '$$2 ~ /^[rRdDbB]$$/ && strtonum("0x"$$1) >= 256 { cnt[$$3]++ } \
+	           END { found=0; for (k in cnt) if (cnt[k] > 1) { \
+	                   print "  DUPLICATE: " k " (" cnt[k] " copies)"; found=1 } \
+	                 if (!found) print "  PASS: zero duplicated tables (>=256B)" }'; \
+	  echo ""; \
+	  echo "[6] Layer 0 Boundary Check:"; \
+	  a_leaks=$$(nm -g --defined-only $(TARGET_A) | grep -c ' perlz_' || true); \
+	  so_leaks=$$(nm -g --defined-only $(TARGET_SO) | grep -c ' perlz_' || true); \
+	  pt_leaks=$$(readelf -d $(TARGET_SO) | grep -c 'pthread' || true); \
+	  echo "  libarchutils.a  perlz_* symbols : $$a_leaks"; \
+	  echo "  libarchutils.so perlz_* symbols : $$so_leaks"; \
+	  echo "  libarchutils.so pthread NEEDED  : $$pt_leaks"; \
+	} > $(FOOTPRINT_REPORT)
+	@cat $(FOOTPRINT_REPORT)
+	@# Enforce hard canary ceilings
+	@tot_db=$$(size $(TARGET_BIN) | awk 'NR==2 { print $$2 + $$3 }'); \
+	 if [ "$$tot_db" -gt "$(MAX_TOTAL_DATA_BSS)" ]; then \
+	   echo "[FAIL] $(TARGET_BIN) data+bss=$$tot_db exceeds canary $(MAX_TOTAL_DATA_BSS)!"; \
+	   exit 1; \
+	 fi
+	@for obj in $(PERLZ_EMBED_OBJS); do \
+	   obj_db=$$(size "$$obj" | awk 'NR==2 { print $$2 + $$3 }'); \
+	   if [ "$$obj_db" -gt "$(MAX_PERLZ_OBJ_DATA_BSS)" ]; then \
+	     echo "[FAIL] $$obj data+bss=$$obj_db exceeds canary $(MAX_PERLZ_OBJ_DATA_BSS)!"; \
+	     exit 1; \
+	   fi; \
+	 done
+	@test $$(nm -g --defined-only $(TARGET_A) | grep -c ' perlz_' || true) -eq 0
+	@test $$(nm -g --defined-only $(TARGET_SO) | grep -c ' perlz_' || true) -eq 0
+	@test $$(readelf -d $(TARGET_SO) | grep -c 'pthread' || true) -eq 0
+	@echo "[PASS] audit-footprint green."
+# ---- End Makefile.arch-utils snippet ----
+
+Note on `awk` portability: If running under `mawk` (which lacks `strtonum`),
+replace `strtonum("0x"$$1) >= 256` with `nm --radix=d --size-sort` and check
+`$$1 + 0 >= 256`.
+
+
+5. RAPID TRIAGE GUIDE (WHAT TO DO WHEN A CANARY FIRES)
+--------------------------------------------------------------------------------
+Symptom                                | Likely Cause                        | Fix
+---------------------------------------+-------------------------------------+-----------------------------------------
+`.bss` or `.data` jumped unexpectedly  | New `static` array/buffer in `.c`   | Move buffer to `utility_arena_t` or
+                                       |                                     | heap-backed VM state in `perlz_vm_t`.
+---------------------------------------+-------------------------------------+-----------------------------------------
+Duplicate symbol flagged in Check [5]  | `static const` table placed in `.h` | Move definition to one `.c` file and
+                                       |                                     | declare `extern const` in the header.
+---------------------------------------+-------------------------------------+-----------------------------------------
+`.text` jumped >100 KB on a small edit | Pulled an unexpected `.o` archive   | Link once with `-Wl,-Map=au.map` and
+                                       | member or duplicated Layer 0 logic  | inspect what referenced the pulled `.o`.
+---------------------------------------+-------------------------------------+-----------------------------------------
+`libarchutils.so` shows `pthread`      | `-pthread` leaked into global       | Restrict `-pthread` strictly to
+                                       | `CFLAGS` or `LDFLAGS`               | `%.aupz.o` and `$(TARGET_BIN)` only.
+---------------------------------------+-------------------------------------+-----------------------------------------
+Legitimate new feature pushed `data +  | Real intentional growth (e.g. new   | Read `arch-utils_footprint_report.txt`
+bss` near the canary ceiling           | opcode/dispatch table)              | line-by-line, confirm every symbol is
+                                       |                                     | expected, then raise the ceiling cleanly.
+
+
+6. ROUTINE `perlz` -> `arch-utils` UPDATE CHECKLIST
+--------------------------------------------------------------------------------
+Whenever `perlz` changes and gets exported into `arch-utils`:
+  1. Run `make export-all` in `omnivault/omnivault`.
+  2. In `~/arch-utils/arch-utils`, build both `make all` and `make musl-all`.
+  3. Run `make audit-layer0 && make audit-footprint && make test-arch-utils-perlz`.
+  4. Visually scan `arch-utils_footprint_report.txt` (takes ~15 seconds):
+     - Confirm `perlz_*.aupz.o` growth matches the actual feature you coded.
+     - Confirm Top 15 writable symbols contain zero accidental scratch buffers.
+     - Confirm zero duplicated tables and zero Layer 0 / `pthread` leaks.
+  5. Commit once green.
+================================================================================
+One tiny detail to keep in mind when Antigravity wires that Makefile snippet in: using nm --radix=d --size-sort right away avoids any gawk vs. mawk difference on Debian/Kali WSL, so Check [5] works identically on every Linux box without needing strtonum.

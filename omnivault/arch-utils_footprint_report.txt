@@ -1,0 +1,50 @@
+================================================================
+ARCH-UTILS FOOTPRINT & LEAKAGE REPORT
+================================================================
+
+[1] Binary File Size & ELF Sections (_install/bin/arch-utils):
+-rwxr-xr-x 1 michko michko 1015K Dec 31 03:53 _install/bin/arch-utils
+   text	   data	    bss	    dec	    hex	filename
+ 957970	  14992	   3848	 976810	  ee7aa	_install/bin/arch-utils
+
+[2] Per-Unit perlz Object Breakdown (perlz_*.aupz.o):
+   text	   data	    bss	    dec	    hex	filename
+  17537	      0	      0	  17537	   4481	perlz_val.aupz.o
+  81547	    192	      0	  81739	  13f4b	perlz_parse.aupz.o
+  30599	      0	      0	  30599	   7787	perlz_vm.aupz.o
+   6555	      0	     40	   6595	   19c3	perlz_chan.aupz.o
+   2355	      0	      0	   2355	    933	perlz_io.aupz.o
+   6917	      0	      0	   6917	   1b05	perlz_sys.aupz.o
+   4625	      0	      0	   4625	   1211	perlz_cli.aupz.o
+
+[3] Top 15 Largest Writable Data/BSS Symbols (perlz_*.aupz.o):
+0000000000000192 d vmods.0
+0000000000000040 b s_arena_init_mtx
+
+[4] Top 15 Largest Code/Rodata Symbols (perlz_*.aupz.o):
+0000000000001811 T perlz_val_to_num
+0000000000001198 T perlz_val_drop
+0000000000000972 T perlz_hash_set
+0000000000000943 T perlz_val_str_cat
+0000000000000940 T perlz_hash_get
+0000000000000833 T perlz_val_clone
+0000000000000732 T perlz_hash_keys
+0000000000000621 t pz_val_cmp_lex
+0000000000000569 T perlz_arr_push
+0000000000000524 T perlz_re_pin_match
+0000000000000522 T perlz_arr_create
+0000000000000513 t pz_hash_rehash
+0000000000000475 t pz_arr_ensure_cap
+0000000000000424 T perlz_hash_values
+0000000000000393 t pz_hash_find_slot
+
+[5] Duplicate Static Data/Rodata Symbol Check (>=256B across perlz):
+  DUPLICATE: .LC12 (2 copies)
+  DUPLICATE: .LC13 (2 copies)
+  DUPLICATE: .LC14 (2 copies)
+  DUPLICATE: .LC0 (2 copies)
+
+[6] Layer 0 Boundary Check:
+  libarchutils.a  perlz_* symbols : 0
+  libarchutils.so perlz_* symbols : 0
+  libarchutils.so pthread NEEDED  : 0

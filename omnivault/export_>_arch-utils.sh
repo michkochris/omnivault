@@ -35,6 +35,9 @@ rm -f "$TARGET_DIR"/arch-utils "$TARGET_DIR"/test_layer0 "$TARGET_DIR"/test_phas
 copied_count=0
 for src in "$SCRIPT_DIR"/utility_*.c "$SCRIPT_DIR"/utility_*.h \
            "$SCRIPT_DIR"/arch_utils_main.c \
+           "$SCRIPT_DIR"/ccc_frontend.c "$SCRIPT_DIR"/ccc_frontend.h "$SCRIPT_DIR"/ccc_xs.c "$SCRIPT_DIR"/ccc_xs.h \
+           "$SCRIPT_DIR"/omni_m4.c "$SCRIPT_DIR"/omni_m4.h \
+           "$SCRIPT_DIR"/perlz_*.c "$SCRIPT_DIR"/perlz_api.h "$SCRIPT_DIR"/perlz_internal.h \
            "$SCRIPT_DIR"/arch-utils-config "$SCRIPT_DIR"/omnivault.h; do
     if [ -f "$src" ]; then
         filename="$(basename "$src")"
@@ -55,7 +58,15 @@ for src in "$SCRIPT_DIR"/ztestsuite/test_layer0.c \
            "$SCRIPT_DIR"/ztestsuite/test_pkg_vercmp_ux.c "$SCRIPT_DIR"/ztestsuite/test_pkg_batch_proof.sh \
            "$SCRIPT_DIR"/ztestsuite/test_utility_resolver.c "$SCRIPT_DIR"/ztestsuite/test_utility_resolver_proof.sh \
            "$SCRIPT_DIR"/ztestsuite/test_layer0_lockdown.c "$SCRIPT_DIR"/ztestsuite/test_layer0_lockdown_proof.sh \
-           "$SCRIPT_DIR"/ztestsuite/test_utility_psychic.c "$SCRIPT_DIR"/ztestsuite/test_utility_psychic_proof.sh; do
+           "$SCRIPT_DIR"/ztestsuite/test_utility_psychic.c "$SCRIPT_DIR"/ztestsuite/test_utility_psychic_proof.sh \
+           "$SCRIPT_DIR"/ztestsuite/test_ccc.sh \
+           "$SCRIPT_DIR"/ztestsuite/massive_test.h "$SCRIPT_DIR"/ztestsuite/massive_test.c \
+           "$SCRIPT_DIR"/ztestsuite/massive_test.cc "$SCRIPT_DIR"/ztestsuite/massive_test.java \
+           "$SCRIPT_DIR"/ztestsuite/massive_test.f90 "$SCRIPT_DIR"/ztestsuite/massive_test.go \
+           "$SCRIPT_DIR"/ztestsuite/massive_test.rs "$SCRIPT_DIR"/ztestsuite/massive_test.zig \
+           "$SCRIPT_DIR"/ztestsuite/massive_test.adb "$SCRIPT_DIR"/ztestsuite/massive_test.cob "$SCRIPT_DIR"/ztestsuite/massive_test.xs \
+           "$SCRIPT_DIR"/ztestsuite/test_omni_m4.c \
+           "$SCRIPT_DIR"/ztestsuite/test_utility_compiler_plumbing.c; do
     if [ -f "$src" ]; then
         filename="$(basename "$src")"
         cp -f "$src" "$TARGET_DIR/ztestsuite/$filename"

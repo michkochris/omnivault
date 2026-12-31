@@ -1,0 +1,397 @@
+================================================================================
+
+PERL 5 ARCHITECTURAL PITFALLS & PERLZ CLEAN-ROOM COUNTERMEASURES
+
+File    : perl5_pitfalls.txt
+
+Purpose : Reference guide for designing `perlz` (multi-threaded, strict ANSI C89
+
+          micro-Perl on Layer 0 `arch-utils`) without repeating Perl 5's
+
+          historical C-level architectural debt.
+
+================================================================================
+
+
+
+
+
+1. GLOBAL STATE & THE `dTHX` / `pTHX` / `aTHX` MACRO SOUP
+
+--------------------------------------------------------------------------------
+
+What Perl 5 Did Wrong:
+
+  - Perl 5 (1994) was built around hundreds of process-global C variables
+
+    (`PL_*`). When multi-threading (`MULTIPLICITY` / `USE_ITHREADS`) was bolted
+
+    on years later, every global had to be moved into a giant `PerlInterpreter`
+
+    struct and accessed through `my_perl->I...`.
+
+  - To avoid rewriting every function signature, Perl 5 buried the interpreter
+
+    pointer inside preprocessor macros (`dTHX`, `pTHX_`, `aTHX_`, `PERL_GET_THX`)
+
+    that silently expand to hidden parameters or expensive TLS lookups.
+
+  - Result: Unreadable C code, brittle preprocessor expansions, and hidden
+
+    performance cliffs whenever a function accidentally falls back to `dTHX`.
+
+
+
+How `perlz` Skips Past It:
+
+  - Zero mutable global state from commit #1.
+
+  - Every VM/runtime C89 function takes an explicit context pointer as its
+
+    first argument: `perlz_thr_t *thr` (thread-local state) or
+
+    `const perlz_prog_t *prog` (immutable shared program).
+
+  - Zero hidden context-passing macros.
+
+
+
+
+
+2. `ithreads` INTERPRETER CLONING (CONCURRENCY ANTI-PATTERN)
+
+--------------------------------------------------------------------------------
+
+What Perl 5 Did Wrong:
+
+  - Because Perl 5's optree, symbol tables, and scalars were tangled with
+
+    mutable runtime state and non-atomic refcounts, Perl 5 could not safely
+
+    share them across OS threads.
+
+  - Its solution (`ithreads`) deep-clones the ENTIRE interpreter state
+
+    (`perl_clone()`) every time a thread spawns—copying every variable, hash,
+
+    and optree node into the new thread.
+
+  - Result: Spawning a thread is slow, eats megabytes of RAM, and breaks C
+
+    extensions that aren't clone-aware.
+
+
+
+How `perlz` Skips Past It:
+
+  - Hard architectural split between TWO lifetimes:
+
+      1. `const perlz_prog_t` (IMMUTABLE, SHARED across all threads, zero locks):
+
+         Compiled bytecode, constant pool, `utility_intern_t` symbol table,
+
+         and compiled `utility_regex_t` Pike VM programs.
+
+      2. `perlz_thr_t` (THREAD-LOCAL, ISOLATED, zero GIL):
+
+         Per-thread `utility_arena_t`, tagged value stack, call frames,
+
+         local variables, and mutable `utility_regex_ctx_t`.
+
+  - Cross-thread communication uses explicit, bounded message channels passing
+
+    immutable slices/values—never implicit shared mutable scalars.
+
+
+
+
+
+3. THE `SV` UPGRADE HIERARCHY & MUTATE-ON-READ SCALARS
+
+--------------------------------------------------------------------------------
+
+What Perl 5 Did Wrong:
+
+  - A Perl 5 scalar (`SV`) is a complex polymorphic C struct with ~15 upgrade
+
+    levels (`SV`, `IV`, `NV`, `PV`, `PVIV`, `PVNV`, `PVMG`, `PVLV`, ...),
+
+    separate `sv_any` heap allocations, and attached `MAGIC` linked lists.
+
+  - Even *reading* a scalar can mutate it in place (e.g., printing an integer
+
+    upgrades the `SV` to `PVIV` and caches a heap-allocated string copy).
+
+  - Result: Heavy pointer chasing, terrible CPU cache locality, and scalars
+
+    that cannot be safely read concurrently from multiple threads.
+
+
+
+How `perlz` Skips Past It:
+
+  - Flat, fixed-size tagged value (`perlz_val_t`, 16 or 24 bytes):
+
+    `{ uint32_t tag; uint32_t flags; union { int64_t i; double f; utility_slice_t s; ... } u; }`
+
+  - Values are NEVER mutated on read.
+
+  - No hidden `MAGIC` vtable chains checked on every scalar access.
+
+
+
+
+
+4. NON-ATOMIC REFERENCE COUNTING & CIRCULAR LEAKS
+
+--------------------------------------------------------------------------------
+
+What Perl 5 Did Wrong:
+
+  - Perl 5 manages memory via non-atomic `SvREFCNT_inc` / `SvREFCNT_dec` on
+
+    every value. Refcount churn burns CPU cache lines, makes sharing across
+
+    threads impossible without atomic overhead, and leaks memory silently on
+
+    any reference cycle unless the user manually calls `Scalar::Util::weaken`.
+
+
+
+How `perlz` Skips Past It:
+
+  - Thread-local `utility_arena_t` handles ASTs, compile-time data, and
+
+    bounded temporary/scratch allocations with O(1) bulk teardown.
+
+  - Runtime containers (arrays/hashes) belong strictly to one thread's
+
+    allocator; sending data across a channel transfers or copies value slices
+
+    cleanly—zero cross-thread refcounting.
+
+
+
+
+
+5. POINTER-CHASING OPTREE (`OP *`) VS. FLAT BYTECODE
+
+--------------------------------------------------------------------------------
+
+What Perl 5 Did Wrong:
+
+  - Perl 5 does not execute flat bytecode. It executes a huge heap-allocated
+
+    tree of `OP` structs (`UNOP`, `BINOP`, `LOGOP`, `LISTOP`, `PMOP`) linked by
+
+    `op_next` pointers, dispatching via indirect function pointer calls:
+
+      `while ((PL_op = PL_op->op_ppaddr(aTHX)))`
+
+  - Result: Massive memory overhead per expression, constant L1/L2 cache
+
+    misses, poor branch prediction, and nearly impossible to serialize or
+
+    optimize cleanly.
+
+
+
+How `perlz` Skips Past It:
+
+  - Lower the arena-backed AST into a compact, contiguous, immutable flat
+
+    bytecode array (`uint32_t` instructions + constant pool indices).
+
+  - Execute in a tight, cache-friendly C89 `switch` dispatch loop with
+
+    compile-time constant folding (via `utility_expr`) and dead-code pruning.
+
+
+
+
+
+6. ENTANGLED LEXER, PARSER & LIVE RUNTIME (`toke.c` + `BEGIN`)
+
+--------------------------------------------------------------------------------
+
+What Perl 5 Did Wrong:
+
+  - Perl 5's hand-written lexer (`toke.c`, >13,000 lines) is deeply coupled to
+
+    the Yacc parser (`perly.y`) and live runtime state.
+
+  - `BEGIN { ... }` blocks execute arbitrary Perl code *in the middle of
+
+    parsing*, function prototypes (`sub foo ($@)`) alter how subsequent code
+
+    parses, and `/` vs. regex vs. indirect-object syntax makes static parsing
+
+    famously undecidable ("Only perl can parse Perl").
+
+
+
+How `perlz` Skips Past It:
+
+  - Strict, clean compiler pipeline:
+
+      Source -> `utility_lexer` -> Recursive-Descent + Pratt Parser
+
+             -> Arena AST -> Constant Fold / Opt -> Immutable `perlz_prog_t`
+
+  - No arbitrary runtime code mutating grammar rules mid-parse.
+
+  - No indirect-object syntax (`new Foo $x`) or prototype-driven grammar hacks.
+
+
+
+
+
+7. BACKTRACKING REGEX ENGINE & THE `$&` / `$`` / `$'` GLOBAL PENALTY
+
+--------------------------------------------------------------------------------
+
+What Perl 5 Did Wrong:
+
+  - Perl 5's regex engine (`regexec.c`) uses backtracking NFA execution with
+
+    embedded code blocks (`(?{ ... })`), making it vulnerable to exponential
+
+    ReDoS hangs and C stack exhaustion.
+
+  - Historically, referencing `$&`, `` $` ``, or `$'` *anywhere* in a program
+
+    forced Perl 5 to copy the matched string on *every* regex match in the
+
+    entire process.
+
+  - Match variables (`$1`, `$2`, ...) were tied to interpreter-global state.
+
+
+
+How `perlz` Skips Past It:
+
+  - Built directly on Layer 0 `utility_regex` (Thompson NFA / Pike VM):
+
+    guaranteed linear time, ReDoS-immune, hard step cap (1,000,000).
+
+  - Compiled `utility_regex_t` is immutable and shared across all threads.
+
+  - `$0..$15` captures live strictly in each thread's `utility_regex_ctx_t`
+
+    as zero-copy `(offset, len)` slices—zero global copy penalty.
+
+
+
+
+
+8. GLOBAL PUNCTUATION VARIABLES & ACTION-AT-A-DISTANCE
+
+--------------------------------------------------------------------------------
+
+What Perl 5 Did Wrong:
+
+  - Dozens of global punctuation variables (`$/`, `$,`, `$\`, `$|`, `$^W`,
+
+    `$!`, `$_`) create invisible action-at-a-distance bugs whenever one
+
+    function or module forgets `local $/;` and breaks every caller's I/O.
+
+
+
+How `perlz` Skips Past It:
+
+  - Keep `$_` strictly lexical/thread-local (never process-global).
+
+  - Pass I/O delimiters, encoding, and compression options explicitly to
+
+    Layer 0 intrinsics instead of mutating hidden global punctuation state.
+
+
+
+
+
+9. EXPOSING INTERNAL VM STRUCTS TO XS (PERMANENT ABI FREEZE)
+
+--------------------------------------------------------------------------------
+
+What Perl 5 Did Wrong:
+
+  - Perl 5's XS C-extension API exposed raw internal `SV`/`AV`/`HV`/`OP` struct
+
+    layouts and macros directly to thousands of CPAN modules.
+
+  - Because third-party C code pokes directly at VM internals, Perl 5 core
+
+    maintainers were locked out of modernizing the VM for decades.
+
+
+
+How `perlz` Skips Past It:
+
+  - Strict opaque handles (`perlz_prog_t *`, `perlz_thr_t *`) at the public
+
+    C89 / C++20 `omni_guard.h` boundary.
+
+  - Only fixed-width public config/result structs cross the FFI boundary
+
+    (locked with C++20 `static_assert`). Internal VM opcodes and value layouts
+
+    remain 100% private and free to optimize.
+
+
+
+
+
+10. `wantarray` CONTEXT AMBIGUITY & SILENT COERCION TRAPS
+
+--------------------------------------------------------------------------------
+
+What Perl 5 Did Wrong:
+
+  - Every expression in Perl 5 is evaluated in void, scalar, or list context,
+
+    and functions can inspect `wantarray` to return completely different types.
+
+  - Silent string-to-number coercion (`"12abc" + 1 == 13`, `"foo" == "bar"`
+
+    evaluating to true because both coerce to `0`) hides real bugs.
+
+
+
+How `perlz` Skips Past It:
+
+  - Strict-by-default lexical variables (`my`).
+
+  - Clean, predictable type semantics (explicit numeric vs. string operators
+
+    `==`/`eq`, explicit conversion or fault on non-numeric strings in strict
+
+    mode) and no hidden `wantarray` return-type polymorphism.
+
+
+
+
+
+11. MONOLITHIC `Configure` & `#ifdef` EXPLOSION
+
+--------------------------------------------------------------------------------
+
+What Perl 5 Did Wrong:
+
+  - Perl 5's `Configure` script is a ~25,000-line metaconfig maze generating
+
+    thousands of `#ifdef` combinations across dead 1980s Unix platforms.
+
+
+
+How `perlz` Skips Past It:
+
+  - Clean, deterministic `Makefile` targeting strict ANSI C89
+
+    (`-std=c89 -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Wpedantic -Werror
+
+    -Wshadow -Wundef`) and static `musl` on Linux, inheriting all codecs,
+
+    TLS 1.3, regex, lexer, and diff engines directly from `libarchutils.a`.
+
+================================================================================

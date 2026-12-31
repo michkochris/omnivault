@@ -109,6 +109,28 @@ int main() {
     popts.flags = UTILITY_PSYCHIC_FLAG_QUIET | UTILITY_PSYCHIC_FLAG_ALLOW_LIVE | UTILITY_PSYCHIC_FLAG_MERGE_SPLIT;
     if (omnivault::guard::psychic_repair(popts, prep) != 2 || prep.fatal_errors == 0U) ok = false;
 
+    /* 9. Layer 0 Gen 2b Compiler Plumbing (intern/symtab/diag) FFI seam check */
+    {
+        utility_arena_t pa;
+        utility_intern_t pi;
+        utility_symtab_t pst;
+        utility_diag_bag_t pbag;
+        utility_sym_id_t pid = UTILITY_SYM_INVALID;
+        utility_sym_entry_t pe{}, pout{};
+        if (utility_arena_init_heap(&pa, 16384U, 262144U) != UTILITY_SUCCESS) ok = false;
+        if (utility_intern_init(&pi, 0U, 0U) != UTILITY_SUCCESS) ok = false;
+        if (utility_symtab_init(&pst, &pa, 16U, 64U) != UTILITY_SUCCESS) ok = false;
+        if (utility_diag_bag_init(&pbag, &pa, &pi, 8U) != UTILITY_SUCCESS) ok = false;
+        if (utility_intern_cstr(&pi, "typedef_ffi", &pid) != UTILITY_SUCCESS || pid == UTILITY_SYM_INVALID) ok = false;
+        pe.sym_id = pid;
+        pe.ns = UTILITY_SYM_NS_ORDINARY;
+        pe.kind = 1U;
+        if (utility_symtab_define(&pst, &pe) != UTILITY_SUCCESS) ok = false;
+        if (!utility_symtab_lookup(&pst, pid, UTILITY_SYM_NS_ORDINARY, &pout) || pout.kind != 1U) ok = false;
+        utility_intern_destroy(&pi);
+        utility_arena_destroy(&pa);
+    }
+
     if (ok) {
         std::printf("[SEC-07]  C89 <-> C++20 FFI static_assert & noexcept : PASS\n");
         return 0;

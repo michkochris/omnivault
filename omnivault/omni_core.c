@@ -18,6 +18,8 @@
 #include "omnivault.h"
 #include "omni_cli.h"
 #include "omni_bridge.h"
+#include "omni_m4.h"
+#include "perlz_api.h"
 #include "utility_nullmatter.h"
 #include <stdio.h>
 #include <string.h>
@@ -321,6 +323,21 @@ static const omni_opt_t patch_opts[] = {
     { "-r", OMNI_ARG_PATH }
 };
 
+static const omni_opt_t m4_opts[] = {
+    { "-D", OMNI_ARG_NONE },
+    { "-I", OMNI_ARG_DIR  },
+    { "-U", OMNI_ARG_NONE }
+};
+
+static const omni_opt_t perlz_opts[] = {
+    { "--no-env", OMNI_ARG_NONE },
+    { "--no-net", OMNI_ARG_NONE },
+    { "-I", OMNI_ARG_DIR  },
+    { "-e", OMNI_ARG_NONE },
+    { "-n", OMNI_ARG_NONE },
+    { "-p", OMNI_ARG_NONE }
+};
+
 static const omni_opt_t doctor_opts[] = {
     { "--allow-live-root", OMNI_ARG_NONE },
     { "--check-db", OMNI_ARG_NONE },
@@ -364,6 +381,7 @@ const omni_applet_t omni_applets[] = {
     { "linuxrc",    omni_solaris_main,   NULL,          0,  OMNI_ARG_NONE },
     { "ln",         dispatch_nullmatter, NULL,          0,  OMNI_ARG_PATH },
     { "ls",         omni_matrix_main,    ls_opts,       10, OMNI_ARG_PATH },
+    { "m4",         omni_m4_main,        m4_opts,       3,  OMNI_ARG_PATH },
     { "md5sum",     dispatch_nullmatter, NULL,          0,  OMNI_ARG_PATH },
     { "mkdir",      omni_matrix_main,    mkdir_opts,    2,  OMNI_ARG_DIR  },
     { "modprobe",   omni_vanguard_main,  modprobe_opts, 7,  OMNI_ARG_NONE },
@@ -373,6 +391,7 @@ const omni_applet_t omni_applets[] = {
     { "nice",       omni_vector_main,    NULL,          0,  OMNI_ARG_NONE },
     { "omniash",    omni_nebula_main,    NULL,          0,  OMNI_ARG_PATH },
     { "patch",      dispatch_nullmatter, patch_opts,    6,  OMNI_ARG_PATH },
+    { "perlz",      perlz_main,          perlz_opts,    6,  OMNI_ARG_PATH },
     { "ping",       omni_ion_main,       ping_opts,     6,  OMNI_ARG_NONE },
     { "poweroff",   omni_solaris_main,   halt_opts,     3,  OMNI_ARG_NONE },
     { "readlink",   dispatch_nullmatter, NULL,          0,  OMNI_ARG_PATH },
@@ -567,6 +586,12 @@ static const omni_applet_info_t omni_applet_info[] = {
       "  -l, -h, -1         Long format / human sizes / single column\n"
       "  -a, -A, -F         All dotfiles / almost-all / classify indicators\n"
       "  -R, -L, -r, -t     Recursive / follow links / reverse / sort by mtime" },
+    { "m4", "Text Search, Diff & Expressions", "Layer 1 C89 (omni_m4 / Layer 0)",
+      "Clean-room POSIX m4 macro processor built on Layer 0 arch-utils",
+      "m4 [-D name[=val]] [-U name] [-I dir] [file...]",
+      "  -D name[=val]      Pre-define macro name to value before processing\n"
+      "  -U name            Undefine macro name before processing\n"
+      "  -I dir             Append directory to include/sinclude search path" },
     { "md5sum", "Codecs, Archives & Digests", "Layer 0 C89 (utility_digestion)",
       "Compute or verify clean-room MD5 message digests",
       "md5sum [-c] [file...]",
@@ -618,6 +643,14 @@ static const omni_applet_info_t omni_applet_info[] = {
       "  -r REJ             Write rejected hunks to REJ (O_NOFOLLOW guarded)\n"
       "  --dry-run          Validate patch without modifying disk\n"
       "  --allow-partial    Apply clean hunks even if others reject (rc=1)" },
+    { "perlz", "Text Search, Diff & Expressions", "Layer 1 C89 (perlz VM + Layer 0)",
+      "Clean-room multi-threaded micro-Perl runtime with Pike VM & codecs",
+      "perlz [-n|-p] [-I DIR] [--no-env] [--no-net] [-e CODE | script.pl] [files...]",
+      "  -e CODE            Execute inline perlz program\n"
+      "  -n / -p            Implicit line loop with lexical $_ (-p auto-prints)\n"
+      "  -I DIR             Prepend .pm module search directory (after virtuals)\n"
+      "  --no-env           Ignore PERLZ_PATH environment search path\n"
+      "  --no-net           Disable network capability (PERLZ_CFG_FLAG_ALLOW_NET)" },
     { "ping", "Layer 0 Network Stack", "Tier 2 C++20 (omni_ion / utility_net)",
       "Send ICMP/TCP reachability probes to a network host",
       "ping [-c COUNT] [-i SEC] [-W SEC] [-s BYTES] [-p PORT] [-q] <host>",
@@ -1076,7 +1109,7 @@ static void print_help(void) {
     printf("  %s[Filesystem & File Utilities]%s\n", c_wht, c_rst);
     printf("    cat, chmod, chown, cp, dd, ln, ls, mkdir, mv, readlink, rm, sanitize, touch\n\n");
     printf("  %s[Text Search, Stream Editing, Diff & Expressions]%s\n", c_wht, c_rst);
-    printf("    diff, egrep, expr, fgrep, grep, patch, sed\n\n");
+    printf("    diff, egrep, expr, fgrep, grep, m4, patch, perlz, sed\n\n");
     printf("  %s[Interactive Viewers, PTY Editor & Dashboards]%s\n", c_wht, c_rst);
     printf("    less, more, vi, tui, tictactoe\n\n");
     printf("  %s[Layer 0 Network Stack]%s\n", c_wht, c_rst);
@@ -1166,7 +1199,7 @@ OMNI_API int omni_dispatch_call(const char *applet_name, int argc, char **argv) 
 
     app = omni_find_applet(applet_name);
     if (app && app->main_fn) {
-        if (omni_handle_applet_meta(app->name, argc, argv, 1)) {
+        if (strcmp(app->name, "perlz") != 0 && omni_handle_applet_meta(app->name, argc, argv, 1)) {
             return 0;
         }
         return app->main_fn(argc, argv);
