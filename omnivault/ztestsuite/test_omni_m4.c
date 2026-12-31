@@ -12,7 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "omni_m4.h"
+#include "omnivault_m4.h"
 
 static int g_pass = 0;
 static int g_fail = 0;

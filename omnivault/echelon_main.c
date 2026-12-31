@@ -19,8 +19,8 @@
 #define ECHELON_STANDALONE 1
 #endif
 
-#include "omni_bridge.h"
-#include "omni_echelon_branding.h"
+#include "omnivault_bridge.h"
+#include "omnivault_echelon_branding.h"
 
 #include <errno.h>
 #include <string.h>

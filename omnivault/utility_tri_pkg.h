@@ -16,7 +16,7 @@
 #include "utility_portable.h"
 #include "utility_defensive.h"
 #include "utility_config.h"
-#include "utility_net.h"
+#include "utility_network.h"
 
 #ifdef __cplusplus
 extern "C" {

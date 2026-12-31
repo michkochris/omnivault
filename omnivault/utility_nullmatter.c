@@ -28,7 +28,7 @@
 #include "utility_submatter.h"
 #include "utility_truematter.h"
 #include "utility_voidmatter.h"
-#include "utility_cmd.h"
+#include "utility_command.h"
 
 /* --- Filesystem & Metadata Applets (Stage 1) --- */
 

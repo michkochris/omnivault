@@ -11,7 +11,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "ccc_frontend.h"
+#include "compiler_frontend.h"
 
 static const char *ccc_base_name(const char *path) {
     const char *slash;

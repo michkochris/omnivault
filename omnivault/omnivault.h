@@ -47,7 +47,7 @@ extern "C" {
 #include "utility_stream.h"
 #include "utility_package.h"
 #include "utility_tri_pkg.h"
-#include "utility_net.h"
+#include "utility_network.h"
 #include "utility_http_fsm.h"
 #include "utility_zstd.h"
 #include "utility_xz.h"
@@ -58,20 +58,20 @@ extern "C" {
 #include "utility_slice.h"
 #include "utility_arena.h"
 #include "utility_lexer.h"
-#include "utility_expr.h"
+#include "utility_expression.h"
 #include "utility_regex.h"
 #include "utility_diff.h"
 #include "utility_resolver.h"
 #include "utility_psychic.h"
-#include "utility_cmd.h"
+#include "utility_command.h"
 #include "utility_host.h"
 
 /* ============================================================================
-   2. UPPER ECHELON & FFI BRIDGE HEADERS (omni_bridge.h)
+   2. UPPER ECHELON & FFI BRIDGE HEADERS (omnivault_bridge.h)
    ============================================================================ */
 #ifdef __has_include
-  #if __has_include("omni_bridge.h")
-    #include "omni_bridge.h"
+  #if __has_include("omnivault_bridge.h")
+    #include "omnivault_bridge.h"
   #endif
 #endif
 

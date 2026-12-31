@@ -8,7 +8,7 @@
 #   [4/9] Strict ANSI C89 release test (-O3 -DNDEBUG) of test_layer0_lockdown
 #   [5/9] ASan + UBSan adversarial run (detect_leaks=1:halt_on_error=1)
 #   [6/9] Strict ANSI C89 build (TLS_HYBRID=1)
-#   [7/9] C++20 omni_guard.h ABI locks (utility_nullmatter_ctx_t) & FFI harness
+#   [7/9] C++20 omnivault_guard.h ABI locks (utility_nullmatter_ctx_t) & FFI harness
 #   [8/9] Live CLI tests (diff, patch, grep/egrep/fgrep symlink, expr, NO_COLOR)
 #   [9/9] Layer 1 omni_applets[] ASCII sort verification & core regressions
 # ==============================================================================
@@ -34,7 +34,7 @@ echo "[1/9] Untouched-source gate (utility_tls13* & all 6 Gen 2 core engines)...
 FROZEN_FILES=(
     utility_tls13.c utility_tls13.h utility_tls13_hybrid.c utility_tls13_hybrid.h
     utility_slice.c utility_slice.h utility_arena.c utility_arena.h
-    utility_lexer.c utility_lexer.h utility_expr.c utility_expr.h
+    utility_lexer.c utility_lexer.h utility_expression.c utility_expression.h
     utility_regex.c utility_regex.h utility_diff.c utility_diff.h
 )
 for f in "${FROZEN_FILES[@]}"; do
@@ -56,7 +56,7 @@ make -f "$MK_FILE" TLS_HYBRID=0 all audit-layer0 >/dev/null
 echo "      PASS"
 
 echo "[3/9] nm -u link-unit purity check on Gen 2 core .l0.o archive members..."
-for obj in utility_slice.l0.o utility_lexer.l0.o utility_expr.l0.o utility_regex.l0.o utility_diff.l0.o; do
+for obj in utility_slice.l0.o utility_lexer.l0.o utility_expression.l0.o utility_regex.l0.o utility_diff.l0.o; do
     [ -f "$obj" ] || { echo "FAIL: missing $obj"; exit 1; }
     BAD_SYMS="$(nm -u "$obj" | grep -E '\b(fopen|open|fread|fwrite|printf|fprintf|lstat|stat|rename|unlink|malloc|calloc|realloc|free|regcomp)\b' || true)"
     if [ -n "$BAD_SYMS" ]; then
@@ -65,7 +65,7 @@ for obj in utility_slice.l0.o utility_lexer.l0.o utility_expr.l0.o utility_regex
         exit 1
     fi
 done
-echo "      PASS (utility_cmd.l0.o isolated; Gen 2 core .o units pull zero POSIX I/O)"
+echo "      PASS (utility_command.l0.o isolated; Gen 2 core .o units pull zero POSIX I/O)"
 
 echo "[4/9] Release -O3 -DNDEBUG run of test_layer0_lockdown..."
 make -f "$MK_FILE" test-layer0-lockdown
@@ -76,12 +76,12 @@ ASAN_BIN="$WORK_TMP/test_layer0_lockdown_asan"
 "$CC_BIN" -std=c89 -D_POSIX_C_SOURCE=200809L -D_XOPEN_SOURCE=700 \
     -Wall -Wextra -Wpedantic -Werror -Wshadow -Wundef \
     -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -I. \
-    "$SCRIPT_DIR/test_layer0_lockdown.c" utility_cmd.c utility_nullmatter.c \
-    utility_diff.c utility_regex.c utility_expr.c utility_lexer.c \
+    "$SCRIPT_DIR/test_layer0_lockdown.c" utility_command.c utility_nullmatter.c \
+    utility_diff.c utility_regex.c utility_expression.c utility_lexer.c \
     utility_arena.c utility_slice.c utility_security.c utility_defensive.c \
     utility_tri_pkg.c utility_tri_pkg_deb.c utility_tri_pkg_rpm.c utility_tri_pkg_alpm.c \
     utility_resolver.c utility_config.c utility_state.c utility_stream.c \
-    utility_http_fsm.c utility_net.c utility_h2.c utility_h3.c utility_cpio.c \
+    utility_http_fsm.c utility_network.c utility_http_2.c utility_http_3.c utility_cpio.c \
     utility_digestion.c utility_host.c utility_antimatter.c utility_deflate.c \
     utility_xz.c utility_zstd.c utility_keccak.c utility_mlkem768.c utility_tls13.c \
     utility_truematter.c utility_rawmatter.c utility_neomatter.c utility_voidmatter.c \
@@ -97,17 +97,17 @@ make -f "$MK_FILE" clean-all >/dev/null
 make -f "$MK_FILE" TLS_HYBRID=1 all >/dev/null
 echo "      PASS"
 
-echo "[7/9] C++20 omni_guard.h ABI layout locks & FFI harness..."
-if [ -f "omni_guard.h" ] && [ -f "$SCRIPT_DIR/test_omni_ffi_guard.cc" ] && [ -f "omni_guard.cc" ] && [ -f "omni_security.cc" ]; then
+echo "[7/9] C++20 omnivault_guard.h ABI layout locks & FFI harness..."
+if [ -f "omnivault_guard.h" ] && [ -f "$SCRIPT_DIR/test_omni_ffi_guard.cc" ] && [ -f "omnivault_guard.cc" ] && [ -f "omnivault_security.cc" ]; then
     FFI_BIN="$WORK_TMP/test_omni_ffi_guard"
     "$CXX_BIN" -std=c++20 -Wall -Wextra -Werror -I. \
-        "$SCRIPT_DIR/test_omni_ffi_guard.cc" omni_guard.cc omni_security.cc _install/lib/libarchutils.a \
+        "$SCRIPT_DIR/test_omni_ffi_guard.cc" omnivault_guard.cc omnivault_security.cc _install/lib/libarchutils.a \
         -pthread -o "$FFI_BIN"
     "$FFI_BIN"
     echo "      PASS"
 else
     "$CXX_BIN" -std=c++20 -fsyntax-only -Wall -Wextra -Werror -I. -x c++ - << 'EOF'
-#include "utility_cmd.h"
+#include "utility_command.h"
 static_assert(sizeof(utility_nullmatter_ctx_t) >= 16U, "ctx ABI");
 int main() { return 0; }
 EOF
@@ -149,8 +149,8 @@ set -e
 echo "      PASS"
 
 echo "[9/9] Layer 1 omni_applets[] ASCII sort check & Layer 0 regressions..."
-if [ -f "omni_core.c" ]; then
-    awk '/const omni_applet_t omni_applets\[\] = \{/,/^\};/' omni_core.c \
+if [ -f "omnivault_core.c" ]; then
+    awk '/const omni_applet_t omni_applets\[\] = \{/,/^\};/' omnivault_core.c \
         | sed -n 's/^[[:space:]]*{[[:space:]]*"\([^"]*\)".*/\1/p' > "$WORK_TMP/applets.txt"
     LC_ALL=C sort -c "$WORK_TMP/applets.txt"
     grep -qx "diff"  "$WORK_TMP/applets.txt"

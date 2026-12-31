@@ -43,21 +43,21 @@ rm -f "$TARGET_DIR"/runepkg_* "$TARGET_DIR"/runas_* \
 copied_count=0
 for src in \
     "$SCRIPT_DIR"/utility_*.c "$SCRIPT_DIR"/utility_*.h \
-    "$SCRIPT_DIR"/omni_core.c "$SCRIPT_DIR"/omni_cli.* \
-    "$SCRIPT_DIR"/omni_solaris.c "$SCRIPT_DIR"/omni_orbit.c \
-    "$SCRIPT_DIR"/omni_vanguard.c "$SCRIPT_DIR"/omni_vector.c \
-    "$SCRIPT_DIR"/omni_matrix.c "$SCRIPT_DIR"/omni_ipc.c \
-    "$SCRIPT_DIR"/omni_broker.c "$SCRIPT_DIR"/omni_spawn.c \
-    "$SCRIPT_DIR"/omni_spawn.h "$SCRIPT_DIR"/omni_event_loop.c \
-    "$SCRIPT_DIR"/omni_event_loop.h "$SCRIPT_DIR"/omni_speech.h \
-    "$SCRIPT_DIR"/omni_hfsm_bridge.h "$SCRIPT_DIR"/omni_bridge.h \
-    "$SCRIPT_DIR"/omni_echelon_shm.h "$SCRIPT_DIR"/omni_echelon_branding.h \
-    "$SCRIPT_DIR"/omni_sigil.h "$SCRIPT_DIR"/echelon_main.c \
-    "$SCRIPT_DIR"/omni_strata.h "$SCRIPT_DIR"/omni_archive.h \
-    "$SCRIPT_DIR"/omni_nebula.cc "$SCRIPT_DIR"/omni_pulsar.cc \
-    "$SCRIPT_DIR"/omni_quasar.cc "$SCRIPT_DIR"/omni_horizon.cc \
-    "$SCRIPT_DIR"/omni_ion.cc "$SCRIPT_DIR"/omni_titan.cc \
-    "$SCRIPT_DIR"/omni_index.cc "$SCRIPT_DIR"/omni_tui.cc \
+    "$SCRIPT_DIR"/omnivault_core.c "$SCRIPT_DIR"/omni_cli.* \
+    "$SCRIPT_DIR"/omnivault_solaris.c "$SCRIPT_DIR"/omnivault_orbit.c \
+    "$SCRIPT_DIR"/omnivault_vanguard.c "$SCRIPT_DIR"/omnivault_vector.c \
+    "$SCRIPT_DIR"/omnivault_matrix.c "$SCRIPT_DIR"/omnivault_ipc.c \
+    "$SCRIPT_DIR"/omnivault_broker.c "$SCRIPT_DIR"/omnivault_spawn.c \
+    "$SCRIPT_DIR"/omnivault_spawn.h "$SCRIPT_DIR"/omnivault_event_loop.c \
+    "$SCRIPT_DIR"/omnivault_event_loop.h "$SCRIPT_DIR"/omnivault_speech.h \
+    "$SCRIPT_DIR"/omnivault_hfsm_bridge.h "$SCRIPT_DIR"/omnivault_bridge.h \
+    "$SCRIPT_DIR"/omnivault_echelon_shm.h "$SCRIPT_DIR"/omnivault_echelon_branding.h \
+    "$SCRIPT_DIR"/omnivault_sigil.h "$SCRIPT_DIR"/echelon_main.c \
+    "$SCRIPT_DIR"/omnivault_strata.h "$SCRIPT_DIR"/omnivault_archive.h \
+    "$SCRIPT_DIR"/omnivault_nebula.cc "$SCRIPT_DIR"/omnivault_pulsar.cc \
+    "$SCRIPT_DIR"/omnivault_quasar.cc "$SCRIPT_DIR"/omnivault_horizon.cc \
+    "$SCRIPT_DIR"/omnivault_ion.cc "$SCRIPT_DIR"/omnivault_titan.cc \
+    "$SCRIPT_DIR"/omnivault_index.cc "$SCRIPT_DIR"/omnivault_tui.cc \
     "$SCRIPT_DIR"/omnivault.h "$SCRIPT_DIR"/omnibox.h "$SCRIPT_DIR"/arch_utils_main.c; do
     if [ -f "$src" ]; then
         filename="$(basename "$src")"

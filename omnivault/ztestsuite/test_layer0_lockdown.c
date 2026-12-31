@@ -18,7 +18,7 @@
 #include <sys/types.h>
 #include <unistd.h>
 
-#include "utility_cmd.h"
+#include "utility_command.h"
 #include "utility_nullmatter.h"
 
 static unsigned long g_pass = 0UL;

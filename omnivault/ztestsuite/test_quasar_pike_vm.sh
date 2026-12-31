@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
 # test_quasar_pike_vm.sh
-# End-to-end parity & ReDoS immunity test suite for omni_quasar.cc
+# End-to-end parity & ReDoS immunity test suite for omnivault_quasar.cc
 # (grep / egrep / fgrep / sed migrated to Layer 0 utility_regex.h Pike VM)
 # =============================================================================
 set -euo pipefail

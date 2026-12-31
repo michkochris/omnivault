@@ -33,18 +33,18 @@ make -f Makefile.arch-utils TLS_HYBRID=0 all >/dev/null
 make -f Makefile.arch-utils TLS_HYBRID=0 audit-layer0 >/dev/null
 echo "  STATUS: PASS"
 
-echo "[2/7] Strict ANSI C89 symbol hygiene check (nm -u on utility_expr.l0.o: zero stdio/errno/ctype/heap/pow)"
+echo "[2/7] Strict ANSI C89 symbol hygiene check (nm -u on utility_expression.l0.o: zero stdio/errno/ctype/heap/pow)"
 FORBIDDEN_RE='^(printf|fprintf|sprintf|snprintf|vprintf|vfprintf|puts|fputs|stderr|stdout|stdin|errno|__errno_location|__ctype_b_loc|isspace|malloc|calloc|realloc|free|pow|powf|powl)(@.*)?$'
-if [ ! -f "utility_expr.l0.o" ]; then
-    echo "  ERROR: missing object file utility_expr.l0.o"
+if [ ! -f "utility_expression.l0.o" ]; then
+    echo "  ERROR: missing object file utility_expression.l0.o"
     exit 1
 fi
-bad_syms="$(nm -u utility_expr.l0.o | awk 'NF>=2{print $2}' | grep -E "$FORBIDDEN_RE" || true)"
+bad_syms="$(nm -u utility_expression.l0.o | awk 'NF>=2{print $2}' | grep -E "$FORBIDDEN_RE" || true)"
 if [ -n "$bad_syms" ]; then
-    echo "  ERROR: forbidden symbols in utility_expr.l0.o: $bad_syms"
+    echo "  ERROR: forbidden symbols in utility_expression.l0.o: $bad_syms"
     exit 1
 fi
-echo "  utility_expr.l0.o undefined: $(nm -u utility_expr.l0.o | awk 'NF>=2{print $2}' | tr '\n' ' ')"
+echo "  utility_expression.l0.o undefined: $(nm -u utility_expression.l0.o | awk 'NF>=2{print $2}' | tr '\n' ' ')"
 echo "  STATUS: PASS"
 
 echo "[3/7] Strict ANSI C89 Phase [3] test suite (O3 / NDEBUG)"
@@ -53,7 +53,7 @@ echo "  STATUS: PASS"
 
 echo "[4/7] ASan + UBSan Phase [3] adversarial test suite"
 "$CC" $C89_FLAGS $SAN_FLAGS \
-    "$SCRIPT_DIR/test_phase3_gen2.c" utility_expr.c utility_lexer.c utility_slice.c utility_arena.c utility_state.c utility_security.c \
+    "$SCRIPT_DIR/test_phase3_gen2.c" utility_expression.c utility_lexer.c utility_slice.c utility_arena.c utility_state.c utility_security.c \
     -o "$TMP_BIN_SAN"
 UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1" \
 ASAN_OPTIONS="detect_leaks=1:halt_on_error=1" \
@@ -65,10 +65,10 @@ make -f Makefile.arch-utils clean >/dev/null
 make -f Makefile.arch-utils TLS_HYBRID=1 all >/dev/null
 echo "  STATUS: PASS"
 
-echo "[6/7] C++20 FFI & ABI Layout Lock check (omni_guard.h: utility_expr_result_t == 24B on LP64)"
+echo "[6/7] C++20 FFI & ABI Layout Lock check (omnivault_guard.h: utility_expr_result_t == 24B on LP64)"
 if command -v "$CXX" >/dev/null 2>&1; then
     cat << 'EOF' > "$TMP_CXX_CHECK"
-#include "omni_guard.h"
+#include "omnivault_guard.h"
 int main() {
     utility_expr_result_t res;
     utility_diag_t diag;

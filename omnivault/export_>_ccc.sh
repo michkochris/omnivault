@@ -34,7 +34,7 @@ rm -f "$TARGET_DIR"/arch-utils "$TARGET_DIR"/ccc "$TARGET_DIR"/libarchutils.a \
 l0_count=0
 for src in "$SCRIPT_DIR"/utility_*.c "$SCRIPT_DIR"/utility_*.h \
            "$SCRIPT_DIR"/arch_utils_main.c \
-           "$SCRIPT_DIR"/omni_m4.c "$SCRIPT_DIR"/omni_m4.h \
+           "$SCRIPT_DIR"/omnivault_m4.c "$SCRIPT_DIR"/omnivault_m4.h \
            "$SCRIPT_DIR"/arch-utils-config "$SCRIPT_DIR"/omnivault.h; do
     if [ -f "$src" ]; then
         filename="$(basename "$src")"
@@ -44,7 +44,7 @@ for src in "$SCRIPT_DIR"/utility_*.c "$SCRIPT_DIR"/utility_*.h \
 done
 
 ccc_count=0
-for src in "$SCRIPT_DIR"/ccc_*.c "$SCRIPT_DIR"/ccc_*.h \
+for src in "$SCRIPT_DIR"/compiler_*.c "$SCRIPT_DIR"/compiler_*.h "$SCRIPT_DIR"/ccc_*.c "$SCRIPT_DIR"/ccc_*.h \
            "$SCRIPT_DIR"/ccc_*.cc "$SCRIPT_DIR"/ccc_*.hpp \
            "$SCRIPT_DIR"/arch_utils_ccc_playground.txt; do
     if [ -f "$src" ]; then

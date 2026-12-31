@@ -19,12 +19,12 @@
 #include "utility_tri_pkg.h"
 #include "utility_resolver.h"
 #include "utility_psychic.h"
-#include "utility_net.h"
+#include "utility_network.h"
 #include "utility_tls13.h"
-#include "ccc_frontend.h"
-#include "omni_m4.h"
+#include "compiler_frontend.h"
+#include "omnivault_m4.h"
 #ifdef ARCH_UTILS_EMBED_PERLZ
-#include "perlz_api.h"
+#include "perlz_api_abi.h"
 
 extern int perlz_main(int argc, char **argv);
 #endif
@@ -943,7 +943,7 @@ static int run_tri_pkg_cli(
     return 1;
 }
 
-int main(int argc, char **argv) {
+int arch_utils_main(int argc, char **argv) {
     utility_nullmatter_ctx_t ctx;
     const char *prog;
     const char *pre_config = NULL;
@@ -1101,3 +1101,9 @@ int main(int argc, char **argv) {
 
     return utility_nullmatter_dispatch(&ctx, argv[arg_idx], argc - arg_idx, argv + arg_idx);
 }
+
+#ifndef OMNIVAULT_EMBED_ARCH_UTILS
+int main(int argc, char **argv) {
+    return arch_utils_main(argc, argv);
+}
+#endif

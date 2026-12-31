@@ -11,7 +11,7 @@
 
 #include "crackpkg.h"
 #include "utility_digestion.h"
-#include "utility_net.h"
+#include "utility_network.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

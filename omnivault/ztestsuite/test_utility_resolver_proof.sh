@@ -99,7 +99,7 @@ grep -q "Stage 2 (Target Packages)" "$TMP_WORK/dry.out"
 if command -v clang++ >/dev/null 2>&1 || command -v g++ >/dev/null 2>&1; then
     echo "==> [PROOF 4/4] Checking C89 <-> C++20 FFI ABI locks (test_omni_ffi_guard)..."
     CXX_BIN="$(command -v clang++ || command -v g++)"
-    "$CXX_BIN" -std=c++20 -Wall -Wextra -I. "$SCRIPT_DIR/test_omni_ffi_guard.cc" omni_guard.cc omni_security.cc ./_install/lib/libarchutils.a -pthread -o "$TMP_WORK/test_ffi"
+    "$CXX_BIN" -std=c++20 -Wall -Wextra -I. "$SCRIPT_DIR/test_omni_ffi_guard.cc" omnivault_guard.cc omnivault_security.cc ./_install/lib/libarchutils.a -pthread -o "$TMP_WORK/test_ffi"
     "$TMP_WORK/test_ffi"
 else
     echo "==> [PROOF 4/4] Skipped C++20 FFI guard (no clang++/g++ found in PATH)."

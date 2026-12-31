@@ -72,17 +72,17 @@ LIB_DIR        = $(INSTALL_DIR)/lib
 INC_DIR        = $(INSTALL_DIR)/include
 
 # --- SOURCE FILE INVENTORY (100% FLAT SCI-FI OUTER SPACE NAMING) ---
-C_SOURCES   = omni_core.c omni_solaris.c omni_orbit.c omni_vanguard.c omni_vector.c omni_matrix.c \
+C_SOURCES   = omnivault_core.c omnivault_solaris.c omnivault_orbit.c omnivault_vanguard.c omnivault_vector.c omnivault_matrix.c \
               omni_truematter.c omni_rawmatter.c omni_neomatter.c omni_voidmatter.c \
               omni_mirrormatter.c omni_spinmatter.c omni_darkmatter.c omni_fluxmatter.c \
               omni_oddmatter.c omni_submatter.c omni_exomatter.c omni_digest.c \
               omni_redmatter.c omni_protomatter.c omni_graymatter.c omni_nullmatter.c \
               omni_psychic.c omni_antimatter.c omni_defensive.c omni_util.c \
               omni_config.c omni_host.c omni_storage.c omni_hash.c omni_pack.c \
-              omni_completion.c omni_ipc.c omni_broker.c
+              omni_completion.c omnivault_ipc.c omnivault_broker.c
 
-CXX_SOURCES = omni_nebula.cc omni_pulsar.cc omni_quasar.cc omni_horizon.cc \
-              omni_ion.cc omni_titan.cc omni_index.cc omni_tui.cc
+CXX_SOURCES = omnivault_nebula.cc omnivault_pulsar.cc omnivault_quasar.cc omnivault_horizon.cc \
+              omnivault_ion.cc omnivault_titan.cc omnivault_index.cc omnivault_tui.cc
 
 C_OBJS      = $(C_SOURCES:.c=.o)
 CXX_OBJS    = $(CXX_SOURCES:.cc=.o)

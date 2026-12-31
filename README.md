@@ -118,12 +118,15 @@ Omnivault ships with **first-class dual-toolchain auto-detection** across all 6 
 - **Default (Standard GNU/Linux — GCC First):** Automatically selects `gcc` / `g++` (falling back to `clang` / `clang++` if GCC is absent) with `-O3`, `-flto=auto`, `-fuse-linker-plugin`, `-fipa-pta`, `-fdevirtualize-at-ltrans`, `-fno-semantic-interposition`, `-fno-plt`, 32-byte function/loop alignment, and GCC PGO.
 - **Clang / LLVM NOS Mode:** Automatically activates whenever `TOOLCHAIN=clang` or `CC=clang` (or `clang-XX`) is passed, enabling `-O3`, `-flto=thin`, `-fvectorize`, `-fno-semantic-interposition`, `lld`, Clang PGO, and LLVM BOLT.
 
-### Prerequisites
-Install **GCC** (default GNU/Linux toolchain) and/or **Clang/LLVM**:
+### Host System Requirements (Debian / Kali)
+Run inside `omnivault/` before building (each dependency script automatically runs `./version.sh` to verify your host toolchain):
 ```bash
-# Ubuntu / Debian / Kali Linux (GCC default + optional Clang/LLVM NOS)
-sudo apt-get install -y build-essential
-sudo apt-get install -y clang lld llvm
+cd omnivault/
+
+./basic_depends.sh    # Standard GNU/Linux GCC toolchain + core build tools
+./clang_depends.sh    # Optional: Clang / LLVM + lld toolchain
+./musl_depends.sh     # Optional: Static musl libc (musl-gcc) toolchain
+./version.sh          # Check host toolchain & C89/C++20 compiler sanity
 ```
 
 ### Build & Staging Commands
@@ -169,11 +172,28 @@ make clean-all
 ```
 
 ### Staged Artifact Layout (`_install/` — Zero Symlinks):
-- `_install/bin/omnivault` — Master multi-call binary (59 registered applets)
+- `_install/bin/omnivault` — Master multi-call binary (62 registered applets, including `arch-utils` & `perlz`)
 - `_install/standalone/` — Individual standalone applet executables (`init`, `mount`, `sh`, `diff`, `patch`, `grep`, `expr`, `doctor`, `tar`, `vi`, etc.)
 - `_install/lib/libomnivault.so` — Reusable shared systems library
 - `_install/lib/libarchutils.a` — Pure ANSI C89 Layer 0 static archive
-- `_install/include/omnivault.h` — Master umbrella header (`omni_bridge.h` staged alongside when present)
+- `_install/include/omnivault.h` — Master umbrella header
+
+---
+
+## ⚡ Binary Autocomplete
+
+`omnivault` ships a built-in `--completion-script` generator and a ready-to-source `bashrc` helper inside `omnivault/` that puts `_install/bin` on your `PATH` and activates live tab-completion across all registered applets and flags.
+
+```bash
+# Instant setup in the current shell (from omnivault/)
+source ./bashrc
+
+# Persist across new terminals
+echo "source $(pwd)/bashrc" >> ~/.bashrc
+
+# Or, if omnivault is installed system-wide, add directly to ~/.bashrc:
+eval "$(omnivault --completion-script)"
+```
 
 ---
 

@@ -101,16 +101,16 @@ LAYER0_CORE_NAMES = \
 	utility_state.c \
 	utility_stream.c \
 	utility_http_fsm.c \
-	utility_net.c \
-	utility_h2.c \
-	utility_h3.c \
+	utility_network.c \
+	utility_http_2.c \
+	utility_http_3.c \
 	utility_cpio.c \
 	utility_tri_pkg.c \
 	utility_tri_pkg_deb.c \
 	utility_tri_pkg_rpm.c \
 	utility_tri_pkg_alpm.c \
 	utility_resolver.c \
-	utility_cmd.c \
+	utility_command.c \
 	utility_digestion.c \
 	utility_defensive.c \
 	utility_host.c \
@@ -135,7 +135,7 @@ LAYER0_CORE_NAMES = \
 	utility_slice.c \
 	utility_arena.c \
 	utility_lexer.c \
-	utility_expr.c \
+	utility_expression.c \
 	utility_regex.c \
 	utility_diff.c \
 	utility_keccak.c \
@@ -144,7 +144,7 @@ LAYER0_CORE_NAMES = \
 
 LAYER0_SUPPORT_NAMES = \
 	utility_utilities.c \
-	utility_exec.c \
+	utility_execute.c \
 	utility_hashtable.c \
 	utility_package.c \
 	utility_tri_pkg_dep.c \

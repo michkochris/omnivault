@@ -43,7 +43,7 @@ if make -f Makefile.arch-utils clean >/dev/null 2>&1 && \
        -D_POSIX_C_SOURCE=200809L -D_DEFAULT_SOURCE -I. \
        "$SCRIPT_DIR/test_layer0_security.c" _install/lib/libarchutils.a -o "$WORK_DIR/test_layer0_security" >>"$BUILD_LOG" 2>&1 && \
    g++ -std=c++20 -Wall -Wextra -Werror -O2 -I. \
-       "$SCRIPT_DIR/test_omni_ffi_guard.cc" omni_guard.cc omni_security.cc _install/lib/libarchutils.a \
+       "$SCRIPT_DIR/test_omni_ffi_guard.cc" omnivault_guard.cc omnivault_security.cc _install/lib/libarchutils.a \
        -o "$WORK_DIR/test_omni_ffi_guard" >>"$BUILD_LOG" 2>&1; then
     WARN_CNT=$(grep -ci 'warning:' "$BUILD_LOG" || true)
     if [ "$WARN_CNT" -eq 0 ]; then

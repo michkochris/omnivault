@@ -35,9 +35,9 @@ rm -f "$TARGET_DIR"/arch-utils "$TARGET_DIR"/test_layer0 "$TARGET_DIR"/test_phas
 copied_count=0
 for src in "$SCRIPT_DIR"/utility_*.c "$SCRIPT_DIR"/utility_*.h \
            "$SCRIPT_DIR"/arch_utils_main.c \
-           "$SCRIPT_DIR"/ccc_frontend.c "$SCRIPT_DIR"/ccc_frontend.h "$SCRIPT_DIR"/ccc_xs.c "$SCRIPT_DIR"/ccc_xs.h \
-           "$SCRIPT_DIR"/omni_m4.c "$SCRIPT_DIR"/omni_m4.h \
-           "$SCRIPT_DIR"/perlz_*.c "$SCRIPT_DIR"/perlz_api.h "$SCRIPT_DIR"/perlz_internal.h \
+           "$SCRIPT_DIR"/compiler_frontend.c "$SCRIPT_DIR"/compiler_frontend.h "$SCRIPT_DIR"/compiler_ccc_xs.c "$SCRIPT_DIR"/compiler_ccc_xs.h \
+           "$SCRIPT_DIR"/omnivault_m4.c "$SCRIPT_DIR"/omnivault_m4.h \
+           "$SCRIPT_DIR"/perlz_*.c "$SCRIPT_DIR"/perlz_api_abi.h "$SCRIPT_DIR"/perlz_internal.h \
            "$SCRIPT_DIR"/arch-utils-config "$SCRIPT_DIR"/omnivault.h; do
     if [ -f "$src" ]; then
         filename="$(basename "$src")"

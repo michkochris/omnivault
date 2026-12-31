@@ -233,5 +233,37 @@ Whenever `perlz` changes and gets exported into `arch-utils`:
      - Confirm Top 15 writable symbols contain zero accidental scratch buffers.
      - Confirm zero duplicated tables and zero Layer 0 / `pthread` leaks.
   5. Commit once green.
+
+
+7. RUNTIME & FUTURE `omniash` (`sh`) SAFEGUARDS (3 BLIND SPOTS LOCKED)
+--------------------------------------------------------------------------------
+When wiring `omniash` (`sh`) into `_install/bin/arch-utils` (and extending `perlz`):
+
+  Rule 9 — Add `OMNIASH_EMBED_OBJS` (`*.auash.o`) to `audit-footprint` on Day One
+    Checks [2]–[5] in `Makefile.arch-utils` currently loop over `$(PERLZ_EMBED_OBJS)`.
+    When `omniash` is wired behind `#ifdef ARCH_UTILS_EMBED_OMNIASH`, include
+    `$(OMNIASH_EMBED_OBJS)` in those exact same per-unit `data + bss` and
+    duplicate-table checks so `sh` gets the exact same microscope as `perlz`.
+
+  Rule 10 — Guard Against Stack Blowups on Static `musl`, Not Just `.bss`
+    Moving a large `char buf[8192]` off `static` onto the stack hides it from
+    `.bss`, but inside a recursive shell evaluator (nested `$(...)` command
+    substitutions, sourced scripts, or shell functions) large stack frames can
+    overflow a tight static `musl` stack. Keep recursive parser/eval frames
+    tiny, allocate scratch buffers from `utility_arena_t`, and enforce hard
+    recursion-depth caps in `omniash` (matching `utility_expression` and
+    `utility_symbol_table`).
+
+  Rule 11 — Keep `fork()` & Signals POSIX-Safe Inside a `-pthread`-Linked Binary
+    When `_install/bin/arch-utils` is invoked as `sh`, it remains 100%
+    single-threaded (no startup background threads), so `omniash`'s
+    `fork()`/`exec()`/`pipe()` paths are completely safe. Preserve two strict
+    invariants as `perlz` and `omniash` grow:
+      - If multi-threaded `perlz` ever spawns a shell command (`system()` /
+        backticks), ALWAYS `fork()` + `exec` cleanly (never run in-process
+        shell code after `fork()` in a multi-threaded parent).
+      - Keep `omniash` signal handlers (`SIGINT`, `SIGCHLD`, etc.) strictly to
+        setting `volatile sig_atomic_t` flags (zero heap/stdio/arena calls in
+        signal context).
 ================================================================================
 One tiny detail to keep in mind when Antigravity wires that Makefile snippet in: using nm --radix=d --size-sort right away avoids any gawk vs. mawk difference on Debian/Kali WSL, so Check [5] works identically on every Linux box without needing strtonum.

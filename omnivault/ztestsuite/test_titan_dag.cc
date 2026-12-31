@@ -14,7 +14,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include "omni_titan.cc"
+#include "omnivault_titan.cc"
 
 static int g_pass = 0;
 static int g_fail = 0;

@@ -37,7 +37,7 @@ mkdir -p "$TMP_OUT"
 trap 'rm -rf "$TMP_OUT"' EXIT
 
 run_c() {
-    echo "[ccc_c] ANSI C89 eval, massive_test.{h,c}, and ccc_frontend.c self-parse"
+    echo "[ccc_c] ANSI C89 eval, massive_test.{h,c}, and compiler_frontend.c self-parse"
     "$BIN" ccc_c --eval '(1UL << 16) + 42U * 3U' > "$TMP_OUT/eval1.out"
     check_grep "ccc_c --eval shift/mul/add == 65662" "=> 65662 \(0x1007e\)" "$TMP_OUT/eval1.out"
     "$BIN" ccc_c --eval '(0xFFU & 0x0FU) == 15U' > "$TMP_OUT/eval2.out"
@@ -57,9 +57,9 @@ run_c() {
     check_grep "massive_test.c FUNC_DEF ccc_mt_checksum (params=2)" "FUNC_DEF[[:space:]]+ccc_mt_checksum \(params=2\)" "$TMP_OUT/c_parse.out"
     check_grep "massive_test.c zero parse errors" "errors=0" "$TMP_OUT/c_parse.out"
 
-    "$BIN" ccc_c --parse --stats "$ROOT_DIR/ccc_frontend.c" > "$TMP_OUT/self_parse.out"
-    check_grep "ccc_frontend.c self-parse finds ccc_cmd_main" "FUNC_DEF[[:space:]]+ccc_cmd_main \(params=3\)" "$TMP_OUT/self_parse.out"
-    check_grep "ccc_frontend.c self-parse zero errors" "errors=0" "$TMP_OUT/self_parse.out"
+    "$BIN" ccc_c --parse --stats "$ROOT_DIR/compiler_frontend.c" > "$TMP_OUT/self_parse.out"
+    check_grep "compiler_frontend.c self-parse finds ccc_cmd_main" "FUNC_DEF[[:space:]]+ccc_cmd_main \(params=3\)" "$TMP_OUT/self_parse.out"
+    check_grep "compiler_frontend.c self-parse zero errors" "errors=0" "$TMP_OUT/self_parse.out"
 }
 
 run_cc() {
@@ -163,7 +163,7 @@ run_xs() {
     check_grep "massive_test.xs zero parse errors" "errors=0" "$TMP_OUT/xs_parse.out"
 
     "$BIN" ccc_xs --emit-c "$SCRIPT_DIR/massive_test.xs" -o "$TMP_OUT/xs_gen.c"
-    check_grep "xs_gen.c emits perlz_api.h include" '#include "perlz_api\.h"' "$TMP_OUT/xs_gen.c"
+    check_grep "xs_gen.c emits perlz_api_abi.h include" '#include "perlz_api_abi\.h"' "$TMP_OUT/xs_gen.c"
     check_grep "xs_gen.c sanitizes :: in pz_xs_Math_Fast_add" "pz_xs_Math_Fast_add\(" "$TMP_OUT/xs_gen.c"
     check_grep "xs_gen.c NULL-guards const char* return" "RETVAL != NULL" "$TMP_OUT/xs_gen.c"
     check_grep "xs_gen.c emits perlz_xs_register_Math_Fast" "perlz_xs_register_Math_Fast\(" "$TMP_OUT/xs_gen.c"

@@ -2,7 +2,7 @@
 - Filename:    perlz.hpp
 - Author:      <michkochris@gmail.com>
 - Date:        2026-12-30
-- Description: Optional Header-Only C++20 RAII Wrapper for perlz_api.h.
+- Description: Optional Header-Only C++20 RAII Wrapper for perlz_api_abi.h.
                Zero boilerplate cleanup via std::unique_ptr; underlying binary
                boundary remains 100% pure compiler-independent ANSI C89.
 - LICENSE:     GPLv3
@@ -13,7 +13,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
-#include "perlz_api.h"
+#include "perlz_api_abi.h"
 
 namespace perlz {
 

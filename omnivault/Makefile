@@ -182,7 +182,7 @@ endif
 # Zero external compression dependencies (100% clean-room GPLv3 internal codecs)
 LIBS =
 
-CFLAGS   = -std=c89 -Wall -Wextra $(OPT_FLAGS) $(ARCH_FLAGS) $(PLT_FLAGS) $(ALIAS_FLAGS) $(LTO_FLAGS) $(STATIC_FLAGS) $(PGO_FLAGS) -D_GNU_SOURCE -D_XOPEN_SOURCE=700 -DOMNIVAULT_EMBED_PERLZ
+CFLAGS   = -std=c89 -Wall -Wextra $(OPT_FLAGS) $(ARCH_FLAGS) $(PLT_FLAGS) $(ALIAS_FLAGS) $(LTO_FLAGS) $(STATIC_FLAGS) $(PGO_FLAGS) -D_GNU_SOURCE -D_XOPEN_SOURCE=700 -DOMNIVAULT_EMBED_PERLZ -DOMNIVAULT_EMBED_ARCH_UTILS -DARCH_UTILS_EMBED_PERLZ
 CXXFLAGS = -std=c++20 -Wall -Wextra $(OPT_FLAGS) $(ARCH_FLAGS) $(PLT_FLAGS) $(ALIAS_FLAGS) -fno-exceptions -fno-rtti $(LTO_FLAGS) $(STATIC_FLAGS) $(PGO_FLAGS)
 LDFLAGS  = $(LTO_FLAGS) $(LDFLAGS_OPT) $(STATIC_FLAGS) $(PGO_FLAGS) $(LIBS) -pthread
 
@@ -199,39 +199,40 @@ LIB_DIR        = $(INSTALL_DIR)/lib
 INC_DIR        = $(INSTALL_DIR)/include
 
 # --- SOURCE FILE INVENTORY (100% FLAT SCI-FI OUTER SPACE NAMING) ---
-C_SOURCES   = omni_core.c omni_cli.c omni_solaris.c omni_orbit.c omni_vanguard.c omni_vector.c omni_matrix.c \
+C_SOURCES   = omnivault_core.c omnivault_cli.c omnivault_solaris.c omnivault_orbit.c omnivault_vanguard.c omnivault_vector.c omnivault_matrix.c \
               utility_truematter.c utility_rawmatter.c utility_neomatter.c utility_voidmatter.c \
               utility_mirrormatter.c utility_spinmatter.c utility_darkmatter.c utility_fluxmatter.c \
               utility_oddmatter.c utility_submatter.c utility_exomatter.c utility_digestion.c \
-              utility_redmatter.c utility_protomatter.c utility_graymatter.c utility_nullmatter.c utility_cmd.c \
-              utility_psychic.c utility_antimatter.c utility_defensive.c utility_utilities.c utility_exec.c \
+              utility_redmatter.c utility_protomatter.c utility_graymatter.c utility_nullmatter.c utility_command.c \
+              utility_psychic.c utility_antimatter.c utility_defensive.c utility_utilities.c utility_execute.c \
               runepkg_config.c utility_host.c runepkg_storage.c utility_hashtable.c utility_package.c \
               runepkg_completion.c runepkg_state.c runepkg_handle.c runepkg_crypto.c runepkg_install.c runepkg_cli.c \
               util_dvf_cli.c util_dvf_auto.c util_dvf_config.c util_dvf_db.c util_dvf_fsm.c util_dvf_rpm.c \
-              omni_ipc.c omni_broker.c omni_spawn.c omni_event_loop.c omni_m4.c \
-              perlz_chan.c perlz_io.c perlz_parse.c perlz_sys.c perlz_val.c perlz_vm.c perlz_cli.c \
-              omni_beacon.c omni_http_fsm.c omni_stream.c \
-              utility_config.c utility_state.c utility_stream.c utility_http_fsm.c utility_net.c utility_h2.c utility_h3.c utility_deflate.c utility_xz.c utility_zstd.c utility_cpio.c \
-              utility_tri_pkg.c utility_tri_pkg_deb.c utility_tri_pkg_rpm.c utility_tri_pkg_alpm.c utility_resolver.c utility_security.c utility_slice.c utility_arena.c utility_intern.c utility_symtab.c utility_diag.c utility_scan.c utility_lexer.c utility_expr.c utility_regex.c utility_diff.c utility_keccak.c utility_mlkem768.c $(TLS_DRIVER_SRC)
+              omnivault_ipc.c omnivault_broker.c omnivault_spawn.c omnivault_event_loop.c omnivault_m4.c \
+              arch_utils_main.c compiler_frontend.c compiler_ccc_xs.c \
+              perlz_channel.c perlz_file_io.c perlz_parser.c perlz_system.c perlz_value.c perlz_virtual_machine.c perlz_command.c \
+              omnivault_beacon.c omnivault_http_fsm.c omnivault_stream.c \
+              utility_config.c utility_state.c utility_stream.c utility_http_fsm.c utility_network.c utility_http_2.c utility_http_3.c utility_deflate.c utility_xz.c utility_zstd.c utility_cpio.c \
+              utility_tri_pkg.c utility_tri_pkg_deb.c utility_tri_pkg_rpm.c utility_tri_pkg_alpm.c utility_resolver.c utility_security.c utility_slice.c utility_arena.c utility_interner.c utility_symbol_table.c utility_diagnostic.c utility_scanner.c utility_lexer.c utility_expression.c utility_regex.c utility_diff.c utility_keccak.c utility_mlkem768.c $(TLS_DRIVER_SRC)
 
 # --- STANDALONE LAYER 0 ARCH-UTILS INVENTORY (PURE ANSI C89, ZERO EXTERNAL LIBS) ---
 LAYER0_LTO_OPT = $(if $(filter 1,$(LAYER0_LTO)),$(LTO_FLAGS) -ffat-lto-objects,)
 TEST_DIR       ?= ztestsuite
 LAYER0_CFLAGS  = -std=c89 -D_POSIX_C_SOURCE=200809L -D_XOPEN_SOURCE=700 -Wall -Wextra -Wpedantic -Werror -Wshadow -Wundef -pthread -I. $(OPT_FLAGS) $(ARCH_FLAGS) $(ALIAS_FLAGS) $(LAYER0_LTO_OPT) $(STATIC_FLAGS)
-LAYER0_SOURCES = utility_config.c utility_state.c utility_stream.c utility_http_fsm.c utility_net.c \
-                 utility_h2.c utility_h3.c utility_cpio.c \
+LAYER0_SOURCES = utility_config.c utility_state.c utility_stream.c utility_http_fsm.c utility_network.c \
+                 utility_http_2.c utility_http_3.c utility_cpio.c \
                  utility_tri_pkg.c utility_tri_pkg_deb.c utility_tri_pkg_rpm.c utility_tri_pkg_alpm.c utility_resolver.c utility_psychic.c \
-                 utility_security.c utility_slice.c utility_arena.c utility_intern.c utility_symtab.c utility_diag.c utility_scan.c utility_lexer.c utility_expr.c utility_regex.c utility_diff.c utility_keccak.c utility_mlkem768.c $(TLS_DRIVER_SRC) \
+                 utility_security.c utility_slice.c utility_arena.c utility_interner.c utility_symbol_table.c utility_diagnostic.c utility_scanner.c utility_lexer.c utility_expression.c utility_regex.c utility_diff.c utility_keccak.c utility_mlkem768.c $(TLS_DRIVER_SRC) \
                  utility_digestion.c utility_defensive.c utility_host.c utility_antimatter.c \
                  utility_deflate.c utility_xz.c utility_zstd.c \
                  utility_truematter.c utility_rawmatter.c utility_neomatter.c utility_voidmatter.c \
                  utility_mirrormatter.c utility_spinmatter.c utility_darkmatter.c utility_fluxmatter.c \
-                 utility_oddmatter.c utility_submatter.c utility_exomatter.c utility_nullmatter.c utility_cmd.c
+                 utility_oddmatter.c utility_submatter.c utility_exomatter.c utility_nullmatter.c utility_command.c
 LAYER0_OBJS    = $(LAYER0_SOURCES:.c=.l0.o)
 
-CXX_SOURCES = omni_nebula.cc omni_pulsar.cc omni_quasar.cc omni_horizon.cc \
-              omni_ion.cc omni_titan.cc omni_index.cc omni_tui.cc \
-              omni_guard.cc omni_security.cc
+CXX_SOURCES = omnivault_nebula.cc omnivault_pulsar.cc omnivault_quasar.cc omnivault_horizon.cc \
+              omnivault_ion.cc omnivault_titan.cc omnivault_index.cc omnivault_tui.cc \
+              omnivault_guard.cc omnivault_security.cc
 
 C_OBJS      = $(C_SOURCES:.c=.o)
 CXX_OBJS    = $(CXX_SOURCES:.cc=.o)
@@ -239,7 +240,7 @@ CXX_OBJS    = $(CXX_SOURCES:.cc=.o)
 SO_C_OBJS   = $(C_SOURCES:.c=.so.o)
 SO_CXX_OBJS = $(CXX_SOURCES:.cc=.so.o)
 
-APPLETS     = ar cat chmod chown cp dd diff doctor echctl echelond egrep expr fgrep grep \
+APPLETS     = ar arch-utils cat chmod chown cp dd diff doctor echctl echelond egrep expr fgrep grep \
               gunzip gzip halt httpd init insmod kill less linuxrc ln ls m4 md5sum mkdir modprobe \
               more mount mv nice omniash patch perlz ping poweroff readlink reboot rm rmmod sanitize \
               sed service sh sha256sum tar tictactoe touch tui umount unxz unzstd vi wget \
@@ -272,7 +273,7 @@ $(LIB_DIR)/$(TARGET_SO): .compile.stamp
 	@printf "$(C_CYAN)$(C_BOLD)==> Linking shared systems library ($(TARGET_SO))...$(C_RESET)\n"
 	@$(CXX) $(SO_LDFLAGS) $(SO_C_OBJS) $(SO_CXX_OBJS) -o $(LIB_DIR)/$(TARGET_SO) $(LIBS)
 	@cp -f omnivault.h $(INC_DIR)/omnivault.h
-	@if [ -f omni_bridge.h ]; then cp -f omni_bridge.h $(INC_DIR)/omni_bridge.h; fi
+	@if [ -f omnivault_bridge.h ]; then cp -f omnivault_bridge.h $(INC_DIR)/omnivault_bridge.h; fi
 
 shared: $(LIB_DIR)/$(TARGET_SO)
 
@@ -389,10 +390,10 @@ $(LIB_DIR)/libarchutils.a: $(LAYER0_OBJS)
 
 libarchutils.a: $(LIB_DIR)/libarchutils.a
 
-$(BIN_DIR)/arch-utils: $(LIB_DIR)/libarchutils.a arch_utils_main.c ccc_frontend.c ccc_frontend.h omni_m4.c omni_m4.h
+$(BIN_DIR)/arch-utils: $(LIB_DIR)/libarchutils.a arch_utils_main.c compiler_frontend.c compiler_frontend.h compiler_ccc_xs.c compiler_ccc_xs.h omnivault_m4.c omnivault_m4.h
 	@mkdir -p $(BIN_DIR)
 	@printf "$(C_CYAN)$(C_BOLD)==> Linking standalone multi-call Layer 0 binary ($@)...$(C_RESET)\n"
-	@$(CC) $(LAYER0_CFLAGS) arch_utils_main.c ccc_frontend.c omni_m4.c $(LIB_DIR)/libarchutils.a -o $@
+	@$(CC) $(LAYER0_CFLAGS) arch_utils_main.c compiler_frontend.c compiler_ccc_xs.c omnivault_m4.c $(LIB_DIR)/libarchutils.a -o $@
 	@chmod 755 $@
 	@printf "$(C_GREEN)==> $@ built cleanly (STATIC=$(STATIC), zero external compression libs).$(C_RESET)\n"
 
@@ -534,14 +535,14 @@ test-ccc: test-ccc-c test-ccc-cc test-ccc-java test-ccc-fortran test-ccc-go test
 test-ccc-c test-ccc-cc test-ccc-java test-ccc-fortran test-ccc-go test-ccc-rust test-ccc-zig test-ccc-ada test-ccc-cobol: $(BIN_DIR)/arch-utils $(TEST_DIR)/test_ccc.sh
 	@bash $(TEST_DIR)/test_ccc.sh $(BIN_DIR)/arch-utils $(patsubst test-ccc-%,%,$@)
 
-test-m4: $(LIB_DIR)/libarchutils.a omni_m4.c omni_m4.h $(TEST_DIR)/test_omni_m4.c
+test-m4: $(LIB_DIR)/libarchutils.a omnivault_m4.c omnivault_m4.h $(TEST_DIR)/test_omni_m4.c
 	@mkdir -p $(BIN_DIR)
 	@printf "$(C_CYAN)$(C_BOLD)==> [m4 -O3] Building & running POSIX omni-m4 test suite...$(C_RESET)\n"
-	@$(CC) $(LAYER0_CFLAGS) omni_m4.c $(TEST_DIR)/test_omni_m4.c $(LIB_DIR)/libarchutils.a -o $(BIN_DIR)/test_omni_m4
+	@$(CC) $(LAYER0_CFLAGS) omnivault_m4.c $(TEST_DIR)/test_omni_m4.c $(LIB_DIR)/libarchutils.a -o $(BIN_DIR)/test_omni_m4
 	@$(BIN_DIR)/test_omni_m4
 	@rm -f $(BIN_DIR)/test_omni_m4
 	@printf "$(C_CYAN)$(C_BOLD)==> [m4 ASan/UBSan] Building & running POSIX omni-m4 under AddressSanitizer + UBSan...$(C_RESET)\n"
-	@$(CC) -std=c89 -D_POSIX_C_SOURCE=200809L -D_XOPEN_SOURCE=700 -Wall -Wextra -Wpedantic -Werror -Wshadow -Wundef -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer -I. omni_m4.c utility_slice.c utility_arena.c utility_lexer.c utility_expr.c utility_defensive.c utility_security.c $(TEST_DIR)/test_omni_m4.c -pthread -o $(BIN_DIR)/test_omni_m4_asan
+	@$(CC) -std=c89 -D_POSIX_C_SOURCE=200809L -D_XOPEN_SOURCE=700 -Wall -Wextra -Wpedantic -Werror -Wshadow -Wundef -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer -I. omnivault_m4.c utility_slice.c utility_arena.c utility_lexer.c utility_expression.c utility_defensive.c utility_security.c $(TEST_DIR)/test_omni_m4.c -pthread -o $(BIN_DIR)/test_omni_m4_asan
 	@$(BIN_DIR)/test_omni_m4_asan
 	@rm -f $(BIN_DIR)/test_omni_m4_asan
 
@@ -564,8 +565,8 @@ test-zstd-real: $(BIN_DIR)/arch-utils
 	@rm -f /tmp/au_real_sh.zst /tmp/au_real_sh.out /tmp/au_pack_sh.zst /tmp/au_pack_sh.out
 
 # --- LEAN SOVEREIGN ECHELON /INIT TARGET (SOLARUS + TITAN + LAYER 0, ZERO SYMLINKS) ---
-ECHELON_C_SOURCES   = omni_solaris.c omni_orbit.c omni_spawn.c omni_event_loop.c omni_ipc.c omni_broker.c
-ECHELON_CXX_SOURCES = omni_titan.cc
+ECHELON_C_SOURCES   = omnivault_solaris.c omnivault_orbit.c omnivault_spawn.c omnivault_event_loop.c omnivault_ipc.c omnivault_broker.c
+ECHELON_CXX_SOURCES = omnivault_titan.cc
 ECHELON_C_OBJS      = $(ECHELON_C_SOURCES:.c=.ech.o)
 ECHELON_CXX_OBJS    = $(ECHELON_CXX_SOURCES:.cc=.ech.o)
 
@@ -584,10 +585,10 @@ ECHELON_STANDALONE_C_SOURCES = echelon_main.c $(ECHELON_C_SOURCES)
 ECHELON_STANDALONE_C_OBJS    = $(ECHELON_STANDALONE_C_SOURCES:.c=.echs.o)
 ECHELON_STANDALONE_CXX_OBJS  = $(ECHELON_CXX_SOURCES:.cc=.echs.o)
 
-%.echs.o: %.c omni_echelon_branding.h omni_echelon_shm.h
+%.echs.o: %.c omnivault_echelon_branding.h omnivault_echelon_shm.h
 	@$(CC) $(CFLAGS) -DECHELON_STANDALONE -c $< -o $@
 
-%.echs.o: %.cc omni_echelon_branding.h omni_echelon_shm.h
+%.echs.o: %.cc omnivault_echelon_branding.h omnivault_echelon_shm.h
 	@$(CXX) $(CXXFLAGS) -DECHELON_STANDALONE -c $< -o $@
 
 echelon-standalone: $(LIB_DIR)/libarchutils.a $(ECHELON_STANDALONE_C_OBJS) $(ECHELON_STANDALONE_CXX_OBJS)
@@ -597,10 +598,10 @@ echelon-standalone: $(LIB_DIR)/libarchutils.a $(ECHELON_STANDALONE_C_OBJS) $(ECH
 	@chmod 755 $(INSTALL_DIR)/sbin/echelon
 	@printf "$(C_GREEN)==> Standalone Echelon built cleanly at $(INSTALL_DIR)/sbin/echelon (Zero Symlinks).$(C_RESET)\n"
 
-test-titan-dag: $(LIB_DIR)/libarchutils.a omni_spawn.c omni_titan.cc $(TEST_DIR)/test_titan_dag.cc omni_echelon_shm.h omni_echelon_branding.h
+test-titan-dag: $(LIB_DIR)/libarchutils.a omnivault_spawn.c omnivault_titan.cc $(TEST_DIR)/test_titan_dag.cc omnivault_echelon_shm.h omnivault_echelon_branding.h
 	@mkdir -p $(BIN_DIR)
 	@printf "$(C_CYAN)$(C_BOLD)==> Building & running Titan DAG / FSM / A-B SHM unit test suite...$(C_RESET)\n"
-	@$(CC) -std=c89 -Wall -Wextra -Wpedantic -D_GNU_SOURCE -D_XOPEN_SOURCE=700 -I. -c omni_spawn.c -o omni_spawn.test.o
+	@$(CC) -std=c89 -Wall -Wextra -Wpedantic -D_GNU_SOURCE -D_XOPEN_SOURCE=700 -I. -c omnivault_spawn.c -o omni_spawn.test.o
 	@$(CXX) -std=c++20 -Wall -Wextra -fno-exceptions -fno-rtti -DECHELON_UNIT_TEST -O2 -I. $(TEST_DIR)/test_titan_dag.cc omni_spawn.test.o $(LIB_DIR)/libarchutils.a -pthread -o $(BIN_DIR)/test_titan_dag
 	@$(BIN_DIR)/test_titan_dag
 	@rm -f $(BIN_DIR)/test_titan_dag omni_spawn.test.o
@@ -644,7 +645,7 @@ install: all
 	@cp -f $(BIN_DIR)/omnivault $(DESTDIR)$(PREFIX)/bin/omnivault && chmod 755 $(DESTDIR)$(PREFIX)/bin/omnivault
 	@cp -f $(LIB_DIR)/libomnivault.so $(DESTDIR)$(PREFIX)/lib/libomnivault.so && chmod 755 $(DESTDIR)$(PREFIX)/lib/libomnivault.so
 	@cp -f omnivault.h $(DESTDIR)$(PREFIX)/include/omnivault.h && chmod 644 $(DESTDIR)$(PREFIX)/include/omnivault.h
-	@if [ -f omni_bridge.h ]; then cp -f omni_bridge.h $(DESTDIR)$(PREFIX)/include/omni_bridge.h && chmod 644 $(DESTDIR)$(PREFIX)/include/omni_bridge.h; fi
+	@if [ -f omnivault_bridge.h ]; then cp -f omnivault_bridge.h $(DESTDIR)$(PREFIX)/include/omnivault_bridge.h && chmod 644 $(DESTDIR)$(PREFIX)/include/omnivault_bridge.h; fi
 	@printf "$(C_GREEN)==> Omnivault installation complete (WSL coreutils untouched)!$(C_RESET)\n"
 
 uninstall:
@@ -652,7 +653,7 @@ uninstall:
 	@rm -f $(DESTDIR)$(PREFIX)/bin/omnivault
 	@rm -f $(DESTDIR)$(PREFIX)/lib/libomnivault.so
 	@rm -f $(DESTDIR)$(PREFIX)/include/omnivault.h
-	@rm -f $(DESTDIR)$(PREFIX)/include/omni_bridge.h
+	@rm -f $(DESTDIR)$(PREFIX)/include/omnivault_bridge.h
 	@printf "$(C_GREEN)==> Uninstallation complete.$(C_RESET)\n"
 
 # --- FLAT PLUG-IN EXPORT ALL TARGET ---

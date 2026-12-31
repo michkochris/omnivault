@@ -98,9 +98,9 @@ L0_SOURCES  = $(filter-out arch_utils_main.c utility_md5sums.c $(TLS_EXCLUDE), $
 L0_OBJS     = $(L0_SOURCES:.c=.cccl0.o)
 L0_PIC_OBJS = $(L0_SOURCES:.c=.cccl0pic.o)
 
-# CCC compiler frontend/driver sources (auto-discovered as ccc_c / ccc_cc / ccc_gcj grow)
-CCC_C_SOURCES   = $(filter-out ccc_main.c, $(sort $(notdir $(wildcard ccc_*.c))))
-CCC_CXX_SOURCES = $(sort $(notdir $(wildcard ccc_*.cc)))
+# CCC compiler frontend/driver sources (auto-discovered: compiler_*.c + ccc_*.c)
+CCC_C_SOURCES   = $(filter-out ccc_main.c, $(sort $(notdir $(wildcard compiler_*.c ccc_*.c))))
+CCC_CXX_SOURCES = $(sort $(notdir $(wildcard compiler_*.cc ccc_*.cc)))
 CCC_C_OBJS      = $(CCC_C_SOURCES:.c=.ccc.o)
 CCC_CXX_OBJS    = $(CCC_CXX_SOURCES:.cc=.ccc.o)
 
@@ -117,7 +117,7 @@ all: check-purity static shared arch-utils ccc
 
 check-purity:
 	@printf "$(C_AZURE)$(C_BOLD)==> [CCC] Verifying Zero External Library Header Purity Contract...$(C_RESET)\n"
-	@if grep -rnE '#include *[<"](stdbool|zlib|lzma|zstd)\.h[">]' utility_*.c utility_*.h ccc_*.c ccc_*.h 2>/dev/null; then \
+	@if grep -rnE '#include *[<"](stdbool|zlib|lzma|zstd)\.h[">]' utility_*.c utility_*.h compiler_*.c compiler_*.h ccc_*.c ccc_*.h 2>/dev/null; then \
 		printf "$(C_RED)$(C_BOLD)ERROR: Forbidden external library headers detected in CCC Layer 0 / C89 core!$(C_RESET)\n"; exit 1; \
 	fi
 
@@ -148,13 +148,13 @@ $(TARGET_L0_SO): $(L0_PIC_OBJS)
 	@printf "$(C_CYAN)$(C_BOLD)==> [LINK-SO] Creating Layer 0 Shared Library ($@)...$(C_RESET)\n"
 	@$(CC) -shared $(L0_PIC_OBJS) -o $@ $(LIBS)
 
-$(TARGET_AU): arch_utils_main.c omni_m4.c omni_m4.h $(TARGET_L0_A) $(CCC_C_OBJS)
+$(TARGET_AU): arch_utils_main.c omnivault_m4.c omnivault_m4.h $(TARGET_L0_A) $(CCC_C_OBJS)
 	@mkdir -p $(BIN_DIR) $(INC_DIR)
 	@printf "$(C_CYAN)$(C_BOLD)==> [LINK-AU] Linking arch-utils + CCC subcommand host ($@)...$(C_RESET)\n"
-	@$(CC) $(CFLAGS) arch_utils_main.c omni_m4.c $(CCC_C_OBJS) $(TARGET_L0_A) $(LIBS) -o $@
+	@$(CC) $(CFLAGS) arch_utils_main.c omnivault_m4.c $(CCC_C_OBJS) $(TARGET_L0_A) $(LIBS) -o $@
 	@chmod 755 $@
 	@cp -f utility_*.h $(INC_DIR)/ 2>/dev/null || true
-	@cp -f ccc_*.h $(INC_DIR)/ 2>/dev/null || true
+	@cp -f compiler_*.h ccc_*.h $(INC_DIR)/ 2>/dev/null || true
 
 ccc: $(TARGET_L0_A) $(CCC_C_OBJS) $(CCC_CXX_OBJS)
 	@if [ -f ccc_main.c ]; then \

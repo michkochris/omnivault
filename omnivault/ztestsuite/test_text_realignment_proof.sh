@@ -42,7 +42,7 @@ CXX="${CXX:-c++}"
 
     echo "[3/6] Symbol Hygiene Audit (Zero __ctype_b_loc / regcomp / strcasecmp in realigned objects)"
     make binary
-    for obj in utility_tri_pkg.l0.o utility_tri_pkg_deb.l0.o utility_tri_pkg_rpm.l0.o utility_tri_pkg_alpm.l0.o utility_config.l0.o omni_http_fsm.o omni_quasar.o omni_ion.o; do
+    for obj in utility_tri_pkg.l0.o utility_tri_pkg_deb.l0.o utility_tri_pkg_rpm.l0.o utility_tri_pkg_alpm.l0.o utility_config.l0.o omnivault_http_fsm.o omnivault_quasar.o omnivault_ion.o; do
         if [ ! -f "$obj" ]; then
             echo "  [FAIL] Missing object file: $obj"
             exit 1
@@ -62,9 +62,9 @@ CXX="${CXX:-c++}"
         -g -O1 -fsanitize=address,undefined -I. \
         "$SCRIPT_DIR/test_text_realignment.c" \
         utility_tri_pkg.c utility_tri_pkg_deb.c utility_tri_pkg_rpm.c utility_tri_pkg_alpm.c \
-        utility_config.c utility_state.c utility_stream.c utility_http_fsm.c utility_net.c \
-        utility_h2.c utility_h3.c utility_cpio.c utility_security.c utility_slice.c \
-        utility_arena.c utility_lexer.c utility_expr.c utility_regex.c utility_diff.c \
+        utility_config.c utility_state.c utility_stream.c utility_http_fsm.c utility_network.c \
+        utility_http_2.c utility_http_3.c utility_cpio.c utility_security.c utility_slice.c \
+        utility_arena.c utility_lexer.c utility_expression.c utility_regex.c utility_diff.c \
         utility_keccak.c utility_mlkem768.c utility_tls13.c utility_digestion.c \
         utility_defensive.c utility_host.c utility_antimatter.c \
         utility_deflate.c utility_xz.c utility_zstd.c \
@@ -78,12 +78,12 @@ CXX="${CXX:-c++}"
     echo "[5/6] Running test_omni_ffi_guard.cc (C++20 -fno-exceptions -fno-rtti + ASan + UBSan)"
     "$CXX" -std=c++20 -Wall -Wextra -Werror -fno-exceptions -fno-rtti \
         -g -O1 -fsanitize=address,undefined -I. \
-        "$SCRIPT_DIR/test_omni_ffi_guard.cc" omni_guard.cc \
+        "$SCRIPT_DIR/test_omni_ffi_guard.cc" omnivault_guard.cc \
         _install/lib/libarchutils.a -pthread -o _install/bin/test_omni_ffi_guard
     ./_install/bin/test_omni_ffi_guard
     echo ""
 
-    echo "[6/6] Running omni_quasar.cc Pike VM Parity & ReDoS Suite + Gen 2 Phase 4a Regression"
+    echo "[6/6] Running omnivault_quasar.cc Pike VM Parity & ReDoS Suite + Gen 2 Phase 4a Regression"
     bash "$SCRIPT_DIR/test_quasar_pike_vm.sh" ./_install/bin/omnivault
     make test-gen2-phase4a
     echo ""

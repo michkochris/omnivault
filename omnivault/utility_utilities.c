@@ -922,7 +922,7 @@ float utility_util_get_load_factor(void) {
     return (float)cpu_factor;
 }
 
-/* Host-shell fork()/execvp() command runners live in utility_exec.c (excluded from Layer 0 libarchutils.a) */
+/* Host-shell fork()/execvp() command runners live in utility_execute.c (excluded from Layer 0 libarchutils.a) */
 
 /* --- .deb Package Operations --- */
 

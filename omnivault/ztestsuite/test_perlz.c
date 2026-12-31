@@ -20,7 +20,7 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 
-#include "perlz_api.h"
+#include "perlz_api_abi.h"
 
 static int g_pass = 0;
 static int g_fail = 0;

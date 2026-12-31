@@ -2,7 +2,7 @@
 - Filename:    perlz_internal.h
 - Author:      <michkochris@gmail.com>
 - Date:        2026-12-30
-- Description: Private VM Internals for perlz (NEVER exposed in perlz_api.h).
+- Description: Private VM Internals for perlz (NEVER exposed in perlz_api_abi.h).
                Phase 1+2: Flat tagged perlz_val_t, value-owned @arr & %hash
                (with TOMBSTONE open-addressing), immutable shared perlz_prog_t
                (including pre-compiled Layer 0 Pike VM utility_regex_t table),
@@ -19,11 +19,11 @@
 #include <string.h>
 #include <pthread.h>
 
-#include "perlz_api.h"
+#include "perlz_api_abi.h"
 #include "utility_slice.h"
 #include "utility_arena.h"
 #include "utility_lexer.h"
-#include "utility_expr.h"
+#include "utility_expression.h"
 #include "utility_regex.h"
 
 /* --- Value Tags (Never Mutated on Read!) --- */
@@ -381,7 +381,7 @@ struct perlz_run_ctx {
 /* Cross-run thread-safe wrapper for utility_arena_init_heap (keeps utility_arena.c untouched) */
 utility_error_t perlz_arena_init_heap_safe(utility_arena_t *arena, size_t init_cap, size_t max_cap);
 
-/* --- Channel & Concurrency Helpers (perlz_chan.c) --- */
+/* --- Channel & Concurrency Helpers (perlz_channel.c) --- */
 int  perlz_run_ctx_init(perlz_run_ctx_t *ctx);
 void perlz_run_ctx_destroy(perlz_run_ctx_t *ctx);
 int  perlz_run_is_aborted(perlz_run_ctx_t *ctx);
@@ -400,7 +400,7 @@ void          perlz_chan_close(perlz_chan_t *ch);
 int           perlz_chan_send(perlz_chan_t *ch, perlz_chan_msg_t *msg, perlz_run_ctx_t *run_ctx);
 int           perlz_chan_recv(perlz_chan_t *ch, perlz_chan_msg_t *out_msg, perlz_run_ctx_t *run_ctx);
 
-/* --- Value & Container Helpers (perlz_val.c) --- */
+/* --- Value & Container Helpers (perlz_value.c) --- */
 void *perlz_thr_alloc(perlz_thr_t *thr, size_t nbytes);
 void  perlz_thr_free(perlz_thr_t *thr, void *ptr, size_t nbytes);
 
@@ -435,7 +435,7 @@ int  perlz_hash_delete(perlz_thr_t *thr, perlz_hash_t *h, const char *k, size_t 
 int  perlz_hash_keys(perlz_thr_t *thr, const perlz_hash_t *h, perlz_val_t *out_arr);
 int  perlz_hash_values(perlz_thr_t *thr, const perlz_hash_t *h, perlz_val_t *out_arr);
 
-/* Regex capture pinning helpers (perlz_val.c) */
+/* Regex capture pinning helpers (perlz_value.c) */
 void perlz_re_clear_captures(perlz_thr_t *thr);
 int  perlz_re_pin_match(perlz_thr_t *thr, const char *subj, size_t subj_len, const utility_regex_match_t *m);
 
@@ -457,7 +457,7 @@ struct perlz_call {
 utility_i32_t perlz_err_to_abi(utility_error_t err);
 int           perlz_cfg_validate(const perlz_cfg_t *cfg, perlz_cfg_t *out_copy);
 
-/* Bounded Binary-Safe Thread-Local I/O (perlz_io.c) */
+/* Bounded Binary-Safe Thread-Local I/O (perlz_file_io.c) */
 void perlz_io_close_all(perlz_thr_t *thr);
 int  perlz_io_open(perlz_thr_t *thr, const char *mode, size_t mode_len,
                    const char *path, size_t path_len, perlz_val_t *out_fh);
@@ -467,7 +467,7 @@ int  perlz_io_readline_slot(perlz_thr_t *thr, utility_i64_t fd_slot, perlz_val_t
 int  perlz_io_write_slot(perlz_thr_t *thr, utility_i64_t fd_slot,
                          const char *data, size_t len, int *out_ok);
 
-/* Layer 0 Systems Intrinsics (perlz_sys.c — heap-backed for 128 KB musl stacks) */
+/* Layer 0 Systems Intrinsics (perlz_system.c — heap-backed for 128 KB musl stacks) */
 int perlz_sys_sha256(perlz_thr_t *thr, const char *data, size_t len, perlz_val_t *out);
 int perlz_sys_gzip_enc(perlz_thr_t *thr, const char *data, size_t len, perlz_val_t *out);
 int perlz_sys_gzip_dec(perlz_thr_t *thr, const char *data, size_t len, perlz_val_t *out);

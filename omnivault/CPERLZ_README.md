@@ -32,11 +32,22 @@
 
 ## <img src="./docs/perlz-tiny-logo.svg" width="32" height="32" align="absmiddle" alt="perlz" /> Build & Installation
 
-All build artifacts stage cleanly inside `_install/` with zero symlinks.
+### Host System Requirements (Debian / Kali)
+Run inside `perlz/` before building (each dependency script automatically runs `./version.sh` to verify your host toolchain):
 
 ```sh
 cd perlz
 
+./basic_depends.sh    # Standard GNU/Linux GCC toolchain + core build tools
+./clang_depends.sh    # Optional: Clang / LLVM + lld toolchain
+./musl_depends.sh     # Optional: Static musl libc (musl-gcc) toolchain
+./version.sh          # Check host toolchain & C89/C++20 compiler sanity
+```
+
+### Build & Stage
+All build artifacts stage cleanly inside `_install/` with zero symlinks.
+
+```sh
 # Default build (auto-detects gcc or clang) -> _install/bin/perlz, libperlz.a, libperlz.so
 make all
 
@@ -45,7 +56,6 @@ export CC=<cc>
 export CXX=<cxx>
 
 # Optional: Override compiler (gcc, clang, tcc)
-make TOOLCHAIN=<cc> all
 make TOOLCHAIN=<cc> all
 make CC=<cc> CXX=<cxx> all
 
@@ -105,6 +115,20 @@ perlz -e 'use Digest::SHA qw(sha256_hex); say sha256_hex("omnivault");'
 
 ---
 
+## ⚡ Binary Autocomplete
+
+A ready-to-source `bashrc` helper is included inside `perlz/` to add `_install/bin` to your `PATH` and enable tab-completion for `perlz` flags, `-I` include directories, and `.pl` scripts.
+
+```sh
+# Instant setup in the current shell (from perlz/)
+source ./bashrc
+
+# Persist across new terminals
+echo "source $(pwd)/bashrc" >> ~/.bashrc
+```
+
+---
+
 ## <img src="./docs/perlz-tiny-logo.svg" width="32" height="32" align="absmiddle" alt="Omnivault" /> Architectural Design Choices
 
 `perlz` keeps Perl's strengths in text processing, regex, and rapid systems scripting while systematically avoiding the 11 historical C-level design traps of Perl 5 (see [perl5_pitfalls.txt](perlz/perl5_pitfalls.txt) for the full breakdown):
@@ -119,7 +143,7 @@ perlz -e 'use Digest::SHA qw(sha256_hex); say sha256_hex("omnivault");'
 | **6. Lexer & Parser** | 13,000-line context-sensitive `toke.c` + runtime `BEGIN` grammar mutation | One-way pipeline (`utility_lexer` -> recursive-descent + Pratt parser); bare `/pat/` scoped strictly to `=~`/`!~` |
 | **7. Regex Engine** | Backtracking `regexec.c` (exponential ReDoS) & global `$&` copy penalty | Linear-time Layer 0 Pike VM (`utility_regex`) with thread-local, subject-pinned `$0..$15` slices |
 | **8. Action-at-a-Distance** | Process-global punctuation variables (`$/`, `$,`, `$\`, `$_`) | Strictly lexical/thread-local `$_` and explicit parameters on all Layer 0 I/O & codec intrinsics |
-| **9. Embedding ABI** | Exposing raw `SV*`/`AV*`/`HV*` internals to XS (permanent ABI freeze) | Opaque 3-Tier C89 ABI (`perlz_api.h`, `-fvisibility=hidden`) + header-only `perlz.hpp`; binary XS rejected |
+| **9. Embedding ABI** | Exposing raw `SV*`/`AV*`/`HV*` internals to XS (permanent ABI freeze) | Opaque 3-Tier C89 ABI (`perlz_api_abi.h`, `-fvisibility=hidden`) + header-only `perlz.hpp`; binary XS rejected |
 | **10. Type & Module Safety** | `wantarray` ambiguity, silent `"foo" == "bar"` coercion, runtime `@INC` / `open("\|cmd")` | Strict `my` variables, explicit `==` vs `eq`, compile-time `.pm` linking via `PERLZ_PATH`, and `ALLOW_IO`/`ALLOW_NET` sandbox gates |
 | **11. Build System** | 25,000-line `Configure` maze and `#ifdef` explosion | Deterministic `Makefile` targeting strict ANSI C89 and static `musl` atop `libarchutils.a` |
 

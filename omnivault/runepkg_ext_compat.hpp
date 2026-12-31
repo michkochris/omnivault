@@ -11,14 +11,14 @@
 #define RUNEPKG_EXT_COMPAT_HPP
 
 /* Include Layer 0 & Tier 1 C89 headers BEFORE runepkg_ffi.h to avoid alias
-   collisions (e.g. utility_net.h's utility_repo_download_multiple). */
+   collisions (e.g. utility_network.h's utility_repo_download_multiple). */
 extern "C" {
 #include "utility_portable.h"
 #include "utility_defensive.h"
 #include "utility_matter.h"
 #include "utility_config.h"
 #include "utility_stream.h"
-#include "utility_net.h"
+#include "utility_network.h"
 #include "utility_tri_pkg.h"
 #include "utility_digestion.h"
 #include "utility_rawmatter.h"

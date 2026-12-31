@@ -6,7 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <pthread.h>
-#include "perlz_api.h"
+#include "perlz_api_abi.h"
 
 typedef struct { char buf[128]; size_t len; } cap_t;
 

@@ -901,7 +901,7 @@ void handle_print_autopool(void) {
 }
 
 /* ============================================================================
- * Dual-Pipeline FFI Entry Points (Called by omniash / omni_nebula.cc)
+ * Dual-Pipeline FFI Entry Points (Called by omniash / omnivault_nebula.cc)
  * ============================================================================ */
 
 int omni_completion_query_bins(const char *prefix, utility_complete_cb cb, void *ctx) {

@@ -16,10 +16,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "utility_intern.h"
-#include "utility_symtab.h"
-#include "utility_diag.h"
-#include "utility_scan.h"
+#include "utility_interner.h"
+#include "utility_symbol_table.h"
+#include "utility_diagnostic.h"
+#include "utility_scanner.h"
 
 static int g_pass = 0;
 static int g_fail = 0;

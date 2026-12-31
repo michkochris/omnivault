@@ -12,7 +12,7 @@
 #   [5/7] Live CLI & tab-completion smoke tests (arch-utils doctor, deb|rpm|arch
 #         doctor, argv[0] symlink doctor, config-free startup, NO_COLOR=1)
 #   [6/7] ASan + UBSan adversarial run of test_utility_psychic + C++20
-#         omni_guard.h ABI locks (test_omni_ffi_guard.cc) + omni_applets[] sort
+#         omnivault_guard.h ABI locks (test_omni_ffi_guard.cc) + omni_applets[] sort
 #   [7/7] Deterministic proof.txt emission & TLS_HYBRID=1 build verification
 # ==============================================================================
 set -euo pipefail
@@ -39,7 +39,7 @@ run_gates() {
     FROZEN_FILES=(
         utility_tls13.c utility_tls13.h utility_tls13_hybrid.c utility_tls13_hybrid.h
         utility_slice.c utility_slice.h utility_arena.c utility_arena.h
-        utility_lexer.c utility_lexer.h utility_expr.c utility_expr.h
+        utility_lexer.c utility_lexer.h utility_expression.c utility_expression.h
         utility_regex.c utility_regex.h utility_diff.c utility_diff.h
     )
     for f in "${FROZEN_FILES[@]}"; do
@@ -67,7 +67,7 @@ run_gates() {
         echo "FAIL: C99/forbidden header or token found in utility_psychic files"
         exit 1
     fi
-    for obj in utility_slice.l0.o utility_lexer.l0.o utility_expr.l0.o utility_regex.l0.o utility_diff.l0.o; do
+    for obj in utility_slice.l0.o utility_lexer.l0.o utility_expression.l0.o utility_regex.l0.o utility_diff.l0.o; do
         [ -f "$obj" ] || { echo "FAIL: missing $obj"; exit 1; }
         BAD_SYMS="$(nm -u "$obj" | grep -E '\b(fopen|open|fread|fwrite|printf|fprintf|lstat|stat|rename|unlink|malloc|calloc|realloc|free|regcomp)\b' || true)"
         if [ -n "$BAD_SYMS" ]; then
@@ -118,7 +118,7 @@ run_gates() {
     "$AU_BIN" --complete-line "arch-utils doctor --m" 21 | grep -qx -- "--merge-split"
     echo "      PASS"
 
-    echo "[6/7] ASan + UBSan run of test_utility_psychic + C++20 omni_guard.h ABI..."
+    echo "[6/7] ASan + UBSan run of test_utility_psychic + C++20 omnivault_guard.h ABI..."
     ASAN_BIN="$WORK_TMP/test_utility_psychic_asan"
     "$CC_BIN" -std=c89 -D_POSIX_C_SOURCE=200809L -D_XOPEN_SOURCE=700 \
         -Wall -Wextra -Wpedantic -Werror -Wshadow -Wundef \
@@ -126,11 +126,11 @@ run_gates() {
         "$SCRIPT_DIR/test_utility_psychic.c" utility_psychic.c utility_tri_pkg.c \
         utility_tri_pkg_deb.c utility_tri_pkg_rpm.c utility_tri_pkg_alpm.c \
         utility_resolver.c utility_config.c utility_state.c utility_stream.c \
-        utility_http_fsm.c utility_net.c utility_h2.c utility_h3.c utility_cpio.c \
+        utility_http_fsm.c utility_network.c utility_http_2.c utility_http_3.c utility_cpio.c \
         utility_digestion.c utility_host.c utility_antimatter.c utility_deflate.c \
         utility_xz.c utility_zstd.c utility_keccak.c utility_mlkem768.c utility_tls13.c \
         utility_security.c utility_defensive.c utility_slice.c utility_arena.c \
-        utility_lexer.c utility_expr.c utility_regex.c utility_diff.c \
+        utility_lexer.c utility_expression.c utility_regex.c utility_diff.c \
         utility_truematter.c utility_rawmatter.c utility_neomatter.c utility_voidmatter.c \
         utility_mirrormatter.c utility_spinmatter.c utility_darkmatter.c utility_fluxmatter.c \
         utility_oddmatter.c utility_submatter.c utility_exomatter.c utility_nullmatter.c \
@@ -138,10 +138,10 @@ run_gates() {
     ASAN_OPTIONS="detect_leaks=1:halt_on_error=1" UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1" \
         "$ASAN_BIN"
 
-    if [ -f "omni_guard.h" ] && [ -f "$SCRIPT_DIR/test_omni_ffi_guard.cc" ] && [ -f "omni_guard.cc" ] && [ -f "omni_security.cc" ]; then
+    if [ -f "omnivault_guard.h" ] && [ -f "$SCRIPT_DIR/test_omni_ffi_guard.cc" ] && [ -f "omnivault_guard.cc" ] && [ -f "omnivault_security.cc" ]; then
         FFI_BIN="$WORK_TMP/test_omni_ffi_guard"
         "$CXX_BIN" -std=c++20 -Wall -Wextra -Werror -I. \
-            "$SCRIPT_DIR/test_omni_ffi_guard.cc" omni_guard.cc omni_security.cc _install/lib/libarchutils.a \
+            "$SCRIPT_DIR/test_omni_ffi_guard.cc" omnivault_guard.cc omnivault_security.cc _install/lib/libarchutils.a \
             -pthread -o "$FFI_BIN"
         "$FFI_BIN"
     else
@@ -153,8 +153,8 @@ int main() { return 0; }
 EOF
     fi
 
-    if [ -f "omni_core.c" ]; then
-        awk '/const omni_applet_t omni_applets\[\] = \{/,/^\};/' omni_core.c \
+    if [ -f "omnivault_core.c" ]; then
+        awk '/const omni_applet_t omni_applets\[\] = \{/,/^\};/' omnivault_core.c \
             | sed -n 's/^[[:space:]]*{[[:space:]]*"\([^"]*\)".*/\1/p' > "$WORK_TMP/applets.txt"
         LC_ALL=C sort -c "$WORK_TMP/applets.txt"
         grep -qx "doctor" "$WORK_TMP/applets.txt"

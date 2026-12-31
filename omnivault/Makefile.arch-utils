@@ -95,8 +95,8 @@ STD_OBJS  = $(C_SOURCES:.c=.l0.o)
 PIC_OBJS  = $(C_SOURCES:.c=.l0pic.o)
 
 # Embedded perlz runtime objects (linked ONLY into $(TARGET_BIN), NEVER into libarchutils.a/.so)
-PERLZ_EMBED_SRCS = perlz_val.c perlz_parse.c perlz_vm.c perlz_chan.c \
-                   perlz_io.c perlz_sys.c perlz_cli.c
+PERLZ_EMBED_SRCS = perlz_value.c perlz_parser.c perlz_virtual_machine.c perlz_channel.c \
+                   perlz_file_io.c perlz_system.c perlz_command.c
 PERLZ_EMBED_OBJS = $(PERLZ_EMBED_SRCS:.c=.aupz.o)
 
 TARGET_BIN = $(BIN_DIR)/arch-utils
@@ -134,7 +134,7 @@ check-purity:
 	@printf "$(C_BLUE)  [CC-PIC] $(C_SKY)%-30s$(C_RESET)\n" "$<"
 	@$(CC) $(CFLAGS) $(SO_FLAGS) -c $< -o $@
 
-%.aupz.o: %.c perlz_api.h perlz_internal.h
+%.aupz.o: %.c perlz_api_abi.h perlz_internal.h
 	@printf "$(C_CYAN)  [PERLZ]  $(C_SKY)%-30s$(C_RESET)\n" "$<"
 	@$(CC) $(CFLAGS) -ffunction-sections -fdata-sections -pthread -DARCH_UTILS_EMBED_PERLZ -c $< -o $@
 
@@ -149,14 +149,14 @@ $(TARGET_SO): $(PIC_OBJS)
 	@printf "$(C_CYAN)$(C_BOLD)==> [LINK-SO] Creating Shared Library ($@)...$(C_RESET)\n"
 	@$(CC) -shared $(PIC_OBJS) -o $@
 
-$(TARGET_BIN): arch_utils_main.c ccc_frontend.c ccc_frontend.h ccc_xs.c ccc_xs.h omni_m4.c omni_m4.h $(PERLZ_EMBED_OBJS) $(TARGET_A)
+$(TARGET_BIN): arch_utils_main.c compiler_frontend.c compiler_frontend.h compiler_ccc_xs.c compiler_ccc_xs.h omnivault_m4.c omnivault_m4.h $(PERLZ_EMBED_OBJS) $(TARGET_A)
 	@mkdir -p $(BIN_DIR) $(INC_DIR)
 	@printf "$(C_CYAN)$(C_BOLD)==> [LINK-BIN] Linking Standalone arch-utils Executable ($@)...$(C_RESET)\n"
-	@$(CC) $(CFLAGS) -ffunction-sections -fdata-sections -DARCH_UTILS_EMBED_PERLZ arch_utils_main.c ccc_frontend.c ccc_xs.c omni_m4.c $(PERLZ_EMBED_OBJS) $(TARGET_A) $(BIN_LIBS) -o $@
+	@$(CC) $(CFLAGS) -ffunction-sections -fdata-sections -DARCH_UTILS_EMBED_PERLZ arch_utils_main.c compiler_frontend.c compiler_ccc_xs.c omnivault_m4.c $(PERLZ_EMBED_OBJS) $(TARGET_A) $(BIN_LIBS) -o $@
 	@chmod 755 $@
 	@cp -f utility_*.h $(INC_DIR)/ 2>/dev/null || true
-	@cp -f ccc_frontend.h ccc_xs.h $(INC_DIR)/ 2>/dev/null || true
-	@cp -f omni_m4.h $(INC_DIR)/ 2>/dev/null || true
+	@cp -f compiler_frontend.h compiler_ccc_xs.h $(INC_DIR)/ 2>/dev/null || true
+	@cp -f omnivault_m4.h $(INC_DIR)/ 2>/dev/null || true
 	@if [ -f omnivault.h ]; then cp -f omnivault.h $(INC_DIR)/omnivault.h; fi
 
 static: $(TARGET_A)
@@ -245,7 +245,7 @@ test-layer0-plumbing: $(TEST_DIR)/test_utility_compiler_plumbing.c $(TARGET_A)
 	@$(BIN_DIR)/test_l0_plumbing | tee proof_l0_plumbing.txt
 	@rm -f $(BIN_DIR)/test_l0_plumbing
 	@printf "$(C_CYAN)$(C_BOLD)==> [Gen 2b ASan/UBSan] Running Layer 0 compiler plumbing under sanitizers...$(C_RESET)\n"
-	@$(CC) -std=c89 -D_POSIX_C_SOURCE=200809L -D_XOPEN_SOURCE=700 -Wall -Wextra -Wpedantic -Werror -Wshadow -Wundef -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer -I. utility_slice.c utility_arena.c utility_intern.c utility_symtab.c utility_diag.c utility_scan.c utility_security.c $(TEST_DIR)/test_utility_compiler_plumbing.c -o $(BIN_DIR)/test_l0_plumbing_asan
+	@$(CC) -std=c89 -D_POSIX_C_SOURCE=200809L -D_XOPEN_SOURCE=700 -Wall -Wextra -Wpedantic -Werror -Wshadow -Wundef -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer -I. utility_slice.c utility_arena.c utility_interner.c utility_symbol_table.c utility_diagnostic.c utility_scanner.c utility_security.c $(TEST_DIR)/test_utility_compiler_plumbing.c -o $(BIN_DIR)/test_l0_plumbing_asan
 	@$(BIN_DIR)/test_l0_plumbing_asan >> proof_l0_plumbing.txt
 	@rm -f $(BIN_DIR)/test_l0_plumbing_asan
 	@printf "$(C_GREEN)$(C_BOLD)==> GEN 2b COMPILER PLUMBING PASSED (-O3 + ASan/UBSan -> proof_l0_plumbing.txt)!$(C_RESET)\n"
@@ -379,10 +379,10 @@ test-ccc: test-ccc-c test-ccc-cc test-ccc-java test-ccc-fortran test-ccc-go test
 test-ccc-c test-ccc-cc test-ccc-java test-ccc-fortran test-ccc-go test-ccc-rust test-ccc-zig test-ccc-ada test-ccc-cobol test-ccc-xs: $(TARGET_BIN) $(TEST_DIR)/test_ccc.sh
 	@bash $(TEST_DIR)/test_ccc.sh $(TARGET_BIN) $(patsubst test-ccc-%,%,$@)
 
-test-m4: $(TARGET_A) omni_m4.c omni_m4.h $(TEST_DIR)/test_omni_m4.c
+test-m4: $(TARGET_A) omnivault_m4.c omnivault_m4.h $(TEST_DIR)/test_omni_m4.c
 	@mkdir -p $(BIN_DIR)
 	@printf "$(C_CYAN)$(C_BOLD)==> [m4 -O3] Building & running POSIX omni-m4 test suite...$(C_RESET)\n"
-	@$(CC) $(CFLAGS) omni_m4.c $(TEST_DIR)/test_omni_m4.c $(TARGET_A) $(LIBS) -o $(BIN_DIR)/test_omni_m4
+	@$(CC) $(CFLAGS) omnivault_m4.c $(TEST_DIR)/test_omni_m4.c $(TARGET_A) $(LIBS) -o $(BIN_DIR)/test_omni_m4
 	@$(BIN_DIR)/test_omni_m4
 	@rm -f $(BIN_DIR)/test_omni_m4
 

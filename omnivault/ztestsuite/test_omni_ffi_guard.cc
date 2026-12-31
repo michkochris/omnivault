@@ -3,15 +3,15 @@
 - Author:      <michkochris@gmail.com>
 - Date:        2026-12-25
 - Description: C++20 SEC-07 Verification Harness:
-               - Compile-time static_assert ABI locks (omni_guard.h)
+               - Compile-time static_assert ABI locks (omnivault_guard.h)
                - noexcept FFI boundary exception translation
                - RAII OmniZeroizeGuard secret wipe verification
                - omni_security *_host isolation & broker policy enforcement
 - LICENSE:     GPLv3
  ******************************************************************************/
 
-#include "omni_guard.h"
-#include "omni_security.h"
+#include "omnivault_guard.h"
+#include "omnivault_security.h"
 #include <cstdio>
 #include <cstring>
 #include <stdexcept>

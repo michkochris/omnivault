@@ -30,11 +30,22 @@
 
 ## <img src="./docs/arch-utils-icon.svg" width="32" height="32" align="absmiddle" alt="Arch-Utils" /> Build & Installation
 
-All build artifacts stage cleanly inside `_install/` with zero symlinks.
+### Host System Requirements (Debian / Kali)
+Run inside `arch-utils/` before building (each dependency script automatically runs `./version.sh` to verify your host toolchain):
 
 ```sh
 cd arch-utils
 
+./basic_depends.sh    # Standard GNU/Linux GCC toolchain + core build tools
+./clang_depends.sh    # Optional: Clang / LLVM + lld toolchain
+./musl_depends.sh     # Optional: Static musl libc (musl-gcc) toolchain
+./version.sh          # Check host toolchain & C89/C++20 compiler sanity
+```
+
+### Build & Stage
+All build artifacts stage cleanly inside `_install/` with zero symlinks.
+
+```sh
 # Default build (auto-detects gcc or clang) -> _install/bin/arch-utils, libarchutils.a, libarchutils.so
 make all
 
@@ -99,12 +110,52 @@ arch-utils m4 -DVER=1.0 template.m4
 arch-utils perlz -e 'use Digest::SHA qw(sha256_hex); say sha256_hex("arch-utils");'
 arch-utils perlz script.pl
 
-# CCC lexer/parser frontends (C, C++, Java, Fortran, Go, Rust, Zig, Ada, COBOL)
+# CCC lexer/parser frontends (C, C++, Java, Fortran, Go, Rust, Zig, Ada, COBOL, XS)
 arch-utils ccc_c --parse main.c
-arch-utils ccc_java --lex App.java
+arch-utils ccc_xs --emit-c module.xs
+```
 
-# Enable shell tab-completion
+---
+
+## ⚡ Binary Autocomplete
+
+`arch-utils` ships a built-in shell completion generator (`--completion-script`) and a ready-to-source `bashrc` helper inside `arch-utils/` that puts `_install/bin` on your `PATH` and activates live tab-completion for subcommands, `ccc_*` frontends, flags, and indexed packages.
+
+```sh
+# Instant setup in the current shell (from arch-utils/)
+source ./bashrc
+
+# Persist across new terminals
+echo "source $(pwd)/bashrc" >> ~/.bashrc
+
+# Or, if installed system-wide via `sudo make install`, add directly to ~/.bashrc:
 eval "$(arch-utils --completion-script)"
+```
+
+---
+
+## ⚙️ Configuration (`arch-utils-config`)
+
+`arch-utils` reads its runtime configuration from `arch-utils-config` (installed to `/etc/arch-utils/arch-utils-config` by `make install`, and overridable per invocation with `--config=<path>` or `ARCH_UTILS_CONFIG_PATH`).
+
+- **Path rules:** Use absolute paths with **no trailing `/`**. Persistent Layer 0 storage lives strictly under `/srv/lib/arch-utils_dir` (never `/var/lib`). Values support automatic `~`, `${VAR}`, and `${pwd}` expansion.
+- **Safe-by-default staging:** `install_dir` defaults to `/srv/lib/arch-utils_dir/install_dir` so host `/` is never modified accidentally.
+- **Dual live-root safety latch:** Writing to live host root `/` requires **both** `--allow-live-root` (or `allow_live_root=1`) **and** `ARCH_UTILS_ALLOW_LIVE_ROOT=1` exported in the environment.
+
+| Key | Default / Example | Purpose |
+| :--- | :--- | :--- |
+| `install_dir` | `/srv/lib/arch-utils_dir/install_dir` | Target root for package extraction/install (`/` for live rescue) |
+| `arch-utils_db` | `/srv/lib/arch-utils_dir/arch-utils_db` | Binary-neutral Layer 0 DB split into `deb/`, `rpm/`, `arch/` (auto-reanchored under `--root`) |
+| `target_arch` | `amd64:x86_64-linux-gnu` | Target architecture + GNU triplet for cross-arch staging & ArchGate ELF checks |
+| `target_sysroot` | `/srv/lib/arch-utils_dir/target_sysroot` | Isolated cross-arch sysroot for FHS and dynamic linker verification |
+| `dpkg_host` / `rpm_host` / `pacman_host` | `auto` (`auto` \| `none`) | Coordinate read-only with host distro DB or stay fully isolated (`none`) |
+| `max_threads` | `4` (`1`–`32`) | Parallel worker count for repository fetches and indexing |
+| `allow_live_root` | `0` (`0` \| `1`) | Gate 1 live-root latch (must also export `ARCH_UTILS_ALLOW_LIVE_ROOT=1`) |
+| `deb` / `rpm` / `arch` | Mirror URLs | Repository sources for `deb-pkg` (Debian/Kali), `rpm-pkg` (Fedora), and `arch-pkg` (Arch) |
+
+```ini
+# Example override without editing /etc/arch-utils/arch-utils-config
+ARCH_UTILS_CONFIG_PATH=/etc/arch-utils/arch-utils-config arch-utils deb-pkg --update
 ```
 
 ---

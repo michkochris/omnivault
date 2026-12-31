@@ -13,7 +13,7 @@
 #include "pacfiend_db.h"
 #include "utility_tri_pkg.h"
 #include "utility_state.h"
-#include "utility_net.h"
+#include "utility_network.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

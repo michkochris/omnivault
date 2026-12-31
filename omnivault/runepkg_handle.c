@@ -42,7 +42,7 @@
 #include "runepkg_storage.h"
 #include "runepkg_util.h"
 #include "utility_tri_pkg.h"
-#include "utility_net.h"
+#include "utility_network.h"
 #include "utility_stream.h"
 #include "utility_digestion.h"
 #include "runepkg_crypto.h"

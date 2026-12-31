@@ -104,22 +104,22 @@ INC_DIR     = $(INSTALL_DIR)/include
 
 # --- LAYER 0 SUBSTRATE (PURE C89) ---
 LAYER0_NAMES = \
-	utility_config.c utility_state.c utility_stream.c utility_http_fsm.c utility_net.c \
-	utility_h2.c utility_h3.c utility_cpio.c \
+	utility_config.c utility_state.c utility_stream.c utility_http_fsm.c utility_network.c \
+	utility_http_2.c utility_http_3.c utility_cpio.c \
 	utility_tri_pkg.c utility_tri_pkg_deb.c utility_tri_pkg_rpm.c utility_tri_pkg_alpm.c utility_resolver.c utility_psychic.c \
-	utility_security.c utility_slice.c utility_arena.c utility_lexer.c utility_expr.c utility_regex.c utility_diff.c utility_keccak.c utility_mlkem768.c $(TLS_DRIVER_SRC) \
+	utility_security.c utility_slice.c utility_arena.c utility_lexer.c utility_expression.c utility_regex.c utility_diff.c utility_keccak.c utility_mlkem768.c $(TLS_DRIVER_SRC) \
 	utility_digestion.c utility_defensive.c utility_host.c utility_antimatter.c \
 	utility_deflate.c utility_xz.c utility_zstd.c \
 	utility_truematter.c utility_rawmatter.c utility_neomatter.c utility_voidmatter.c \
 	utility_mirrormatter.c utility_spinmatter.c utility_darkmatter.c utility_fluxmatter.c \
-	utility_oddmatter.c utility_submatter.c utility_exomatter.c utility_nullmatter.c utility_cmd.c
+	utility_oddmatter.c utility_submatter.c utility_exomatter.c utility_nullmatter.c utility_command.c
 
 LAYER0_OBJS = $(LAYER0_NAMES:.c=.el0.o)
 
 # --- LEAN SOVEREIGN ECHELON /INIT CORE (SOLARUS + TITAN, ZERO PKG BLOAT) ---
-ECHELON_C_SOURCES   = echelon_main.c omni_solaris.c omni_orbit.c omni_spawn.c \
-                      omni_event_loop.c omni_ipc.c omni_broker.c
-ECHELON_CXX_SOURCES = omni_titan.cc
+ECHELON_C_SOURCES   = echelon_main.c omnivault_solaris.c omnivault_orbit.c omnivault_spawn.c \
+                      omnivault_event_loop.c omnivault_ipc.c omnivault_broker.c
+ECHELON_CXX_SOURCES = omnivault_titan.cc
 
 ECHELON_C_OBJS      = $(ECHELON_C_SOURCES:.c=.ech.o)
 ECHELON_CXX_OBJS    = $(ECHELON_CXX_SOURCES:.cc=.ech.o)
@@ -157,11 +157,11 @@ $(TARGET_LIB): $(LAYER0_OBJS)
 	@rm -f $@ && $(AR) rcs $@ $(LAYER0_OBJS)
 	@$(RANLIB) $@
 
-%.ech.o: %.c omni_echelon_branding.h omni_echelon_shm.h | banner
+%.ech.o: %.c omnivault_echelon_branding.h omnivault_echelon_shm.h | banner
 	@printf "$(C_YELLOW)  [CC]  $<$(C_RESET)\n"
 	@$(CC) $(CFLAGS) -c $< -o $@
 
-%.ech.o: %.cc omni_echelon_branding.h omni_echelon_shm.h | banner
+%.ech.o: %.cc omnivault_echelon_branding.h omnivault_echelon_shm.h | banner
 	@printf "$(C_ORANGE)  [CXX] $<$(C_RESET)\n"
 	@$(CXX) $(CXXFLAGS) -c $< -o $@
 
@@ -176,10 +176,10 @@ echelon-standalone: $(TARGET_ECHELON)
 
 TEST_DIR ?= ztestsuite
 
-test-titan-dag: $(TARGET_LIB) omni_spawn.c omni_titan.cc $(TEST_DIR)/test_titan_dag.cc omni_echelon_shm.h omni_echelon_branding.h
+test-titan-dag: $(TARGET_LIB) omnivault_spawn.c omnivault_titan.cc $(TEST_DIR)/test_titan_dag.cc omnivault_echelon_shm.h omnivault_echelon_branding.h
 	@mkdir -p $(BIN_DIR)
 	@printf "$(C_GOLD)$(C_BOLD)==> Building & running Titan DAG / FSM / A-B SHM unit test suite...$(C_RESET)\n"
-	@$(CC) -std=c89 -Wall -Wextra -Wpedantic -D_GNU_SOURCE -D_XOPEN_SOURCE=700 $(INC_FLAGS) -c omni_spawn.c -o omni_spawn.echtest.o
+	@$(CC) -std=c89 -Wall -Wextra -Wpedantic -D_GNU_SOURCE -D_XOPEN_SOURCE=700 $(INC_FLAGS) -c omnivault_spawn.c -o omni_spawn.echtest.o
 	@$(CXX) -std=c++20 -Wall -Wextra -fno-exceptions -fno-rtti -DECHELON_UNIT_TEST -O2 $(INC_FLAGS) $(TEST_DIR)/test_titan_dag.cc omni_spawn.echtest.o $(TARGET_LIB) -pthread -o $(BIN_DIR)/test_titan_dag
 	@$(BIN_DIR)/test_titan_dag
 	@rm -f $(BIN_DIR)/test_titan_dag omni_spawn.echtest.o

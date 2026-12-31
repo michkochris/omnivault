@@ -65,10 +65,10 @@ make -f Makefile.arch-utils clean >/dev/null
 make -f Makefile.arch-utils TLS_HYBRID=1 all >/dev/null
 echo "  STATUS: PASS"
 
-echo "[6/7] C++20 FFI & ABI Layout Lock check (omni_guard.h: utility_diff_* LP64/portable locks)"
+echo "[6/7] C++20 FFI & ABI Layout Lock check (omnivault_guard.h: utility_diff_* LP64/portable locks)"
 if command -v "$CXX" >/dev/null 2>&1; then
     cat << 'EOF' > "$TMP_CXX_CHECK"
-#include "omni_guard.h"
+#include "omnivault_guard.h"
 int main() {
     utility_diff_opts_t dopts;
     utility_patch_opts_t popts;

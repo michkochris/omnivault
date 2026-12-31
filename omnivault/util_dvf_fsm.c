@@ -11,7 +11,7 @@
 #include "util_dvf_fsm.h"
 #include "util_dvf_config.h"
 #include "utility_tri_pkg.h"
-#include "utility_net.h"
+#include "utility_network.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
