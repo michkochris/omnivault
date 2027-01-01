@@ -1,0 +1,20 @@
+# proof_full_luaz_perlz.txt — Plain-Text Proof Ledger (ZERO JSON)
+# Phases 4-5: Full luaz (8) + Full perlz (8) = 16/16 PASS
+PASS [FLUAZ-01] Zero-setjmp/longjmp cooperative coroutines (create/resume/yield/status) + abandoned coro 0 leaks
+PASS [FLUAZ-02] require() + package.loaded cache + explicit search paths ONLY (never implicit .)
+PASS [FLUAZ-03] Sandboxed os (clock/time/difftime/gated getenv) & binary-safe io (embedded NUL, --no-io)
+PASS [FLUAZ-04] Header-only C++20 luaz.hpp RAII wrapper + luaz::Error verified (g++ -std=c++20, 0 libstdc++ in libluaz)
+PASS [FLUAZ-05] Zero getenv/dlopen/dlsym/dlclose in libluaz.a; zero libdl/libstdc++ in libluaz.so & luaz
+PASS [FLUAZ-06] test_luaz_full PASS under -O3 and ASan+UBSan (detect_leaks=1, 0 leaks)
+PASS [FLUAZ-07] 2-thread TSan concurrency proof 100/100 runs passed (0 races)
+PASS [FLUAZ-08] Local /usr/bin/musl-gcc musl-all static _install/bin/luaz verified (MUSL_LUAZ:42)
+PASS [FPERLZ-01] Pure-Perl File::Spec, File::Basename, Cwd verified on Stage-1 miniperl
+PASS [FPERLZ-02] Pure-Perl File::Path (make_path/remove_tree) & File::Copy verified on Stage-1 miniperl
+PASS [FPERLZ-03] Pure-Perl List::Util (sum/min/max/first/any/all/uniq) & Scalar::Util verified on miniperl
+PASS [FPERLZ-04] Pure-Perl Data::Dumper deterministic nested HASH/ARRAY serialization verified on miniperl
+PASS [FPERLZ-05] Static-ready _install/bin/perlz (libdl=0) Digest::SHA + Compress::Zstd + diff_unified verified
+PASS [FPERLZ-06] Stage-2 _install/bin/perlz-dynamic (-DPERLZ_ENABLE_DYNALOADER=1 -ldl) FFI::C89 + DynaLoader verified
+PASS [FPERLZ-07] Full perlz sanitizer matrix PASS (-O3 68/68, ASan+UBSan 68/68, 2-thread TSan 68/68, C89/C++20 ABI)
+PASS [FPERLZ-08] Local /usr/bin/musl-gcc musl-all + test-perlz-musl static _install/bin/perlz & miniperl verified
+TOTAL: 16/16 PASS
+OVERALL: PASS

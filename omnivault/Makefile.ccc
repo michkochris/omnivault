@@ -92,28 +92,34 @@ LIB_DIR     = $(INSTALL_DIR)/lib
 INC_DIR     = $(INSTALL_DIR)/include
 TEST_DIR   ?= ztestsuite
 
-# Layer 0 arch-utils sources (pure ANSI C89 foundation)
+# Layer 0 arch-utils sources (pure ANSI C89 foundation; exclude Stage-2 direct call)
 TLS_EXCLUDE = $(if $(filter 1,$(TLS_HYBRID)),utility_tls13.c,utility_tls13_hybrid.c)
-L0_SOURCES  = $(filter-out arch_utils_main.c utility_md5sums.c $(TLS_EXCLUDE), $(sort $(notdir $(wildcard utility_*.c))))
+L0_SOURCES  = $(filter-out arch_utils_main.c utility_md5sums.c utility_cdef_direct_call.c $(TLS_EXCLUDE), $(sort $(notdir $(wildcard utility_*.c))))
 L0_OBJS     = $(L0_SOURCES:.c=.cccl0.o)
 L0_PIC_OBJS = $(L0_SOURCES:.c=.cccl0pic.o)
 
-# CCC compiler frontend/driver sources (auto-discovered: compiler_*.c + ccc_*.c)
-CCC_C_SOURCES   = $(filter-out ccc_main.c, $(sort $(notdir $(wildcard compiler_*.c ccc_*.c))))
+# CCC compiler frontend/driver sources (exclude standalone CLI entrypoints)
+CCC_C_SOURCES   = $(filter-out ccc_main.c ccc_glue_entry.c, $(sort $(notdir $(wildcard compiler_*.c ccc_*.c))))
 CCC_CXX_SOURCES = $(sort $(notdir $(wildcard compiler_*.cc ccc_*.cc)))
 CCC_C_OBJS      = $(CCC_C_SOURCES:.c=.ccc.o)
 CCC_CXX_OBJS    = $(CCC_CXX_SOURCES:.cc=.ccc.o)
 
-TARGET_L0_A  = $(LIB_DIR)/libarchutils.a
-TARGET_L0_SO = $(LIB_DIR)/libarchutils.so
-TARGET_AU    = $(BIN_DIR)/arch-utils
-TARGET_CCC   = $(BIN_DIR)/ccc
+TARGET_L0_A    = $(LIB_DIR)/libarchutils.a
+TARGET_L0_SO   = $(LIB_DIR)/libarchutils.so
+TARGET_AU      = $(BIN_DIR)/arch-utils
+TARGET_CCC     = $(BIN_DIR)/ccc
+TARGET_CCC_GL  = $(BIN_DIR)/ccc_glue
 
 .DEFAULT_GOAL := all
-.PHONY: all static shared arch-utils ccc check-purity audit-layer0 test-layer0 test-lexer test-expr test-ccc test-ccc-c test-ccc-cc test-ccc-java test-ccc-fortran test-ccc-go test-ccc-rust test-ccc-zig test-ccc-ada test-ccc-cobol test-ccc-xs clean clean-all
+.PHONY: all musl-all static shared arch-utils ccc ccc-glue check-purity audit-layer0 test-layer0 test-lexer test-expr test-ccc test-ccc-c test-ccc-cc test-ccc-java test-ccc-fortran test-ccc-go test-ccc-rust test-ccc-zig test-ccc-ada test-ccc-cobol test-ccc-xs test-ccc-glue test-cmd-dispatch test-ccc-ir test-ccc-x64 test-ccc-glink clean clean-all
 
-all: check-purity static shared arch-utils ccc
-	@printf "$(C_GREEN)$(C_BOLD)==> [CCC] Clean C89 Compiler Collection & Layer 0 Staged in $(INSTALL_DIR)/ (Zero Symlinks)!$(C_RESET)\n"
+all: check-purity static shared arch-utils ccc ccc-glue
+	@printf "$(C_GREEN)$(C_BOLD)==> [CCC] Clean C89 Compiler Collection, ccc_glue & Layer 0 Staged in $(INSTALL_DIR)/ (Zero Symlinks)!$(C_RESET)\n"
+
+musl-all:
+	@$(MAKE) --no-print-directory -f $(firstword $(MAKEFILE_LIST)) clean >/dev/null
+	@$(MAKE) --no-print-directory -f $(firstword $(MAKEFILE_LIST)) STATIC=1 check-purity static ccc ccc-glue
+	@printf "$(C_GREEN)$(C_BOLD)==> [CCC] Static musl ccc, ccc_glue & libarchutils.a Staged in $(INSTALL_DIR)/!$(C_RESET)\n"
 
 check-purity:
 	@printf "$(C_AZURE)$(C_BOLD)==> [CCC] Verifying Zero External Library Header Purity Contract...$(C_RESET)\n"
@@ -146,7 +152,7 @@ $(TARGET_L0_A): $(L0_OBJS)
 $(TARGET_L0_SO): $(L0_PIC_OBJS)
 	@mkdir -p $(LIB_DIR)
 	@printf "$(C_CYAN)$(C_BOLD)==> [LINK-SO] Creating Layer 0 Shared Library ($@)...$(C_RESET)\n"
-	@$(CC) -shared $(L0_PIC_OBJS) -o $@ $(LIBS)
+	@$(CC) -shared $(L0_PIC_OBJS) -o $@
 
 $(TARGET_AU): arch_utils_main.c omnivault_m4.c omnivault_m4.h $(TARGET_L0_A) $(CCC_C_OBJS)
 	@mkdir -p $(BIN_DIR) $(INC_DIR)
@@ -169,6 +175,14 @@ ccc: $(TARGET_L0_A) $(CCC_C_OBJS) $(CCC_CXX_OBJS)
 	else \
 		printf "$(C_YELLOW)==> [CCC] Playground floor ready (add ccc_main.c / ccc_*.c to link $(TARGET_CCC)).$(C_RESET)\n"; \
 	fi
+
+ccc-glue: $(TARGET_CCC_GL)
+
+$(TARGET_CCC_GL): ccc_glue_entry.c $(TARGET_L0_A)
+	@mkdir -p $(BIN_DIR)
+	@printf "$(C_CYAN)$(C_BOLD)==> [LINK-GLUE] Linking Standalone ccc_glue Generator ($@)...$(C_RESET)\n"
+	@$(CC) $(CFLAGS) -ffunction-sections -fdata-sections ccc_glue_entry.c $(TARGET_L0_A) -Wl,--gc-sections $(STATIC_FLAGS) -o $@
+	@chmod 755 $@
 
 static: $(TARGET_L0_A)
 shared: $(TARGET_L0_SO)
@@ -212,10 +226,45 @@ test-ccc-c test-ccc-cc test-ccc-java test-ccc-fortran test-ccc-go test-ccc-rust 
 	@bash $(TEST_DIR)/test_ccc.sh $(TARGET_AU) $(patsubst test-ccc-%,%,$@)
 	@if [ -x $(TARGET_CCC) ]; then bash $(TEST_DIR)/test_ccc.sh $(TARGET_CCC) $(patsubst test-ccc-%,%,$@); fi
 
+test-ccc-glue: $(TEST_DIR)/test_ccc_glue.c $(TARGET_L0_A) $(TARGET_CCC_GL)
+	@mkdir -p $(BIN_DIR)
+	@printf "$(C_CYAN)$(C_BOLD)==> [CCC] Running Medium C++20 FFI / .glue / Emitter regression suite...$(C_RESET)\n"
+	@$(CC) $(CFLAGS) $(TEST_DIR)/test_ccc_glue.c $(TARGET_L0_A) $(STATIC_FLAGS) -o $(BIN_DIR)/test_ccc_glue
+	@$(BIN_DIR)/test_ccc_glue
+	@rm -f $(BIN_DIR)/test_ccc_glue
+
+test-cmd-dispatch: $(TEST_DIR)/test_cmd_dispatch.c $(TARGET_L0_A)
+	@mkdir -p $(BIN_DIR)
+	@printf "$(C_CYAN)$(C_BOLD)==> [CCC] Running Layer 0 Tcl-style command glue regression suite...$(C_RESET)\n"
+	@$(CC) $(CFLAGS) $(TEST_DIR)/test_cmd_dispatch.c $(TARGET_L0_A) $(STATIC_FLAGS) -o $(BIN_DIR)/test_cmd_dispatch
+	@$(BIN_DIR)/test_cmd_dispatch
+	@rm -f $(BIN_DIR)/test_cmd_dispatch
+
+test-ccc-ir: $(TEST_DIR)/test_ccc_ir.c $(TARGET_L0_A)
+	@mkdir -p $(BIN_DIR)
+	@printf "$(C_CYAN)$(C_BOLD)==> [CCC] Running Phase 1 ccc_ir (3-address IR & opts) regression suite...$(C_RESET)\n"
+	@$(CC) $(CFLAGS) $(TEST_DIR)/test_ccc_ir.c $(TARGET_L0_A) $(STATIC_FLAGS) -o $(BIN_DIR)/test_ccc_ir
+	@$(BIN_DIR)/test_ccc_ir
+	@rm -f $(BIN_DIR)/test_ccc_ir
+
+test-ccc-x64: $(TEST_DIR)/test_ccc_codegen_x64.c $(TARGET_L0_A)
+	@mkdir -p $(BIN_DIR)
+	@printf "$(C_CYAN)$(C_BOLD)==> [CCC] Running Phase 2 SysV AMD64 Codegen & ELF64 Writer suite...$(C_RESET)\n"
+	@$(CC) $(CFLAGS) $(TEST_DIR)/test_ccc_codegen_x64.c $(TARGET_L0_A) $(STATIC_FLAGS) -o $(BIN_DIR)/test_ccc_x64
+	@$(BIN_DIR)/test_ccc_x64
+	@rm -f $(BIN_DIR)/test_ccc_x64
+
+test-ccc-glink: $(TEST_DIR)/test_ccc_glue_link.c $(TARGET_L0_A) $(TARGET_CCC_GL)
+	@mkdir -p $(BIN_DIR)
+	@printf "$(C_CYAN)$(C_BOLD)==> [CCC] Running Phase 3 Full Glue-Lang-Link & Cross-VM Bridge suite...$(C_RESET)\n"
+	@$(CC) $(CFLAGS) $(TEST_DIR)/test_ccc_glue_link.c $(TARGET_L0_A) $(STATIC_FLAGS) -o $(BIN_DIR)/test_ccc_glink
+	@$(BIN_DIR)/test_ccc_glink
+	@rm -f $(BIN_DIR)/test_ccc_glink
+
 clean:
 	@printf "$(C_YELLOW)==> [CCC] Cleaning object files and stray root binaries...$(C_RESET)\n"
-	@rm -f *.cccl0.o *.cccl0pic.o *.ccc.o *.o *.d ccc arch-utils libarchutils.a libarchutils.so *.exe
+	@rm -f *.cccl0.o *.cccl0pic.o *.ccc.o *.o *.d *.gcda *.gcno ccc ccc_glue arch-utils libarchutils.a libarchutils.so *.exe
 
 clean-all: clean
 	@printf "$(C_RED)==> [CCC] Deep cleaning $(INSTALL_DIR)/...$(C_RESET)\n"
-	@rm -rf $(INSTALL_DIR)
+	@rm -rf $(INSTALL_DIR) _build_stage_* *.log *.profdata *.profraw

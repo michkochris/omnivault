@@ -21,6 +21,16 @@
 /* Monotonic internal ID counter for distinct arena/mark binding. */
 static utility_u64_t s_arena_next_id = 0UL;
 
+static utility_u64_t arena_next_id(void)
+{
+#if defined(__GNUC__) || defined(__clang__)
+    return __atomic_add_fetch(&s_arena_next_id, (utility_u64_t)1UL, __ATOMIC_RELAXED);
+#else
+    s_arena_next_id += 1UL;
+    return s_arena_next_id;
+#endif
+}
+
 /* Aligned sentinel returned for size == 0 requests when no active buffer cursor exists. */
 static union utility_max_align s_zero_alloc_sentinel;
 
@@ -190,8 +200,7 @@ utility_error_t utility_arena_init_fixed(
     arena->total_allocated_bytes = 0U;
     arena->is_fixed              = 1;
 
-    s_arena_next_id += 1UL;
-    arena->arena_id   = s_arena_next_id;
+    arena->arena_id   = arena_next_id();
     arena->generation = 1UL;
 
     return UTILITY_SUCCESS;
@@ -217,8 +226,7 @@ utility_error_t utility_arena_init_heap(
         : UTILITY_ARENA_DEFAULT_MAX_BYTES;
     arena->is_fixed = 0;
 
-    s_arena_next_id += 1UL;
-    arena->arena_id   = s_arena_next_id;
+    arena->arena_id   = arena_next_id();
     arena->generation = 1UL;
 
     return UTILITY_SUCCESS;

@@ -29,6 +29,10 @@
 #include "utility_arena.h"
 #include "utility_lexer.h"
 #include "utility_expression.h"
+#include "utility_preproc_engine.h"
+#include "utility_c89_parser.h"
+#include "utility_ccc_ir.h"
+#include "utility_ccc_codegen_x64.h"
 
 /* --- Hard Safety Caps --- */
 #define CCC_MAX_FILE_BYTES  ((size_t)(16U * 1024U * 1024U))
@@ -1507,6 +1511,9 @@ static void ccc_print_usage(ccc_lang_t lang) {
     printf("  --limit=N       Limit --lex output to first N tokens (default: all)\n");
     printf("  --eval <expr>   Evaluate constant integer expression via Layer 0 utility_expr\n");
     printf("  --stats         Print token, interner, AST node, and arena byte footprint metrics\n");
+    printf("  --emit-ir       (ccc_c) Lower ANSI C89 source to 3-address IR and dump plain text\n");
+    printf("  -c -o <out.o>   (ccc_c) Compile ANSI C89 source directly to native ELF64 x86-64 .o\n");
+    printf("  -I <dir>        (ccc_c) Add user include search path for --emit-ir / -c\n");
     printf("  -h, --help      Show this help message\n");
 }
 
@@ -1523,6 +1530,11 @@ static void ccc_configure_lexer_for_lang(utility_lexer_t *lex, ccc_lang_t lang) 
 int ccc_cmd_main(ccc_lang_t lang, int argc, char **argv) {
     int mode_lex = 0;
     int mode_stats = 0;
+    int mode_emit_ir = 0;
+    int mode_compile_obj = 0;
+    const char *out_obj_path = NULL;
+    const char *inc_dirs[16];
+    int n_inc_dirs = 0;
     const char *eval_expr = NULL;
     const char *file_path = NULL;
     size_t lex_limit = 0U;
@@ -1544,6 +1556,25 @@ int ccc_cmd_main(ccc_lang_t lang, int argc, char **argv) {
             mode_lex = 0;
         } else if (strcmp(a, "--stats") == 0) {
             mode_stats = 1;
+        } else if (strcmp(a, "--emit-ir") == 0) {
+            mode_emit_ir = 1;
+        } else if (strcmp(a, "-c") == 0) {
+            mode_compile_obj = 1;
+        } else if (strcmp(a, "-o") == 0) {
+            if (i + 1 >= argc) {
+                fprintf(stderr, "%s: -o requires an output path\n", ccc_lang_name(lang));
+                return 2;
+            }
+            out_obj_path = argv[++i];
+        } else if (strcmp(a, "-I") == 0 || strcmp(a, "-isystem") == 0) {
+            if (i + 1 >= argc) {
+                fprintf(stderr, "%s: %s requires a directory\n", ccc_lang_name(lang), a);
+                return 2;
+            }
+            if (n_inc_dirs < 16) inc_dirs[n_inc_dirs++] = argv[++i];
+            else i++;
+        } else if (strncmp(a, "-I", 2) == 0 && a[2] != '\0') {
+            if (n_inc_dirs < 16) inc_dirs[n_inc_dirs++] = a + 2;
         } else if (strncmp(a, "--limit=", 8) == 0) {
             lex_limit = (size_t)strtoul(a + 8, NULL, 10);
         } else if (strcmp(a, "--eval") == 0) {
@@ -1557,6 +1588,78 @@ int ccc_cmd_main(ccc_lang_t lang, int argc, char **argv) {
             return 2;
         } else {
             file_path = a;
+        }
+    }
+
+    if (lang == CCC_LANG_C89 && (mode_emit_ir || mode_compile_obj)) {
+        if (!file_path) {
+            fprintf(stderr, "ccc_c: missing input C89 source file\n");
+            return 2;
+        }
+        if (mode_compile_obj) {
+            const char *op = out_obj_path ? out_obj_path : "out.o";
+            if (ccc_c_compile_file_to_obj(file_path,
+                    (const char *const *)inc_dirs, (size_t)n_inc_dirs,
+                    (const char *const *)inc_dirs, (size_t)n_inc_dirs,
+                    op, NULL) != UTILITY_SUCCESS) {
+                fprintf(stderr, "ccc_c: native x86-64 ELF64 codegen failed for '%s'\n", op);
+                return 1;
+            }
+            return 0;
+        } else {
+            char *src_buf = NULL;
+            size_t src_len = 0U;
+            ccc_pp_ctx_t pp;
+            ccc_pp_cfg_t ppcfg;
+            ccc_c89_ctx_t c89;
+            ccc_c89_tu_t tu;
+            ccc_ir_module_t ir;
+            utility_slice_t src_sl;
+            int k;
+            int rc_ret = 1;
+
+            if (ccc_read_file_all(file_path, &src_buf, &src_len) != 0) {
+                fprintf(stderr, "ccc_c: cannot read '%s'\n", file_path);
+                return 1;
+            }
+            memset(&pp, 0, sizeof(pp));
+            memset(&c89, 0, sizeof(c89));
+            memset(&tu, 0, sizeof(tu));
+            memset(&ir, 0, sizeof(ir));
+            ppcfg = ccc_pp_cfg_default();
+            if (ccc_pp_init(&pp, &ppcfg) != UTILITY_SUCCESS) {
+                free(src_buf);
+                return 1;
+            }
+            for (k = 0; k < n_inc_dirs; k++) {
+                (void)ccc_pp_add_include_dir(&pp, inc_dirs[k]);
+                (void)ccc_pp_add_sys_dir(&pp, inc_dirs[k]);
+            }
+            src_sl.data = src_buf;
+            src_sl.len = src_len;
+            if (ccc_pp_run_mem(&pp, file_path, src_sl) == UTILITY_SUCCESS &&
+                !utility_diag_bag_has_errors(&pp.diag)) {
+                if (ccc_c89_init(&c89, &pp.arena, &pp.intern, &pp.diag) == UTILITY_SUCCESS) {
+                    if (ccc_c89_parse_pp_stream(&c89, pp.output.items, pp.output.count, &tu) == UTILITY_SUCCESS &&
+                        !c89.had_error) {
+                        if (ccc_ir_module_init(&ir) == UTILITY_SUCCESS) {
+                            if (ccc_ir_lower_tu(&ir, &c89, &tu, &pp.diag) == UTILITY_SUCCESS) {
+                                (void)ccc_ir_opt_run(&ir);
+                                (void)ccc_ir_dump_text(&ir, stdout);
+                                rc_ret = 0;
+                            }
+                            ccc_ir_module_destroy(&ir);
+                        }
+                    }
+                    ccc_c89_destroy(&c89);
+                }
+            }
+            if (rc_ret != 0) {
+                fprintf(stderr, "ccc_c: --emit-ir failed on '%s'\n", file_path);
+            }
+            ccc_pp_destroy(&pp);
+            free(src_buf);
+            return rc_ret;
         }
     }
 

@@ -1,0 +1,429 @@
+================================================================================
+
+SPECIFICATION : full-ccc_c-full-glue-lang-link_Full-luaz_full-perlz_spec_plan.txt
+
+TITLE         : Full `ccc_c` (IR + SysV AMD64 ELF64 Backend), Full Glue-Lang-
+
+                Link (`ccc_glue` -> `ccc_c` Native Binding Link), Full `luaz`,
+
+                and Full `perlz` Production Parity
+
+LICENSE       : GNU GPLv3 (100% Clean-Room ANSI C89 + C++20 FFI)
+
+MASTER TREE   : ~/omnivault/omnivault/ (flat layout; exports downstream via
+
+                ./sync_and_build_all.sh across all 9 repos including ~/luaz)
+
+BASELINE LOCK : 121/121 PASS (proof_glue_upgrade_summary.txt) +
+
+                MUSL_STATIC_VERIFIED_LOCAL — ZERO REGRESSIONS ALLOWED
+
+TARGET ABI    : Linux x86_64 SysV LP64, static musl libc (/usr/bin/musl-gcc)
+
+BUILD FLAGS   : -std=c89 -D_POSIX_C_SOURCE=200809L -D_XOPEN_SOURCE=700
+
+                -Wall -Wextra -Wpedantic -Werror -Wshadow -Wundef
+
+C++20 GUARD   : g++ -std=c++20 -Wall -Wextra -Werror -O2 (NO -fno-exceptions)
+
+STRICT ORDER  : Phase 0 -> Phase 1 -> Phase 2 -> Phase 3 -> Phase 4 -> Phase 5
+
+                -> Phase 6 (do NOT advance until Phase N is 100% PASS)
+
+================================================================================
+
+
+
+
+
+1. ARCHITECTURAL MANDATE: CLOSING THE FULL COMPILER & DUAL-VM LOOP
+
+--------------------------------------------------------------------------------
+
+1.1 Core Objective
+
+    Graduate the verified 121/121 Layer 0 frontend and dual-VM glue foundation
+
+    into a complete, self-sufficient ANSI C89 compiler and scripting ecosystem:
+
+
+
+      [PILLAR 1 — FULL `ccc_c` (IR + SysV AMD64 ELF64 BACKEND)]
+
+      - Lower `utility_c89_parser` AST directly into an arena-allocated,
+
+        3-address SSA-friendly intermediate representation (`utility_ccc_ir`)
+
+        with constant folding, dead-code elimination (DCE), and copy
+
+        propagation.
+
+      - Emit real x86_64 SysV LP64 machine code and relocatable ELF64 `.o`
+
+        object files (`utility_ccc_codegen_x64`, `utility_ccc_elf64_writer`)
+
+        so `ccc_c` compiles real ANSI C89 translation units natively without
+
+        needing GCC/Clang for glue stubs or Layer 0 helper modules.
+
+
+
+      [PILLAR 2 — FULL GLUE-LANG-LINK (`ccc_glue` + `ccc_c` PIPELINE)]
+
+      - Connect `ccc_glue` directly to `ccc_c` so declarative `.glue` + `.h`
+
+        contracts can emit AND compile strict C89 `perlz` and `luaz` binding
+
+        `.o` objects natively (`--compile-ccc`), ready to link into Stage-1.5
+
+        static archives or Stage-2 `RTLD_NOW | RTLD_LOCAL` shared libraries.
+
+      - Add a shared Layer 0 cross-VM bridge (`utility_glue_bridge`) allowing
+
+        opaque handles and binary-safe `utility_slice_t` buffers to pass
+
+        between `perlz` and `luaz` without copying or ABI drift.
+
+
+
+      [PILLAR 3 — FULL `luaz` (PRODUCTION MICRO-LUA + FFI)]
+
+      - Complete `luaz` as a full-featured embedded & standalone Lua runtime:
+
+          * `require()` + `LUAZ_PATH` module loader (mirroring `PERLZ_PATH`,
+
+            never implicitly searching `.` unless explicitly requested).
+
+          * Cooperative frame-based `coroutine` library (`create`, `resume`,
+
+            `yield`, `status`) with ZERO `setjmp`/`longjmp`.
+
+          * Safe, sandboxed `os` (`clock`, `time`, `getenv` CLI-only) and `io`
+
+            (bounded file handles, `--no-io` sandbox gate) libraries.
+
+          * Header-only C++20 RAII wrapper (`luaz.hpp`) mirroring `perlz.hpp`.
+
+          * Stage-2 `luaz-dynamic` `package.cpath` `.so` auto-loading via
+
+            `RTLD_NOW | RTLD_LOCAL` and `LZGL` ABI verification.
+
+
+
+      [PILLAR 4 — FULL `perlz` (PRODUCTION MICRO-PERL + STDLIB + SYMMETRY)]
+
+      - Enforce exact CLI symmetry with `luaz`:
+
+          * `_install/bin/perlz` (Stage-1/1.5 static, `libdl=0`, `musl` ready)
+
+          * `_install/bin/perlz-dynamic` (Stage-2 `DynaLoader`, `-ldl
+
+            -Wl,--export-dynamic`, `RTLD_NOW | RTLD_LOCAL`)
+
+      - Expand clean-room `lib/perlz/` pure-Perl stdlib for real GNU/Linux
+
+        build systems: `File/Spec.pm`, `File/Basename.pm`, `File/Path.pm`,
+
+        `File/Copy.pm`, `Cwd.pm`, `List/Util.pm`, `Scalar/Util.pm`,
+
+        `Data/Dumper.pm`.
+
+      - Auto-bind real Layer 0 C89 engines (`utility_diff`, SHA-256/Keccak,
+
+        and Zstd/XZ/Deflate codecs) via `ccc_glue` + `Perlz::ExtBuild` into
+
+        both `perlz` and `luaz`.
+
+
+
+1.2 Hard Negative Guardrails (Non-Negotiable)
+
+    - `utility_tls13.c` and `utility_tls13.h`: 100% UNTOUCHED (SHA-256 locked).
+
+    - ZERO `libffi`, ZERO `setjmp`/`longjmp`, ZERO Python/Cython, ZERO Zig,
+
+      ZERO Perl 5 legacy XS macros (`dTHX`, `dSP`, `SV*`, `croak`).
+
+    - ZERO `libstdc++` in ANY staged `_install/` C89 library or binary.
+
+    - Strict linkage firewall:
+
+        * `libarchutils.{a,so}` : `libdl=0`, `pthread DT_NEEDED=0`, `perlz_*=0`,
+
+          `luaz_*=0`, `utility_cdef_direct_call=0`.
+
+        * `ccc`, `ccc_glue`, `miniperl`, `perlz`, `luaz`, `libluaz.{a,so}`,
+
+          `omnivault` : `libdl=0`, `libstdc++=0`.
+
+        * Stage-2 ONLY (`perlz-dynamic`, `luaz-dynamic`): `-ldl
+
+          -Wl,--export-dynamic`, `RTLD_NOW | RTLD_LOCAL` ONLY.
+
+    - `omnivault` preserves its exact 53 vs 53 symmetrical two-column build.
+
+    - ZERO JSON in proof outputs (plain-text `proof_*.txt` only).
+
+
+
+
+
+2. NEW MEDIUM-LENGTH MODULE MANIFEST (`~/omnivault/omnivault/`)
+
+--------------------------------------------------------------------------------
+
+All new files strictly follow the medium-length descriptive naming law:
+
+
+
+  Phase | File Base Name                 | Responsibility
+
+  ------+--------------------------------+--------------------------------------
+
+  P1    | `utility_ccc_ir.{h,c}`         | Arena-allocated 3-address IR builder,
+
+        |                                | CFG basic blocks, constant folding,
+
+        |                                | DCE, copy-prop, IR text verifier/dump
+
+  P2    | `utility_ccc_codegen_x64.{h,c}`| SysV AMD64 LP64 instruction selector,
+
+        |                                | linear-scan register allocator, ABI
+
+        |                                | prologue/epilogue & call lowering
+
+  P2    | `utility_ccc_elf64_writer.{h,c}`| Clean-room relocatable ELF64 `.o`
+
+        |                                | emitter (`.text`, `.rodata`, `.data`,
+
+        |                                | `.bss`, `.symtab`, `.rela.text`)
+
+  P3    | `utility_glue_bridge.{h,c}`    | Shared Layer 0 cross-VM opaque handle
+
+        |                                | & `utility_slice_t` transfer contract
+
+  P4    | `luaz_coroutine_engine.{h,c}`  | Cooperative zero-`longjmp` coroutine
+
+        |                                | scheduler (suspended VM frame stacks)
+
+  P4    | `luaz_module_loader.{h,c}`     | `require()` + `LUAZ_PATH` `.lua`
+
+        |                                | loader + Stage-2 `package.cpath` hook
+
+  P4    | `luaz.hpp`                     | Header-only C++20 RAII wrapper over
+
+        |                                | `luaz_stack_interface.h` (noexcept)
+
+  P5    | `lib/perlz/{File,Cwd,List,Scalar,Data}/*.pm`
+
+        |                                | Clean-room pure-Perl GNU/Linux build
+
+        |                                | stdlib modules (zero XS required)
+
+
+
+
+
+3. PHASE-BY-PHASE EXECUTION PLAN (PHASES 0-6)
+
+--------------------------------------------------------------------------------
+
+STRICT RULE: Do NOT advance to Phase N+1 until Phase N compiles with zero
+
+warnings under `-std=c89 -Wall -Wextra -Wpedantic -Werror -Wshadow -Wundef`
+
+and logs 100% `PASS` in its plain-text proof file (max 5 targeted retries per
+
+failing gate; never relax `-Werror`).
+
+
+
+3.0 PHASE 0 — BASELINE LOCK & ABI FREEZE
+
+    1. Verify all 121/121 baseline gates green (`proof_glue_upgrade_summary.txt`),
+
+       `sha256sum -c _build_verify/tls13_baseline.sha256`, and `omnivault`
+
+       53 vs 53 symmetrical columns.
+
+    2. Lock `utility_ccc_ir.h` and `utility_glue_bridge.h` contracts; add
+
+       C++20 `static_assert` layout locks to `omnivault_guard.h` +
+
+       `ztestsuite/test_omni_ffi_guard.cc`.
+
+
+
+3.1 PHASE 1 — `ccc_ir` (3-ADDRESS IR & OPTIMIZATION PASSES)
+
+    Deliverables:
+
+      - `utility_ccc_ir.{h,c}` lowering `utility_c89_parser` AST (arithmetic,
+
+        bitwise, comparisons, branches, loops, `switch`, struct field GEPs via
+
+        `utility_c89_types` LP64 offsets, pointer arithmetic, function calls).
+
+      - Passes: constant folding, dead-code elimination (DCE), copy propagation.
+
+      - CLI flag: `ccc ccc_c --emit-ir <in.c>` dumping deterministic plain-text
+
+        3-address IR.
+
+    Exit Gates (`proof_full_ccc_c_backend.txt`):
+
+      - `[IR-01..06]` PASS under `-O3` and ASan+UBSan (0 leaks).
+
+
+
+3.2 PHASE 2 — `ccc_codegen` (SYSV AMD64) & ELF64 `.o` EMITTER
+
+    Deliverables:
+
+      - `utility_ccc_codegen_x64.{h,c}` + `utility_ccc_elf64_writer.{h,c}`.
+
+      - CLI flag: `ccc ccc_c -c <in.c> -o <out.o>` emitting valid ELF64
+
+        relocatable objects linkable directly by host `gcc`/`musl-gcc`/`ld`.
+
+      - SysV AMD64 ABI parity: 6 integer arg regs (`rdi, rsi, rdx, rcx, r8, r9`),
+
+        stack spill, 16-byte stack alignment before `call`, callee-saved regs
+
+        (`rbx, rbp, r12-r15`), struct field offsets matching `utility_c89_types`.
+
+    Exit Gates (`proof_full_ccc_c_backend.txt`):
+
+      - `[X64-01..08]` PASS: `ccc_c -c` compiles real C89 test units -> linked
+
+        into native Linux executables -> output matches `gcc -O2` bit-for-bit
+
+        (including recursion, structs, pointers, and calling `libarchutils.a`).
+
+
+
+3.3 PHASE 3 — FULL GLUE-LANG-LINK (`ccc_glue` -> `ccc_c` NATIVE BINDING LINK)
+
+    Deliverables:
+
+      - Wire `ccc_glue --compile-ccc` so `ccc_glue` emits strict C89 `perlz`
+
+        and `luaz` binding `.c` files AND invokes `ccc_c -c` directly to
+
+        produce native ELF64 `.o` binding objects.
+
+      - `utility_glue_bridge.{h,c}` for cross-VM `utility_slice_t` + opaque
+
+        handle handoff.
+
+      - Flagship Dogfood: `ccc_glue --compile-ccc` compiles `utility_diff`
+
+        bindings natively with `ccc_c` and links them into BOTH `perlz` and
+
+        `luaz`, proving identical results with zero `gcc` involvement for the
+
+        generated glue `.o`.
+
+    Exit Gates (`proof_full_ccc_c_backend.txt`):
+
+      - `[GLINK-01..06]` PASS under `-O3`, static `musl`, ASan+UBSan, and
+
+        2-thread TSan (100/100 runs, 0 races).
+
+
+
+3.4 PHASE 4 — FULL `luaz` (PRODUCTION MICRO-LUA + FFI)
+
+    Deliverables:
+
+      - `luaz_coroutine_engine.{h,c}` (zero `setjmp`/`longjmp` cooperative
+
+        coroutines with clean error propagation into `coroutine.resume`).
+
+      - `luaz_module_loader.{h,c}` (`require()`, `LUAZ_PATH`, never implicitly
+
+        searching `.`, Stage-2 `package.cpath` `.so` loader).
+
+      - Safe sandboxed `os` & `io` libraries (`--no-io` fail-closed gate).
+
+      - Header-only C++20 RAII wrapper `luaz.hpp` verified under `g++ -std=c++20
+
+        -Werror` (with exceptions enabled, zero `libstdc++` in `libluaz`).
+
+    Exit Gates (`proof_full_luaz_perlz.txt`):
+
+      - `[FLUAZ-01..08]` PASS (`-O3`, static `musl`, ASan+UBSan, 2-thread TSan
+
+        100/100 runs, C++20 `luaz.hpp` RAII litmus).
+
+
+
+3.5 PHASE 5 — FULL `perlz` (STDLIB, SYMMETRICAL `perlz-dynamic` & LAYER 0 XS)
+
+    Deliverables:
+
+      - Stage `_install/bin/perlz-dynamic` (Stage-2 `DynaLoader`, `-ldl
+
+        -Wl,--export-dynamic`, `RTLD_NOW | RTLD_LOCAL`) alongside static
+
+        `_install/bin/perlz` (`libdl=0`), matching `luaz` / `luaz-dynamic`.
+
+      - Pure-Perl stdlib modules under `lib/perlz/`: `File/Spec.pm`,
+
+        `File/Basename.pm`, `File/Path.pm`, `File/Copy.pm`, `Cwd.pm`,
+
+        `List/Util.pm`, `Scalar/Util.pm`, `Data/Dumper.pm`.
+
+      - Auto-bind Layer 0 `utility_diff` + SHA-256 + Zstd/Deflate via
+
+        `ccc_glue` + `Perlz::ExtBuild` and verify in both static `perlz` and
+
+        Stage-2 `perlz-dynamic`.
+
+    Exit Gates (`proof_full_luaz_perlz.txt`):
+
+      - `[FPERLZ-01..08]` PASS (`-O3`, static `musl`, ASan+UBSan, 2-thread TSan
+
+        100/100 runs, Stage-2 `perlz-dynamic` reverse `fini_fn` -> `dlclose()`).
+
+
+
+3.6 PHASE 6 — FULL ECOSYSTEM REGRESSION, `musl` SIGN-OFF & 9-REPO SYNC PREP
+
+    1. Re-run ALL 121/121 baseline gates + all new Phase 1-5 gates.
+
+    2. Run local static `musl` builds (`/usr/bin/musl-gcc`) for `arch-utils`,
+
+       `ccc`, `ccc_glue`, `miniperl`, `perlz`, and `luaz`.
+
+    3. Run full `nm -u` / `readelf -d` linkage firewall audits (0 `libstdc++`
+
+       in `_install/`, 0 `libdl`/`pthread DT_NEEDED` in `libarchutils.so`,
+
+       0 `libdl` in static binaries) and `sha256sum -c _build_verify/tls13_baseline.sha256`.
+
+    4. Update `export_>_arch-utils.sh`, `export_>_ccc.sh`, `export_>_perlz.sh`,
+
+       and `export_>_luaz.sh` (9th repo sync).
+
+    5. Emit plain-text `proof_full_ccc_c_backend.txt`, `proof_full_luaz_perlz.txt`,
+
+       and `proof_full_stack_summary.txt` (ZERO JSON), and refresh `CONTEXT.md`
+
+       upon `OVERALL: PASS`. Do NOT run `git push`.
+
+
+
+
+
+4. VERIFICATION GATE SUMMARY (PLAIN-TEXT ONLY, ZERO JSON)
+
+--------------------------------------------------------------------------------
+
+  - `proof_full_ccc_c_backend.txt` : `[IR-01..06]`, `[X64-01..08]`, `[GLINK-01..06]`
+
+  - `proof_full_luaz_perlz.txt`    : `[FLUAZ-01..08]`, `[FPERLZ-01..08]`
+
+  - `proof_full_stack_summary.txt` : 121 baseline + 36 new = 157/157 PASS roll-up
+
+================================================================================

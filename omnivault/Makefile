@@ -213,7 +213,9 @@ C_SOURCES   = omnivault_core.c omnivault_cli.c omnivault_solaris.c omnivault_orb
               perlz_channel.c perlz_file_io.c perlz_parser.c perlz_system.c perlz_value.c perlz_virtual_machine.c perlz_xs_registry.c perlz_core_builtins.c perlz_command.c \
               omnivault_beacon.c omnivault_http_fsm.c omnivault_stream.c \
               utility_config.c utility_state.c utility_stream.c utility_http_fsm.c utility_network.c utility_http_2.c utility_http_3.c utility_deflate.c utility_xz.c utility_zstd.c utility_cpio.c \
-              utility_tri_pkg.c utility_tri_pkg_deb.c utility_tri_pkg_rpm.c utility_tri_pkg_alpm.c utility_resolver.c utility_security.c utility_slice.c utility_arena.c utility_interner.c utility_symbol_table.c utility_diagnostic.c utility_scanner.c utility_lexer.c utility_expression.c utility_regex.c utility_diff.c utility_keccak.c utility_mlkem768.c $(TLS_DRIVER_SRC)
+              utility_tri_pkg.c utility_tri_pkg_deb.c utility_tri_pkg_rpm.c utility_tri_pkg_alpm.c utility_resolver.c utility_security.c utility_slice.c utility_arena.c utility_interner.c utility_symbol_table.c utility_diagnostic.c utility_scanner.c utility_lexer.c utility_expression.c utility_regex.c utility_diff.c utility_keccak.c utility_mlkem768.c $(TLS_DRIVER_SRC) \
+              utility_preproc_scanner.c utility_preproc_macros.c utility_preproc_engine.c utility_c89_tokens.c utility_c89_types.c \
+              utility_c89_parser.c utility_ccc_ir.c utility_ccc_elf64_writer.c utility_ccc_codegen_x64.c utility_glue_bridge.c
 
 # --- STANDALONE LAYER 0 ARCH-UTILS INVENTORY (PURE ANSI C89, ZERO EXTERNAL LIBS) ---
 LAYER0_LTO_OPT = $(if $(filter 1,$(LAYER0_LTO)),$(LTO_FLAGS) -ffat-lto-objects,)
@@ -624,17 +626,17 @@ test-text-realignment-proof: $(TEST_DIR)/test_text_realignment_proof.sh $(TEST_D
 # --- CLEANUP & WSL-SAFE INSTALLATION (ZERO SYMLINKS, ZERO STRAY BINARIES) ---
 clean:
 	@printf "$(C_YELLOW)==> Cleaning all intermediate objects and any stray root executables...$(C_RESET)\n"
-	@rm -rf *.o *.so.o *.pic.o *.l0.o *.l0pic.o *.el0.o *.ech.o *.echs.o *.echtest.o \
-	        *.cccl0.o *.cccl0pic.o *.ccc.o *.pzl0.o *.pzl0pic.o *.pz.o \
+	@rm -rf *.o *.so.o *.pic.o *.l0.o *.l0pic.o *.aupz.o *.el0.o *.ech.o *.echs.o *.echtest.o \
+	        *.cccl0.o *.cccl0pic.o *.ccc.o *.pzl0.o *.pzl0pic.o *.pz.o *.pzpic.o *.lzl0.o *.lz.o *.lzpic.o \
 	        *.pfl0.o *.pf.o *.ck.o *.rl0.o *.rl0t1.o *.rl0t2.o *.rt1.o *.rt2.o \
 	        *.dvfl0.o *.dvf.o *.dvfpic.o *.test.o *.d *.gcda *.gcno .compile.stamp .tls_hybrid.mode \
-	        omnivault arch-utils echelon echelond echctl init service \
+	        omnivault arch-utils ccc ccc_glue perlz miniperl luaz luaz-dynamic echelon echelond echctl init service \
 	        pacfiend crackpkg runepkg runas util_dvf test_layer0 test_phase1_gen2 test_phase2_gen2 test_phase3_gen2 test_phase4a_gen2 test_phase4b_gen2 test_utility_resolver test_layer0_lockdown test_utility_psychic test_titan_dag test_tls13_hybrid test_rpm_v6 test_layer0_security test_pkg_vercmp_ux test_text_realignment test_omni_ffi_guard \
-	        libomnivault.so libarchutils.a libarchutils.so libutil_dvf.a libutil_dvf.so *.exe
+	        libomnivault.so libarchutils.a libarchutils.so libperlz.a libperlz.so libluaz.a libluaz.so libutil_dvf.a libutil_dvf.so *.exe
 
 clean-all: clean
-	@printf "$(C_RED)==> Deep cleaning staging directory ($(INSTALL_DIR)/), PGO profiles, temporary builds, and ../omnivault.zip...$(C_RESET)\n"
-	@rm -rf $(INSTALL_DIR) _build_stage_* build_qemu omni_pgo_gcc *.profdata *.profraw *.log
+	@printf "$(C_RED)==> Deep cleaning staging directory ($(INSTALL_DIR)/), PGO profiles, reports, temporary builds, and ../omnivault.zip...$(C_RESET)\n"
+	@rm -rf $(INSTALL_DIR) _build_stage_* build_qemu omni_pgo_gcc arch-utils_footprint_report.txt *.profdata *.profraw *.log
 	@rm -f ../omnivault.zip
 
 DESTDIR ?=
@@ -661,6 +663,7 @@ export-all:
 	@bash './export_>_arch-utils.sh' --force
 	@bash './export_>_ccc.sh' --force
 	@bash './export_>_echelon.sh' --force
+	@bash './export_>_luaz.sh' --force
 	@bash './export_>_pacfiend.sh' --force
 	@bash './export_>_perlz.sh' --force
 	@bash './export_>_runepkg.sh' --force

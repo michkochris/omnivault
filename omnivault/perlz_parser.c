@@ -1712,8 +1712,9 @@ static void pz_parse_primary(pz_compiler_t *c) {
             utility_u32_t slot = 0U;
             pz_advance(c);
             pz_expect_kind(c, UTILITY_TOK_LPAREN, "expected '(' after keys/values");
-            if (!pz_parse_sigil_var(c, '%', &hname) || !pz_find_local(c, '%', hname.data, hname.len, &slot)) {
-                pz_error(c, "keys/values expects declared %hash");
+            if (!((pz_parse_sigil_var(c, '%', &hname) && pz_find_local(c, '%', hname.data, hname.len, &slot)) ||
+                  (pz_parse_sigil_var(c, '$', &hname) && pz_find_local(c, '$', hname.data, hname.len, &slot)))) {
+                pz_error(c, "keys/values expects declared %hash or $hashref");
                 c->parse_depth--; return;
             }
             pz_expect_kind(c, UTILITY_TOK_RPAREN, "expected ')'");

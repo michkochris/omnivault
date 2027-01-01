@@ -1,0 +1,46 @@
+# ==============================================================================
+# proof_ccc_glue_extensions.txt — Half-Way ccc & Old-School Unix Glue Proof Log
+# Format: PASS|FAIL <GATE_ID> <CONCISE_DETAIL> (Plain Text, ZERO JSON)
+# Verified Fresh: 2026-12-31 | Strict ANSI C89 -Werror + C++20 Guard + ASan/UBSan + Static musl
+# ==============================================================================
+
+PASS [CCGLUE-01] extern "C" blocks, nested namespace A::B, and methods parsed accurately (-O3 & ASan+UBSan)
+PASS [CCGLUE-02] noexcept, opaque class/struct handles, and enum class parsed cleanly
+PASS [CCGLUE-03] Flat C++ POD PacketHdr LP64 sizeof==32 align==8 offsets (0,4,8,16,24) match host g++
+PASS [CCGLUE-04] [NEG-G01] template<typename T> rejected with exact file:line:col diagnostic
+PASS [CCGLUE-05] [NEG-G02] virtual, multiple inheritance, dynamic_cast, operator+, std::string/std::vector all rejected
+PASS [CCGLUE-06] Real Layer 0 utility_diff.h parsed cleanly (119 funcs, 18 records, 1 enum; utility_diff_unified found) & fuzzing leak-free under ASan
+PASS [GLUE-01] Declarative .glue lowered to Unified Glue IR cleanly with zero executable eval
+PASS [GLUE-02] (ptr, len) pairs collapsed into binary-safe utility_slice_t; opaque 64-bit tags & cstr_nonul preserved
+PASS [GLUE-03] [NEG-G03] Legacy Perl 5 XS macros (XSRETURN, dTHX, dSP, SV*, croak) hard-rejected
+PASS [GLUE-04] [NEG-G04] Python/Cython (cdef/PyObject) and eval() hard-rejected
+PASS [GLUE-05] _install/bin/ccc_glue CLI parsed real Layer 0 headers & omni_dogfood.glue cleanly (musl-static verified)
+PASS [EMIT-01] utility_glue_emit_cc_guard C++20 extern "C" noexcept shims compiled cleanly under g++ -std=c++20 -Wall -Wextra -Werror (exceptions live)
+PASS [EMIT-02] Emitted static_assert LP64 layout locks on Omni::Dog::Metric compiled & passed under g++ -std=c++20
+PASS [EMIT-03] utility_glue_emit_perlz strict C89 output self-parsed via ccc ccc_c --parse and compiled under -std=c89 -Wpedantic -Werror
+PASS [EMIT-04] utility_glue_emit_luaz strict C89 output self-parsed via ccc ccc_c --parse and compiled under -std=c89 -Wpedantic -Werror
+PASS [EMIT-05] _install/bin/ccc_glue ELF audit confirmed libdl=0, pthread=0, libstdc++=0
+PASS [CDEF-01] utility_cdef_ffi compiled nested structs, unions, arrays, enums, and bitfields with exact host gcc LP64 parity (17/17 PASS)
+PASS [CDEF-02] Bounds-checked memcpy read/write passed UBSan with zero unaligned UB and rejected OOB slices with UTILITY_ERROR_BUFFER_OVERFLOW
+PASS [CDEF-03] Embedded NUL bytes preserved bit-for-bit across utility_cdef_ffi char[8] round-trip
+PASS [CDEF-04] perlz FFI::C89.pm packed/unpacked multi-field C89 struct byte-for-byte identical to host gcc (24:16:77:4:515:-42:6.5)
+PASS [CDEF-05] Malformed C89 cdef declarations rejected cleanly via utility_diagnostic with zero crash/leak
+PASS [CDEF-06] Zero libdl & zero libffi linkage verified via nm -u
+PASS [EXTB-01] Stage-1 _install/bin/miniperl executed Perlz::ExtBuild (extconf.pl) with zero XS/libdl dependencies
+PASS [EXTB-02] have_header and have_type accurately detected present & missing headers/types (EXTB_OK:1:0:1:0)
+PASS [EXTB-03] Generated Makefile.static built & verified Stage-1.5 libMini__Add.a under strict C89 -Werror (libdl=0, libstdc++=0)
+PASS [EXTB-04] Generated Makefile.dyn built & verified Stage-2 Mini__Add.so with perlz_xs_module_desc_v1 (libstdc++=0)
+PASS [CMD-01] utility_cmd_dispatch O(1) interned command registry & invocation verified (-O3 & ASan+UBSan, zero fork/pthread/libdl)
+PASS [CMD-02] 12-rule Tcl quoting ({...} verbatim, "$var [nested]" substitution, # comments) verified exact (6/6 PASS)
+PASS [CMD-03] Recursive proc fact(5)=120 and while sum(1..5)=15 verified exact; runaway recursion halted at depth cap 64 with zero leak
+PASS [CMD-04] Layer 0 C89 commands & ccc_glue-compatible verbs dispatched cleanly inside utility_cmd_dispatch
+PASS [DOGFOOD-01] Single omni_dogfood.glue emitted perlz & luaz bindings to real Layer 0 utility_diff returning identical count=3 in both VMs
+PASS [DOGFOOD-02] C++20 Omni::Dog::Engine::compute(20)==42 + std::runtime_error("dogfood_std_err") trapped in perlz eval{} ($@) and luaz pcall() with 0 leaks under ASan+UBSan
+PASS [DOGFOOD-03] Unknown C++ throw 42 cleanly trapped by catch(...) as "unknown C++ exception" in both VMs; dogfood C++20 binaries isolated to _build_verify/
+PASS [DOGFOOD-04] Zero regressions on 57/57 baseline gates, utility_tls13.{c,h} SHA-256 unchanged, and ccc ccc_c --parse self-parsed both emitted files
+PASS [NEG-G01] C++ template<typename T> rejected with exact line/col diagnostic
+PASS [NEG-G02] C++ virtual, multiple inheritance, dynamic_cast, operator+, std::string, std::vector rejected
+PASS [NEG-G03] Perl 5 XS macros (XSRETURN, dTHX, dSP, SV*, croak) rejected in .glue
+PASS [NEG-G04] Python/Cython (cdef/PyObject) and executable eval() rejected in .glue
+
+TOTAL_CCC_GLUE_GATES: 38/38 PASS

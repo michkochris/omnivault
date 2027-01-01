@@ -94,9 +94,9 @@ LIB_DIR     = $(INSTALL_DIR)/lib
 INC_DIR     = $(INSTALL_DIR)/include
 TEST_DIR   ?= ztestsuite
 
-# Layer 0 arch-utils sources (pure ANSI C89 foundation)
+# Layer 0 arch-utils sources (pure ANSI C89 foundation; exclude Stage-2 direct call)
 TLS_EXCLUDE = $(if $(filter 1,$(TLS_HYBRID)),utility_tls13.c,utility_tls13_hybrid.c)
-L0_SOURCES  = $(filter-out arch_utils_main.c utility_md5sums.c $(TLS_EXCLUDE), $(sort $(notdir $(wildcard utility_*.c))))
+L0_SOURCES  = $(filter-out arch_utils_main.c utility_md5sums.c utility_cdef_direct_call.c $(TLS_EXCLUDE), $(sort $(notdir $(wildcard utility_*.c))))
 L0_OBJS     = $(L0_SOURCES:.c=.pzl0.o)
 L0_PIC_OBJS = $(L0_SOURCES:.c=.pzl0pic.o)
 
@@ -107,32 +107,38 @@ PERLZ_CXX_SOURCES = $(sort $(notdir $(wildcard perlz_*.cc)))
 PERLZ_C_OBJS      = $(PERLZ_C_SOURCES:.c=.pz.o)
 PERLZ_C_PIC_OBJS  = $(PERLZ_C_SOURCES:.c=.pzpic.o)
 PERLZ_CXX_OBJS    = $(PERLZ_CXX_SOURCES:.cc=.pz.o)
-PERLZ_L0_SAN_SRCS = utility_slice.c utility_arena.c utility_lexer.c utility_expression.c utility_regex.c \
+PERLZ_L0_SAN_SRCS = utility_slice.c utility_arena.c utility_interner.c utility_symbol_table.c \
+                    utility_diagnostic.c utility_scanner.c utility_lexer.c utility_expression.c utility_regex.c \
                     utility_defensive.c utility_security.c utility_digestion.c utility_deflate.c \
                     utility_xz.c utility_zstd.c utility_diff.c utility_network.c utility_http_fsm.c \
                     utility_tls13.c utility_stream.c utility_state.c utility_config.c utility_http_2.c \
-                    utility_http_3.c utility_keccak.c utility_mlkem768.c utility_rawmatter.c utility_truematter.c
+                    utility_http_3.c utility_keccak.c utility_mlkem768.c utility_rawmatter.c utility_truematter.c \
+                    utility_preproc_scanner.c utility_preproc_macros.c utility_preproc_engine.c \
+                    utility_c89_tokens.c utility_c89_types.c utility_c89_parser.c utility_cdef_ffi.c
 
 TARGET_L0_A     = $(LIB_DIR)/libarchutils.a
 TARGET_L0_SO    = $(LIB_DIR)/libarchutils.so
 TARGET_PERLZ_A  = $(LIB_DIR)/libperlz.a
 TARGET_PERLZ_SO = $(LIB_DIR)/libperlz.so
 TARGET_PERLZ    = $(BIN_DIR)/perlz
+TARGET_PERLZ_DY = $(BIN_DIR)/perlz-dynamic
+TARGET_MINIPERL = $(BIN_DIR)/miniperl
 
 .DEFAULT_GOAL := all
-.PHONY: all musl-all static shared perlz libperlz strip install uninstall check-purity audit-layer0 test-lexer test-expr test-regex test-layer0 test-perlz test-perlz-release test-perlz-asan test-perlz-tsan test-perlz-abi test-perlz-musl clean clean-all
+.PHONY: all musl-all static shared perlz perlz-dynamic miniperl libperlz strip install uninstall check-purity audit-layer0 test-lexer test-expr test-regex test-layer0 test-perlz test-perlz-release test-perlz-asan test-perlz-tsan test-perlz-abi test-perlz-musl test-cdef-extbuild test-perlz-full clean clean-all
 
-all: check-purity static shared libperlz perlz
-	@printf "$(C_GREEN)$(C_BOLD)==> [perlz] Layer 0 Foundation, libperlz ABI & Micro-Perl Runtime Staged in $(INSTALL_DIR)/ (Zero Symlinks)!$(C_RESET)\n"
-	@if [ -x $(TARGET_PERLZ) ]; then \
-		printf "$(C_WHITE)./$(TARGET_PERLZ) --help$(C_RESET)\n"; \
-		./$(TARGET_PERLZ) --help; \
-	fi
+ifeq ($(STATIC),1)
+all: check-purity static $(TARGET_PERLZ_A) perlz miniperl
+	@printf "$(C_GREEN)$(C_BOLD)==> [perlz] Static Stage-1/1.5 Library, perlz & miniperl Staged in $(INSTALL_DIR)/ (Zero libdl)!$(C_RESET)\n"
+else
+all: check-purity static shared libperlz perlz perlz-dynamic miniperl
+	@printf "$(C_GREEN)$(C_BOLD)==> [perlz] Layer 0 Foundation, libperlz ABI, miniperl, perlz & perlz-dynamic Staged in $(INSTALL_DIR)/ (Zero Symlinks)!$(C_RESET)\n"
+endif
 
 musl-all:
 	@$(MAKE) --no-print-directory -f $(firstword $(MAKEFILE_LIST)) clean >/dev/null
-	@$(MAKE) --no-print-directory -f $(firstword $(MAKEFILE_LIST)) STATIC=1 check-purity static $(TARGET_PERLZ_A) perlz
-	@printf "$(C_GREEN)$(C_BOLD)==> [perlz] Static musl Binary & Static Libraries Staged in $(INSTALL_DIR)/ (Zero Symlinks)!$(C_RESET)\n"
+	@$(MAKE) --no-print-directory -f $(firstword $(MAKEFILE_LIST)) STATIC=1 check-purity static $(TARGET_PERLZ_A) perlz miniperl
+	@printf "$(C_GREEN)$(C_BOLD)==> [perlz] Static musl Binary, miniperl & Static Libraries Staged in $(INSTALL_DIR)/ (Zero Symlinks)!$(C_RESET)\n"
 	@if [ -x $(TARGET_PERLZ) ]; then \
 		printf "$(C_WHITE)./$(TARGET_PERLZ) --help$(C_RESET)\n"; \
 		./$(TARGET_PERLZ) --help; \
@@ -174,7 +180,7 @@ $(TARGET_L0_A): $(L0_OBJS)
 $(TARGET_L0_SO): $(L0_PIC_OBJS)
 	@mkdir -p $(LIB_DIR)
 	@printf "$(C_CYAN)$(C_BOLD)==> [LINK-SO] Creating Layer 0 Shared Library ($@)...$(C_RESET)\n"
-	@$(CC) -shared $(L0_PIC_OBJS) -o $@ $(LIBS)
+	@$(CC) -shared $(L0_PIC_OBJS) -o $@
 
 $(TARGET_PERLZ_A): $(PERLZ_C_OBJS) $(L0_OBJS)
 	@mkdir -p $(LIB_DIR) $(INC_DIR)
@@ -203,6 +209,24 @@ perlz: $(TARGET_L0_A) $(PERLZ_C_OBJS) $(PERLZ_CXX_OBJS)
 	else \
 		printf "$(C_YELLOW)==> [perlz] Layer 0 floor ready (add perlz_command.c / perlz_*.c to link $(TARGET_PERLZ)).$(C_RESET)\n"; \
 	fi
+
+miniperl: $(TARGET_MINIPERL)
+
+$(TARGET_MINIPERL): perlz_entry_miniperl.c perlz_command.c $(TARGET_L0_A) $(PERLZ_C_OBJS)
+	@mkdir -p $(BIN_DIR)
+	@printf "$(C_CYAN)$(C_BOLD)==> [LINK-MINI] Linking Stage-1 miniperl Runtime ($@)...$(C_RESET)\n"
+	@$(CC) $(CFLAGS) -DPERLZ_STAGE_EXTERNAL_MAIN -ffunction-sections -fdata-sections perlz_command.c perlz_entry_miniperl.c $(PERLZ_C_OBJS) $(TARGET_L0_A) -Wl,--gc-sections $(LIBS) -o $@
+	@chmod 755 $@
+
+perlz-dynamic: $(TARGET_PERLZ_DY)
+
+$(TARGET_PERLZ_DY): perlz_entry_fullperl.c perlz_dynaloader_posix.c perlz_command.c $(TARGET_L0_A) $(PERLZ_C_OBJS)
+	@mkdir -p $(BIN_DIR)
+	@printf "$(C_CYAN)$(C_BOLD)==> [LINK-DYN] Linking Stage-2 Dynamic perlz-dynamic ($@)...$(C_RESET)\n"
+	@$(CC) $(CFLAGS) -DPERLZ_STAGE_EXTERNAL_MAIN -DPERLZ_ENABLE_DYNALOADER=1 \
+		perlz_command.c perlz_entry_fullperl.c perlz_dynaloader_posix.c \
+		$(PERLZ_C_OBJS) $(TARGET_L0_A) -Wl,--export-dynamic -ldl $(LIBS) -o $@
+	@chmod 755 $@
 
 static: $(TARGET_L0_A)
 shared: $(TARGET_L0_SO)
@@ -333,7 +357,21 @@ test-perlz-musl:
 	@printf "$(C_GREEN)$(C_BOLD)==> [MUSL-OK] Static musl 128 KB stack + 4-worker codecs + virtual Digest::SHA/Zstd + PERLZ_PATH/--no-env + -pe PASSED!$(C_RESET)\n"
 	@$(MAKE) -f $(firstword $(MAKEFILE_LIST)) clean >/dev/null
 
-test-perlz: test-perlz-release test-perlz-asan test-perlz-tsan test-perlz-abi
+test-cdef-extbuild: $(TEST_DIR)/test_cdef_extbuild.c $(TARGET_L0_A) $(PERLZ_C_OBJS) $(TARGET_MINIPERL)
+	@mkdir -p $(BIN_DIR)
+	@printf "$(C_CYAN)$(C_BOLD)==> [perlz -O3] Running FFI::C89 & utility_cdef_ffi verification suite...$(C_RESET)\n"
+	@$(CC) $(CFLAGS) $(TEST_DIR)/test_cdef_extbuild.c $(PERLZ_C_OBJS) $(TARGET_L0_A) $(LIBS) -o $(BIN_DIR)/test_cdef_extbuild
+	@$(BIN_DIR)/test_cdef_extbuild
+	@rm -f $(BIN_DIR)/test_cdef_extbuild
+
+test-perlz-full: $(TEST_DIR)/test_perlz_full.c $(TARGET_MINIPERL) perlz $(TARGET_PERLZ_DY)
+	@mkdir -p $(BIN_DIR)
+	@printf "$(C_CYAN)$(C_BOLD)==> [perlz -O3] Running Phase 5 Full perlz (8 stdlib modules + perlz-dynamic) suite...$(C_RESET)\n"
+	@$(CC) $(CFLAGS) $(TEST_DIR)/test_perlz_full.c $(TARGET_L0_A) $(LIBS) -o $(BIN_DIR)/test_perlz_full
+	@$(BIN_DIR)/test_perlz_full
+	@rm -f $(BIN_DIR)/test_perlz_full
+
+test-perlz: test-perlz-release test-perlz-asan test-perlz-tsan test-perlz-abi test-cdef-extbuild test-perlz-full
 
 strip:
 	@printf "$(C_CYAN)$(C_BOLD)==> [perlz] Stripping staged binaries and shared libraries in $(INSTALL_DIR)/...$(C_RESET)\n"
@@ -361,8 +399,8 @@ uninstall:
 
 clean:
 	@printf "$(C_YELLOW)==> [perlz] Cleaning object files and stray root binaries...$(C_RESET)\n"
-	@rm -f *.pzl0.o *.pzl0pic.o *.pz.o *.pzpic.o *.o *.d perlz libarchutils.a libarchutils.so libperlz.a libperlz.so *.exe
+	@rm -f *.pzl0.o *.pzl0pic.o *.pz.o *.pzpic.o *.o *.d *.gcda *.gcno perlz perlz-dynamic miniperl libarchutils.a libarchutils.so libperlz.a libperlz.so *.exe
 
 clean-all: clean
 	@printf "$(C_RED)==> [perlz] Deep cleaning $(INSTALL_DIR)/...$(C_RESET)\n"
-	@rm -rf $(INSTALL_DIR)
+	@rm -rf $(INSTALL_DIR) _build_stage_* *.log *.profdata *.profraw

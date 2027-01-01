@@ -29,6 +29,10 @@
 #include "omnivault_echelon_shm.h"
 #include "perlz_api_abi.h"
 #include "perlz_xs_interface.h"
+#include "utility_glue_interface.h"
+#include "utility_glue_bridge.h"
+#include "utility_ccc_ir.h"
+#include "luaz_stack_interface.h"
 
 #ifdef __cplusplus
 #include <cstddef>
@@ -75,6 +79,51 @@ static_assert(offsetof(perlz_xs_module_desc_t, functions) == 24U, "perlz_xs_modu
 static_assert(offsetof(perlz_xs_module_desc_t, function_count) == 32U, "perlz_xs_module_desc_t.function_count LP64 offset mismatch");
 static_assert(offsetof(perlz_xs_module_desc_t, boot_fn) == 40U, "perlz_xs_module_desc_t.boot_fn LP64 offset mismatch");
 static_assert(offsetof(perlz_xs_module_desc_t, fini_fn) == 48U, "perlz_xs_module_desc_t.fini_fn LP64 offset mismatch");
+#endif
+
+/* Layer 0 Glue & CDEF ABI Locks (utility_glue_interface.h) */
+static_assert(UTILITY_GLUE_OK == 0, "UTILITY_GLUE_OK ABI mismatch");
+static_assert(UTILITY_GLUE_ERR_CPP_EXCEPTION == -8, "UTILITY_GLUE_ERR_CPP_EXCEPTION ABI mismatch");
+static_assert(UTILITY_GLUE_ERR_UNSUPPORTED_SIG == -10, "UTILITY_GLUE_ERR_UNSUPPORTED_SIG ABI mismatch");
+static_assert(offsetof(utility_cdef_field_t, name) == 0U, "utility_cdef_field_t.name offset mismatch");
+static_assert(offsetof(utility_cdef_struct_t, name) == 0U, "utility_cdef_struct_t.name offset mismatch");
+static_assert(offsetof(utility_cdef_val_t, kind) == 0U, "utility_cdef_val_t.kind offset mismatch");
+#if defined(__LP64__) || defined(_LP64)
+static_assert(sizeof(utility_cdef_field_t) == 64U, "utility_cdef_field_t LP64 ABI size mismatch");
+static_assert(offsetof(utility_cdef_field_t, offset) == 8U, "utility_cdef_field_t.offset LP64 mismatch");
+static_assert(offsetof(utility_cdef_field_t, size) == 16U, "utility_cdef_field_t.size LP64 mismatch");
+static_assert(offsetof(utility_cdef_field_t, array_len) == 24U, "utility_cdef_field_t.array_len LP64 mismatch");
+static_assert(offsetof(utility_cdef_field_t, kind) == 32U, "utility_cdef_field_t.kind LP64 mismatch");
+static_assert(offsetof(utility_cdef_field_t, is_bitfield) == 40U, "utility_cdef_field_t.is_bitfield LP64 mismatch");
+static_assert(offsetof(utility_cdef_field_t, nested_struct_id) == 56U, "utility_cdef_field_t.nested_struct_id LP64 mismatch");
+static_assert(sizeof(utility_cdef_struct_t) == 48U, "utility_cdef_struct_t LP64 ABI size mismatch");
+static_assert(offsetof(utility_cdef_struct_t, size) == 8U, "utility_cdef_struct_t.size LP64 mismatch");
+static_assert(offsetof(utility_cdef_struct_t, align) == 16U, "utility_cdef_struct_t.align LP64 mismatch");
+static_assert(offsetof(utility_cdef_struct_t, fields) == 24U, "utility_cdef_struct_t.fields LP64 mismatch");
+static_assert(offsetof(utility_cdef_struct_t, field_count) == 32U, "utility_cdef_struct_t.field_count LP64 mismatch");
+static_assert(sizeof(utility_cdef_val_t) == 24U, "utility_cdef_val_t LP64 ABI size mismatch");
+static_assert(offsetof(utility_cdef_val_t, u) == 8U, "utility_cdef_val_t.u LP64 mismatch");
+#endif
+
+/* Clean-Room luaz Virtual-Stack & LZGL Module Descriptor ABI Locks (luaz_stack_interface.h) */
+static_assert(LUAZ_ABI_MAGIC == 0x4C5A474CUL, "LUAZ_ABI_MAGIC ABI mismatch");
+static_assert(LUAZ_ABI_VERSION_1 == 1UL, "LUAZ_ABI_VERSION_1 ABI mismatch");
+static_assert(offsetof(luaz_fn_entry_t, name) == 0U, "luaz_fn_entry_t.name offset mismatch");
+static_assert(sizeof(luaz_fn_entry_t) == 2U * sizeof(void *) + 8U, "luaz_fn_entry_t portable ABI size mismatch");
+static_assert(offsetof(luaz_module_desc_t, abi_magic) == 0U, "luaz_module_desc_t.abi_magic offset mismatch");
+static_assert(offsetof(luaz_module_desc_t, abi_version) == 4U, "luaz_module_desc_t.abi_version offset mismatch");
+static_assert(offsetof(luaz_module_desc_t, struct_size) == 8U, "luaz_module_desc_t.struct_size offset mismatch");
+#if defined(__LP64__) || defined(_LP64)
+static_assert(sizeof(luaz_fn_entry_t) == 24U, "luaz_fn_entry_t LP64 ABI size mismatch");
+static_assert(offsetof(luaz_fn_entry_t, fn) == 8U, "luaz_fn_entry_t.fn LP64 offset mismatch");
+static_assert(offsetof(luaz_fn_entry_t, min_args) == 16U, "luaz_fn_entry_t.min_args LP64 offset mismatch");
+static_assert(offsetof(luaz_fn_entry_t, max_args) == 20U, "luaz_fn_entry_t.max_args LP64 offset mismatch");
+static_assert(sizeof(luaz_module_desc_t) == 56U, "luaz_module_desc_t LP64 ABI size mismatch");
+static_assert(offsetof(luaz_module_desc_t, module_name) == 16U, "luaz_module_desc_t.module_name LP64 offset mismatch");
+static_assert(offsetof(luaz_module_desc_t, functions) == 24U, "luaz_module_desc_t.functions LP64 offset mismatch");
+static_assert(offsetof(luaz_module_desc_t, function_count) == 32U, "luaz_module_desc_t.function_count LP64 offset mismatch");
+static_assert(offsetof(luaz_module_desc_t, boot_fn) == 40U, "luaz_module_desc_t.boot_fn LP64 offset mismatch");
+static_assert(offsetof(luaz_module_desc_t, fini_fn) == 48U, "luaz_module_desc_t.fini_fn LP64 offset mismatch");
 #endif
 
 static_assert(sizeof(echelon_fd_msg_t) == 24U, "echelon_fd_msg_t ABI size mismatch");
@@ -261,6 +310,12 @@ static_assert(sizeof(utility_patch_result_t) == 56U, "utility_patch_result_t LP6
 static_assert(offsetof(utility_patch_result_t, hunks_total) == 16U, "utility_patch_result_t.hunks_total LP64 offset mismatch");
 static_assert(offsetof(utility_patch_result_t, hunks_rejected) == 32U, "utility_patch_result_t.hunks_rejected LP64 offset mismatch");
 static_assert(offsetof(utility_patch_result_t, file_action) == 48U, "utility_patch_result_t.file_action LP64 offset mismatch");
+static_assert(sizeof(ccc_ir_inst_t) == 64U, "ccc_ir_inst_t LP64 ABI size mismatch");
+static_assert(offsetof(ccc_ir_inst_t, imm_i64) == 32U, "ccc_ir_inst_t.imm_i64 LP64 offset mismatch");
+static_assert(offsetof(ccc_ir_inst_t, sym_name) == 48U, "ccc_ir_inst_t.sym_name LP64 offset mismatch");
+static_assert(sizeof(utility_bridge_slot_t) == 48U, "utility_bridge_slot_t LP64 ABI size mismatch");
+static_assert(offsetof(utility_bridge_slot_t, opaque_tag) == 8U, "utility_bridge_slot_t.opaque_tag LP64 offset mismatch");
+static_assert(offsetof(utility_bridge_slot_t, slice) == 24U, "utility_bridge_slot_t.slice LP64 offset mismatch");
 #endif
 
 /* RAII File Descriptor Guard */

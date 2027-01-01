@@ -36,6 +36,10 @@ for src in "$SCRIPT_DIR"/utility_*.c "$SCRIPT_DIR"/utility_*.h \
            "$SCRIPT_DIR"/arch-utils-config "$SCRIPT_DIR"/omnivault.h; do
     if [ -f "$src" ]; then
         filename="$(basename "$src")"
+        case "$filename" in
+            utility_cdef_direct_call.c|utility_cdef_direct_call.h)
+                continue ;;
+        esac
         cp -f "$src" "$TARGET_DIR/$filename"
         l0_count=$((l0_count + 1))
     fi
@@ -64,12 +68,18 @@ for src in "$SCRIPT_DIR"/ztestsuite/test_layer0.c \
            "$SCRIPT_DIR"/ztestsuite/test_phase2_gen2.c \
            "$SCRIPT_DIR"/ztestsuite/test_phase3_gen2.c \
            "$SCRIPT_DIR"/ztestsuite/test_phase4a_gen2.c \
-           "$SCRIPT_DIR"/ztestsuite/test_perlz.c; do
+           "$SCRIPT_DIR"/ztestsuite/test_perlz.c \
+           "$SCRIPT_DIR"/ztestsuite/test_cdef_extbuild.c; do
     if [ -f "$src" ]; then
         filename="$(basename "$src")"
         cp -f "$src" "$TARGET_DIR/ztestsuite/$filename"
     fi
 done
+
+if [ -d "$SCRIPT_DIR/lib/perlz" ]; then
+    mkdir -p "$TARGET_DIR/lib/perlz"
+    cp -Rf "$SCRIPT_DIR/lib/perlz/." "$TARGET_DIR/lib/perlz/"
+fi
 
 # Export flat plug-in Makefile.perlz, README, and downstream main Makefile
 if [ -f "$SCRIPT_DIR/CPERLZ_README.md" ]; then

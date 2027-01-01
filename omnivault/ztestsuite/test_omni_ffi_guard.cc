@@ -131,6 +131,19 @@ int main() {
         utility_arena_destroy(&pa);
     }
 
+    /* 10. Layer 0 Glue ABI & luaz LZGL Descriptor FFI Seam Check */
+    {
+        char ebuf[16];
+        luaz_module_desc_t ldesc{};
+        utility_glue_copy_err(ebuf, sizeof(ebuf), "cpp_exception_overflow_msg");
+        if (ebuf[15] != '\0' || std::strcmp(ebuf, "cpp_exception_o") != 0) ok = false;
+        ldesc.abi_magic = LUAZ_ABI_MAGIC;
+        ldesc.abi_version = LUAZ_ABI_VERSION_1;
+        ldesc.struct_size = static_cast<utility_u32_t>(sizeof(luaz_module_desc_t));
+        if (ldesc.abi_magic != 0x4C5A474CUL || ldesc.struct_size != 56U) ok = false;
+        if (sizeof(ccc_ir_inst_t) != 64U || sizeof(utility_bridge_slot_t) != 48U) ok = false;
+    }
+
     if (ok) {
         std::printf("[SEC-07]  C89 <-> C++20 FFI static_assert & noexcept : PASS\n");
         return 0;

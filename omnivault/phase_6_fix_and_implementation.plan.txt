@@ -1,0 +1,212 @@
+================================================================================
+PLAN FILE     : phase_6_fix_and_implementation.plan.txt
+TARGET AGENT  : Antigravity (Local `zenith` Debian/Kali WSL Workstation)
+MASTER TREE   : ~/omnivault/omnivault/
+AUTHORITY     : 1. perl5_pitfalls.txt
+                2. arch-utils_pp_c89_xs_upgrade_spec.txt
+                3. perlz_standard_full_miniperl_xs_spec.txt
+                4. halway_ccc_but_full_ccc_glue_lang_extensions_spec_plan.txt
+                5. CONTEXT.md, AGENTS.md, GEMINI.md
+OBJECTIVE     : Repair the 6 cloud-rollback files (if still reverted/0-byte),
+                run fresh full baseline (57/57) + glue/luaz/dogfood suites,
+                execute local static `musl` verification, run ELF/ABI/TLS-1.3
+                audits, emit plain-text proof logs (zero JSON), and refresh
+                CONTEXT.md cleanly without pushing to remote.
+================================================================================
+
+
+1. SITUATION & EXACT ROLLBACK TRIAGE
+--------------------------------------------------------------------------------
+Phases 0-5 of the Half-Way `ccc` & Old-School Unix/Linux Glue sprint completed
+and staged binaries under `_install/bin/` (`ccc_glue`, `miniperl`, `luaz`,
+`luaz-dynamic`). A cloud harness timeout during Phase 6 rolled back / truncated
+up to 6 specific files while leaving all 55+ other `.c`/`.h`/`.pm`/test sources
+intact:
+
+  [F1] omnivault/Makefile.luaz
+       -> Risk: 0-byte truncated file.
+  [F2] omnivault/utility_cc_subset_parser.c
+       -> Risk: reverted to `CCC_PP_TOK_*` enum names instead of `PP_TOK_*`.
+  [F3] omnivault/_build_verify/dogfood/omni_dogfood.glue
+       -> Risk: 0-byte truncated file.
+  [F4] omnivault/Makefile.arch-utils
+       -> Risk: rolled back to pre-Phase-1 (missing `utility_cdef_direct_call.c`
+          exclusion and new Layer 0 glue/cdef/cmd object rules).
+  [F5] omnivault/Makefile.ccc
+       -> Risk: rolled back to pre-Phase-1 (missing `ccc_glue` CLI staging
+          target under `_install/bin/ccc_glue` and glue test targets).
+  [F6] omnivault/Makefile.perlz
+       -> Risk: rolled back to pre-Phase-1 (missing `miniperl` /
+          `test-cdef-extbuild` targets and `perlz_cdef_ffi` wiring).
+
+
+2. NON-NEGOTIABLE GUARDRAILS & COMPILER LOCKS
+--------------------------------------------------------------------------------
+- Strict C89 Flags : `-std=c89 -D_POSIX_C_SOURCE=200809L -D_XOPEN_SOURCE=700`
+                     `-Wall -Wextra -Wpedantic -Werror -Wshadow -Wundef`
+- C++20 Guard      : `g++ -std=c++20 -Wall -Wextra -Werror -O2`
+                     (NO `-fno-exceptions` — exception trapping must be live)
+- `dlsym` C89 Lock : Use `memcpy(&fn_ptr, &raw_sym, sizeof(fn_ptr))` — NEVER
+                     cast `void *` directly to a function pointer.
+- TLS 1.3 Lock     : `utility_tls13.c` and `utility_tls13.h` MUST remain
+                     bit-for-bit UNTOUCHED (`sha256sum -c`).
+- Zero `libstdc++` : ALL staged `_install/` C89 libraries and binaries MUST
+                     have ZERO `libstdc++` dependency. Throwing C++20 `Engine`
+                     dogfood executables stay strictly inside `_build_verify/`.
+- Linkage Firewall :
+    * `libarchutils.{a,so}` : ZERO `libdl`, ZERO `pthread DT_NEEDED`,
+                              ZERO `perlz_*`, ZERO `luaz_*`, ZERO `libstdc++`.
+    * `ccc_glue`, `libluaz.{a,so}`, `luaz` (Stage-1/1.5), `miniperl`,
+      `perlz-static-xs`, `omnivault` : ZERO `libdl`, ZERO `libstdc++`.
+    * `utility_cdef_direct_call.o` : PRESENT ONLY in Stage-2 `luaz-dynamic`.
+    * Stage-2 `perlz` & `luaz-dynamic` : `-ldl -Wl,--export-dynamic` using
+      strictly `dlopen(path, RTLD_NOW | RTLD_LOCAL)` (NEVER `RTLD_GLOBAL`).
+    * `omnivault` : Preserve exact 53 vs 53 symmetrical columns in
+      `omni_build_columns.sh` and applet #61 (`perlz`).
+- Zero JSON        : All proof reports MUST be plain text
+                     `PASS|FAIL <GATE_ID> <CONCISE_DETAIL>`.
+- Retry Cap        : Max 5 targeted fix attempts per failing gate; halt cleanly
+                     with diagnostics if exceeded. NEVER relax `-Werror` or
+                     fabricate `PASS`.
+- Git Hygiene      : Do NOT run `git push`.
+
+
+3. STEP-BY-STEP EXECUTION PLAN
+--------------------------------------------------------------------------------
+
+STEP 1 — NON-DESTRUCTIVE DISK AUDIT (READ-ONLY FIRST)
+  1. Run inside `~/omnivault/omnivault/`:
+       ls -lh Makefile.luaz Makefile.arch-utils Makefile.ccc Makefile.perlz \
+              utility_cc_subset_parser.c _build_verify/dogfood/omni_dogfood.glue
+       grep -c 'CCC_PP_TOK_' utility_cc_subset_parser.c || true
+       which musl-gcc || true
+       git status -s 2>/dev/null || true
+  2. Check for any other unexpected 0-byte `.c`, `.h`, `.pm`, `.glue`, or
+     `Makefile*` files:
+       find . -maxdepth 3 -type f -size 0 \
+            \( -name '*.c' -o -name '*.h' -o -name '*.pm' -o -name '*.glue' -o -name 'Makefile*' \)
+  3. Record which of [F1]..[F6] actually need repair before touching disk.
+
+STEP 2 — TARGETED REPAIR OF THE 6 AFFECTED FILES
+  Repair ONLY what Step 1 confirmed is truncated, reverted, or missing rules:
+
+  [F1] `Makefile.luaz`:
+       - Build `_install/lib/libluaz.a`, `_install/lib/libluaz.so`,
+         `_install/bin/luaz` (Stage-1/1.5 static-ready, `libdl=0`, `pthread=0`),
+         and `_install/bin/luaz-dynamic` (Stage-2 ONLY, `-ldl -Wl,--export-dynamic`,
+         linking `luaz_dynaloader_posix.c` and `utility_cdef_direct_call.c` with
+         all public `luaz_*` API symbols kept live).
+       - Explicitly filter out `*_entry_*.c`, `luaz_dynaloader_posix.c`, and
+         `utility_cdef_direct_call.c` from `libluaz.{a,so}` and static `luaz`.
+       - Include `test-luaz`, `test-luaz-dynamic`, `test-luaz-tsan`, and
+         `musl-all` (building static `musl` `luaz` when `musl-gcc` exists).
+
+  [F2] `utility_cc_subset_parser.c`:
+       - Align all preprocessor token enum names to `PP_TOK_*` (matching
+         `utility_preproc_scanner.h`), verify zero `CCC_PP_TOK_` occurrences
+         remain, and confirm strict `-std=c89 -Wpedantic -Werror` clean compile.
+
+  [F3] `_build_verify/dogfood/omni_dogfood.glue`:
+       - Restore declarative `.glue` contract binding Layer 0 `utility_diff.h`
+         and the throwing C++20 `Engine` dogfood header (`_build_verify/dogfood/`)
+         with targets `perlz, luaz, cc_guard, struct_ffi`, explicit opaque tags,
+         `(ptr, len)` slice pairs, and zero executable `eval` / Perl 5 / Python
+         constructs.
+
+  [F4] `Makefile.arch-utils`:
+       - Explicitly exclude `utility_cdef_direct_call.c`, `*_entry_*.c`,
+         `*_dynaloader_posix.c`, `luaz_*.c`, and `perlz_dynaloader_posix.c`
+         from `libarchutils.{a,so}` wildcard discovery.
+       - Include Layer 0 glue modules (`utility_cc_subset_parser.c`,
+         `utility_glue_spec_parser.c`, `utility_glue_emit_cc_guard.c`,
+         `utility_glue_emit_perlz.c`, `utility_glue_emit_luaz.c`,
+         `utility_cdef_ffi.c`, `utility_cmd_dispatch.c`) cleanly in Layer 0.
+       - Keep `audit-layer0`, `audit-footprint`, `test-arch-utils-perlz`, and
+         `musl-all` passing cleanly.
+
+  [F5] `Makefile.ccc`:
+       - Wire `ccc_glue_entry.c` -> `_install/bin/ccc_glue` (`libdl=0`,
+         `pthread=0`, no symlinks) alongside `ccc_pp`, `ccc_c`, `ccc_xs`.
+       - Wire permanent glue/cdef/cmd regression test targets into `ztestsuite/`.
+
+  [F6] `Makefile.perlz`:
+       - Wire `perlz_cdef_ffi.c` into the unified `perlz` core (zero `libdl`),
+         exclude `perlz_entry_*.c` and `perlz_dynaloader_posix.c` from
+         `libperlz.{a,so}`, stage `_install/bin/miniperl` (`libdl=0`), and wire
+         `test-cdef-extbuild` (running `FFI::C89` + `Perlz::ExtBuild` on
+         Stage-1 `miniperl`) alongside `test-perlz-release`, `test-perlz-abi`,
+         and `test-perlz-musl`.
+
+STEP 3 — CLEAN COMPILATION ACROSS ALL 5 MAKEFILES
+  Run sequentially and fix any compiler warning/error immediately:
+    1. `make -f Makefile.arch-utils all`
+    2. `make -f Makefile.ccc all`
+    3. `make -f Makefile.perlz all`
+    4. `make -f Makefile.luaz all`
+    5. `make all` (verify `omnivault` 53 vs 53 symmetrical columns)
+    6. Compile C++20 ABI guard:
+       `g++ -std=c++20 -Wall -Wextra -Werror -O2 -I. ztestsuite/test_omni_ffi_guard.cc omnivault_guard.cc omnivault_security.cc _install/lib/libarchutils.a -o _build_verify/test_omni_ffi_guard`
+
+STEP 4 — FRESH FULL TEST SUITES, SANITIZERS & LOCAL `musl` SIGN-OFF
+  Run fresh (do NOT reuse stale logs from before the rollback):
+    1. Baseline Layer 0 & `perlz` (57/57 gates):
+       - `make -f Makefile.arch-utils audit-layer0 audit-footprint test-arch-utils-perlz`
+       - `make -f Makefile.perlz test-perlz-release test-perlz-abi`
+       - `./_build_verify/test_omni_ffi_guard`
+       - `./_install/bin/omnivault perlz -e 'print "OMNI_OK\n";'`
+       - Re-verify all 33 `ccc_pp`/`ccc_c`/`ccc_xs` gates and all 24 Stage-1/
+         Stage-1.5/Stage-2 `perlz` gates.
+    2. New Glue, `ffi.cdef`, `Perlz::ExtBuild`, `luaz`, `cmd`, & Dual-VM Dogfood:
+       - `[CCGLUE-01..06]`, `[GLUE-01..05]`, `[EMIT-01..05]`, `[NEG-G01..04]`
+       - `[CDEF-01..06]`, `[EXTB-01..04]` (including `ccc_pp`+`ccc_c` strict
+         C89 self-parse of emitted bindings via `_build_verify/ccc_c89_sysinc/`)
+       - `[LUAZ-01..08]`, `[LCDEF-01..04]`, `[NEG-G05..06]`
+       - `[CMD-01..04]`, `[DOGFOOD-01..04]` (`utility_diff` + throwing C++20
+         `Engine` `std::runtime_error` & `throw 42` trapped in BOTH `perlz`
+         `eval {}` `$@` and `luaz` `pcall()` under ASan `detect_leaks=1`)
+       - `[LDL-01..04]`, `[DCALL-01..04]`, `[NEG-G07..10]` (including reverse
+         `fini_fn` -> `dlclose()` under ASan and 2-thread TSan 100/100 runs)
+    3. Local Static `musl` Finalization:
+       - If `musl-gcc` is installed on `zenith`:
+           * `make -f Makefile.arch-utils musl-all`
+           * `make -f Makefile.perlz musl-all test-perlz-musl`
+           * Static `musl` builds of `ccc_glue`, `miniperl`, `perlz-static-xs`,
+             and Stage-1/1.5 `luaz` (keeping Stage-2 `perlz` & `luaz-dynamic`
+             dynamically linked because static musl stubs `dlopen()`).
+           * Record `PASS (MUSL_STATIC_VERIFIED_LOCAL)`.
+       - If `musl-gcc` is NOT installed:
+           * Verify with `gcc -static` and record honestly:
+             `PASS (GCC_STATIC_FALLBACK; MUSL_PENDING_LOCAL)`.
+
+STEP 5 — ELF, SYMBOL FIREWALL & TLS 1.3 SHA-256 AUDITS
+  Every grep assertion below MUST return EMPTY (exit cleanly with 0 matches):
+    - `nm -u _install/lib/libarchutils.so | grep -E 'dlopen|dlsym|dlclose|pthread|luaz_|perlz_|utility_cdef_direct_call'`
+    - `readelf -d _install/lib/libarchutils.so | grep -E 'libdl|libpthread|libstdc\+\+'`
+    - `readelf -d _install/lib/libluaz.so _install/bin/ccc_glue _install/bin/luaz _install/bin/luaz-dynamic _install/bin/miniperl _install/bin/omnivault | grep 'libstdc\+\+'`
+    - `nm -u _install/bin/ccc_glue _install/bin/luaz _install/bin/miniperl _install/bin/omnivault | grep -E 'dlopen|dlsym|dlclose'`
+    - `nm _install/lib/libarchutils.a _install/lib/libluaz.a _install/bin/luaz _install/bin/miniperl _install/bin/omnivault 2>/dev/null | grep 'utility_cdef_direct_call'`
+  Verify TLS 1.3 checksum untouched:
+    - `sha256sum -c _build_verify/tls13_baseline.sha256`
+  Verify permanent `ztestsuite/` wiring and no stray temp binaries in repo root
+  (ephemeral `.so` fixtures & C++20 dogfood binaries stay in `_build_verify/`).
+
+STEP 6 — CONSOLIDATED PLAIN-TEXT PROOF LOGS & `CONTEXT.md` REFRESH
+  1. Write/update these three plain-text proof files (ZERO JSON):
+       - `proof_ccc_glue_extensions.txt`
+       - `proof_luaz_runtime.txt`
+       - `proof_glue_upgrade_summary.txt` (include all new/updated medium-length
+         files, staged binary sizes, TLS 1.3 SHA-256 status, static toolchain
+         status, audit results, baseline 57/57 + new gate totals, and
+         `OVERALL: PASS|FAIL`)
+  2. ONLY upon `OVERALL: PASS` across ALL baseline + new gates:
+       - Refresh `CONTEXT.md` Section 1 with all newly verified modules, staged
+         binary sizes, permanent test targets, and combined gate totals.
+       - Ensure `CONTEXT.md` `<safety_and_gates>` clearly separates
+         `libarchutils.{a,so}` (`libdl=NO`, `pthread DT_NEEDED=NO`) from
+         `arch-utils`/`omnivault` embedded `perlz` worker objects and quotes
+         `'./export_>_*.sh'` safely.
+       - Reset Section 2 (`<active_sprint>`) to:
+         `IDLE — Awaiting next sprint specification.`
+  3. Stop cleanly. Do NOT run `git push` or `./sync_and_build_all.sh` until the
+     human developer inspects `proof_glue_upgrade_summary.txt` and `git status`.
+================================================================================

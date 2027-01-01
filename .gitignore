@@ -1,6 +1,10 @@
 # Build Outputs & Staging Directories
 _install/
 omnivault/_install/
+_build_verify/
+omnivault/_build_verify/
+arch-utils_footprint_report.txt
+omnivault/arch-utils_footprint_report.txt
 *.o
 *.pic.o
 *.so.o

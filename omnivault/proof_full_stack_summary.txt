@@ -1,0 +1,15 @@
+# proof_full_stack_summary.txt — Combined Plain-Text Sprint Proof Summary (ZERO JSON)
+# Host: zenith (Kali Linux WSL2 x86_64) | Toolchain: gcc, g++ -std=c++20, /usr/bin/musl-gcc
+PASS [BASELINE-LOCKED] Locked baseline proofs preserved: 121/121 PASS (proof_glue_upgrade_summary.txt)
+PASS [CCC-BACKEND]     proof_full_ccc_c_backend.txt: 20/20 PASS ([IR-01..06], [X64-01..08], [GLINK-01..06])
+PASS [FULL-VMS]        proof_full_luaz_perlz.txt: 16/16 PASS ([FLUAZ-01..08], [FPERLZ-01..08])
+PASS [ABI-GUARD]       test_omni_ffi_guard (g++ -std=c++20, NO -fno-exceptions): [SEC-07] PASS
+PASS [OMNIVAULT-58x58] Master omnivault symmetrical 58 vs 58 column build + libomnivault.so: PASS
+PASS [MUSL-LOCAL]      MUSL_STATIC_VERIFIED_LOCAL across Makefile.arch-utils, Makefile.ccc, Makefile.luaz, Makefile.perlz
+PASS [TLS13-LOCK]      sha256sum -c _build_verify/tls13_baseline.sha256: utility_tls13.c OK, utility_tls13.h OK
+PASS [ELF-FIREWALL]    libarchutils.so: 0 libdl, 0 libpthread, 0 libstdc++, 0 perlz_*, 0 luaz_*, 0 utility_cdef_direct_call
+PASS [ELF-STAGE1]      arch-utils, ccc, ccc_glue, luaz, miniperl, perlz: 0 libdl, 0 libstdc++
+PASS [ELF-STAGE2]      luaz-dynamic, perlz-dynamic: libdl isolated cleanly, 0 libstdc++
+PASS [EXPORT-SYNTAX]   All 8 export_>_*.sh scripts passed bash -n (export-all & git push deferred for user review)
+COMBINED_GATES: 157/157 PASS (121 baseline + 20 ccc_c/glue-link + 16 full luaz/perlz)
+OVERALL: PASS

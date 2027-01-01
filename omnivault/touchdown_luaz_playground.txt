@@ -1,0 +1,128 @@
+================================================================================
+TOUCHDOWN_LUAZ_PLAYGROUND.TXT — LUAZ MICRO-LUA + C89 FFI PLAYGROUND GUIDE
+================================================================================
+Project     : luaz — Clean-Room Multi-Threaded Micro-Lua + C89 FFI Runtime
+Foundation  : Omnivault Layer 0 (`arch-utils` / `libarchutils.a`)
+Binaries    : `luaz` (Stage-1/1.5 static-ready, libdl=0, pthread=0, libstdc++=0)
+              `luaz-dynamic` (Stage-2 ONLY: -ldl -Wl,--export-dynamic + ffi.C.*)
+Libraries   : `libluaz.a` / `libluaz.so` + `luaz_stack_interface.h` (`LZGL` ABI)
+Status      : Touchdown — Standalone Sibling Repository (Exported from Omnivault)
+License     : GNU General Public License v3.0 (GPLv3 — 100% Clean-Room ANSI C89)
+================================================================================
+
+
+1. PURPOSE OF THIS PLAYGROUND
+--------------------------------------------------------------------------------
+`luaz` is the featherweight, zero-bloat embedded scripting and C89 FFI sibling
+of `perlz` and `ccc` inside the Omnivault ecosystem.
+
+Built directly on top of Layer 0 `arch-utils` (`utility_arena`, `utility_slice`,
+`utility_interner`, `utility_symbol_table`, `utility_diagnostic`, `utility_lexer`,
+`utility_preproc_*`, `utility_c89_*`, `utility_cdef_ffi`), `luaz` gives you:
+  1. Classic ~20-keyword Lua syntax, lexical closures/upvalues, unified array+hash
+     tables with metatables, varargs, and `pcall`/`xpcall`/`error`.
+  2. Built-in LuaJIT-style `ffi.cdef` runtime C89 struct/union/enum/bitfield
+     LP64 layout compilation and bounds-checked binary pack/unpack — with ZERO
+     JIT, ZERO `libffi`, and ZERO inline assembly.
+  3. True lock-free multi-threading: ONE immutable `const luaz_prog_t` shared
+     across threads + isolated per-thread `luaz_state_t` (100/100 2-thread TSan,
+     0 data races, ZERO global mutable state).
+  4. Clean virtual-stack C89 ABI (`luaz_stack_interface.h`) with explicit
+     `luaz_status_t` returns (ZERO `setjmp`/`longjmp`), NUL-checked `luaz_to_cstr`,
+     binary-safe `luaz_to_slice`, 64-bit type-tagged opaque userdata, and
+     versioned `LZGL` (`0x4C5A474C`) descriptors locked by C++20 `static_assert`.
+
+
+2. HARD ARCHITECTURAL & LINKAGE FIREWALLS (DO NOT REGRESS)
+--------------------------------------------------------------------------------
+  * Strict ANSI C89 Floor:
+      `-std=c89 -D_POSIX_C_SOURCE=200809L -D_XOPEN_SOURCE=700`
+      `-Wall -Wextra -Wpedantic -Werror -Wshadow -Wundef`
+  * Zero external shared libraries: NO `libffi`, NO `zlib`/`lzma`/`zstd`,
+    NO `libstdc++`, NO `<ctype.h>`, NO `setjmp`/`longjmp`.
+  * Strict Linkage Firewall:
+      - `libarchutils.a`        : ZERO `libdl`, ZERO `luaz_*`, ZERO `utility_cdef_direct_call`
+      - `libluaz.{a,so}`        : ZERO `libdl`, ZERO `-pthread`, ZERO `libstdc++`
+      - `_install/bin/luaz`     : ZERO `libdl`, ZERO `-pthread`, ZERO `libstdc++` (static `musl` ready)
+      - `_install/bin/luaz-dynamic` (Stage-2 ONLY):
+          `-ldl -Wl,--export-dynamic` using strictly `dlopen(path, RTLD_NOW | RTLD_LOCAL)`,
+          pure-C89 `memcpy` function-pointer dispatch (`utility_cdef_direct_call.c`),
+          and reverse-order `fini_fn` BEFORE `dlclose()` teardown.
+
+
+3. HANDS-ON PLAYGROUND EXPERIMENTS TO TRY FIRST
+--------------------------------------------------------------------------------
+  [Experiment A] Classic Lua Core & Closures (`_install/bin/luaz`)
+    ./_install/bin/luaz -e '
+      local function make_acc(start)
+        local n = start
+        return function(d) n = n + d; return n end
+      end
+      local a = make_acc(10)
+      print(a(5), a(27))
+    '
+
+  [Experiment B] Built-In Runtime `ffi.cdef` Binary Structs (Zero `libffi`)
+    ./_install/bin/luaz -e '
+      ffi.cdef([[
+        struct pkt_hdr {
+          uint32_t magic;
+          uint16_t flags;
+          uint16_t len;
+        };
+      ]])
+      local b = ffi.new("pkt_hdr")
+      ffi.set(b, "magic", 0x4C5A474C)
+      ffi.set(b, "flags", 3)
+      ffi.set(b, "len", 512)
+      print("size=", ffi.sizeof("pkt_hdr"),
+            "off(flags)=", ffi.offsetof("pkt_hdr", "flags"),
+            "magic=", ffi.get(b, "magic"))
+    '
+
+  [Experiment C] `pcall` Frame Unwinding (Zero `setjmp`/`longjmp`)
+    ./_install/bin/luaz -e '
+      local ok, err = pcall(function() error("clean_unwind_ok") end)
+      print(ok, err)
+    '
+
+  [Experiment D] Stage-2 Dynamic `ffi.C.*` Direct Calls (`_install/bin/luaz-dynamic`)
+    ./_install/bin/luaz-dynamic -e '
+      ffi.cdef([[
+        int abs(int x);
+        unsigned long strlen(const char *s);
+      ]])
+      print("abs=", ffi.C.abs(-77), "strlen=", ffi.C.strlen("omnivault"))
+    '
+
+  [Experiment E] C89/C++20 `ccc_glue` Extension Generation
+    From `~/omnivault/omnivault/`, generate strict C89 `luaz` bindings from any
+    C89 or medium C++20 `.glue` contract with `ccc_glue --emit-luaz out.c`
+    (`--static-symbol` for Stage-1.5 static linking or `-fPIC -shared` `.so`
+    for Stage-2 `luaz-dynamic`).
+
+
+4. BUILD, AUDIT & VERIFICATION COMMANDS (INSIDE `~/luaz/luaz/`)
+--------------------------------------------------------------------------------
+  # Host toolchain check (Debian/Kali)
+  ./version.sh
+
+  # Standard build -> _install/bin/{luaz,luaz-dynamic}, _install/lib/libluaz.{a,so}
+  make clean-all
+  make all
+
+  # Regression, 2-thread TSan (100/100, 0 races), and Layer 0 symbol audit
+  make audit-layer0
+  make test-luaz
+  make test-luaz-tsan
+
+  # Static musl binary (Stage-1/1.5 luaz, libdl=0)
+  make musl-all
+  file _install/bin/luaz
+
+  # Enable shell PATH + tab completion
+  source ./bashrc
+
+  # Deep clean before git commit / push
+  make clean-all
+================================================================================

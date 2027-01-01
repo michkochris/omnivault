@@ -1,0 +1,78 @@
+==============================================================================
+OMNIVAULT HALF-WAY `ccc` & FULL OLD-SCHOOL UNIX/LINUX GLUE EXTENSIONS
+END-TO-END CLEAN-ROOM ANSI C89 + C++20 FFI VERIFICATION SUMMARY
+==============================================================================
+Date:       2026-12-31
+Host:       zenith (Debian/Kali WSL2 x86_64 LP64)
+Toolchain:  GCC + G++ (-std=c89 -D_POSIX_C_SOURCE=200809L -D_XOPEN_SOURCE=700
+            -Wall -Wextra -Wpedantic -Werror -Wshadow -Wundef; C++20 guard
+            g++ -std=c++20 -Wall -Wextra -Werror -O2 without -fno-exceptions)
+Static:     PASS (MUSL_STATIC_VERIFIED_LOCAL) [/usr/bin/musl-gcc verified on
+            arch-utils, ccc_glue, luaz, miniperl, perlz + test-perlz-musl;
+            Stage-2 perlz & luaz-dynamic kept dynamically linked for dlopen()]
+TLS 1.3:    utility_tls13.c / utility_tls13.h SHA-256 UNCHANGED (VERIFIED)
+            623c8f503c221f9a251f46b178f2aab471ab396ff85c74c44430d1fe2ec17106  utility_tls13.c
+            5a90660d5c87b9dcaf0cfdbfe0d9e6b17738c0e08201ba71111623471a8ab50d  utility_tls13.h
+
+PART I — BASELINE REGRESSION LOCK (57/57 PASS — ZERO REGRESSIONS)
+  Layer 0 ccc_pp/ccc_c/ccc_xs : 33/33 PASS (audit-layer0, audit-footprint, test-ccc-c, test-ccc-xs)
+  Unified perlz 3-Stage XS    : 24/24 PASS (test-perlz-release 68/68, test-perlz-abi C89+C++20 -O2/ASan/TSan, test-arch-utils-perlz, test-perlz-musl)
+  Omnivault & C++20 ABI Guard : PASS (53 vs 53 symmetrical columns, applet #61 perlz -> OMNI_OK, test_omni_ffi_guard [SEC-07] PASS)
+
+PART II — HALF-WAY `ccc` GLUE, `ffi.cdef`, `Perlz::ExtBuild`, `cmd`, & DUAL-VM DOGFOOD
+  proof_ccc_glue_extensions.txt : 38/38 PASS
+    - Medium C++20 FFI & .glue  : [CCGLUE-01..06], [GLUE-01..05], [EMIT-01..05], [NEG-G01..04] (22/22 -O3 & ASan+UBSan)
+    - Runtime ffi.cdef & FFI::C89: [CDEF-01..06] (17/17 LP64 host-parity PASS)
+    - Perlz::ExtBuild on miniperl: [EXTB-01..04] (Stage-1 miniperl static + dynamic Makefile build & verify PASS)
+    - Tcl-Style Command Glue    : [CMD-01..04] (6/6 -O3 & ASan+UBSan, depth cap 64)
+    - Dual-VM C89+C++20 Dogfood : [DOGFOOD-01..04] (utility_diff=3 + throwing Engine=42, std::runtime_error & throw 42 trapped in perlz & luaz, -O2 & ASan+UBSan detect_leaks=1)
+
+PART III — CLEAN-ROOM `luaz` MICRO-LUA VM & STAGE-2 DYNAMIC DIRECT CALLS
+  proof_luaz_runtime.txt : 26/26 PASS
+    - Stage-1/1.5 luaz + ffi.cdef: [LUAZ-01..08], [LCDEF-01..04], [NEG-G05..06] (8/8 -O3 & ASan+UBSan, 2-thread TSan 100/100 0 races, static musl verified)
+    - Stage-2 luaz-dynamic + ffi.C: [LDL-01..04], [DCALL-01..04], [NEG-G07..10] (9/9 -O3 & ASan+UBSan reverse teardown, 2-thread TSan 100/100 0 races)
+
+PHASE 6 ROLLBACK REPAIRS COMPLETED ([F1]..[F6])
+  [F1] Makefile.luaz                        -> restored full Stage-1/1.5/2 + musl + test targets
+  [F2] utility_cc_subset_parser.c           -> aligned all 54 CCC_PP_TOK_* enums to PP_TOK_*
+  [F3] _build_verify/dogfood/omni_dogfood.glue -> restored declarative Omni::Dogfood contract
+  [F4] Makefile.arch-utils                  -> excluded utility_cdef_direct_call.c; expanded boundary checks
+  [F5] Makefile.ccc                         -> excluded utility_cdef_direct_call.c & ccc_glue_entry.c; wired _install/bin/ccc_glue & glue/cmd tests
+  [F6] Makefile.perlz                       -> excluded utility_cdef_direct_call.c; wired _install/bin/miniperl & test-cdef-extbuild
+
+STAGED `_install/` ARTIFACT SIZES & ELF / SYMBOL FIREWALL AUDIT
+  _install/lib/libarchutils.a   1.7M | libdl=0 | perlz_*=0 | luaz_*=0 | direct_call=0
+  _install/lib/libarchutils.so  1.2M | libdl=0 | pthread NEEDED=0 | libstdc++=0 | perlz_*=0 | luaz_*=0
+  _install/lib/libperlz.a       2.0M | libdl=0 | hidden-visibility PERLZ_API
+  _install/lib/libperlz.so      1.4M | libdl=0 | libstdc++=0 | zero leaked internal symbols
+  _install/lib/libluaz.a        198K | libdl=0 | direct_call=0
+  _install/lib/libluaz.so       144K | libdl=0 | libstdc++=0 | pthread NEEDED=0
+  _install/bin/arch-utils       1.1M | libdl=0 | libstdc++=0 | embedded perlz data=192B bss=40B (audit-footprint PASS)
+  _install/bin/ccc              153K | libdl=0 | libstdc++=0
+  _install/bin/ccc_glue         301K | libdl=0 | libstdc++=0 | pthread=0 | static musl verified
+  _install/bin/miniperl         560K | libdl=0 | libstdc++=0 | direct_call=0 | static musl verified
+  _install/bin/perlz            703K | libdl=0 | libstdc++=0 | static musl verified (test-perlz-musl PASS)
+  _install/bin/luaz             304K | libdl=0 | libstdc++=0 | direct_call=0 | static musl verified
+  _install/bin/luaz-dynamic     341K | libdl=YES (RTLD_NOW|RTLD_LOCAL) | -Wl,--export-dynamic | libstdc++=0 | direct_call=YES (isolated here ONLY)
+  _install/bin/omnivault        1.6M | libdl=0 | direct_call=0 | 53 vs 53 symmetrical columns | applet #61 perlz PASS
+
+NEW CLEAN-ROOM MODULES (FLAT TREE `~/omnivault/omnivault/`)
+  Layer 0 Glue/CDEF/Cmd : utility_glue_interface.h, utility_cc_subset_parser.{h,c},
+                          utility_glue_spec_parser.{h,c}, utility_glue_emit_cc_guard.{h,c},
+                          utility_glue_emit_perlz.{h,c}, utility_glue_emit_luaz.{h,c},
+                          utility_cdef_ffi.{h,c}, utility_cmd_dispatch.{h,c}
+  Stage-2 Direct Call   : utility_cdef_direct_call.{h,c} (luaz-dynamic ONLY)
+  CCC Glue CLI          : ccc_glue_entry.c
+  Perlz FFI & ExtBuild  : perlz_cdef_ffi.{h,c}, lib/perlz/FFI/C89.pm, lib/perlz/Perlz/ExtBuild.pm
+  Micro-Lua VM (luaz)   : luaz_stack_interface.h, luaz_internal.h, luaz_value_core.{h,c},
+                          luaz_table_store.{h,c}, luaz_source_lexer.{h,c},
+                          luaz_bytecode_compiler.{h,c}, luaz_runtime_engine.{h,c},
+                          luaz_core_libraries.{h,c}, luaz_cdef_bridge.{h,c},
+                          luaz_entry_standalone.c, luaz_dynaloader_posix.{h,c}, luaz_entry_dynamic.c,
+                          Makefile.luaz
+  Permanent Test Suites : ztestsuite/test_ccc_glue.c, ztestsuite/test_cdef_extbuild.c,
+                          ztestsuite/test_cmd_dispatch.c, ztestsuite/test_luaz_runtime.c,
+                          ztestsuite/test_luaz_dynamic.c, ztestsuite/test_luaz_tsan.c
+
+COMBINED GATE TOTALS: 121/121 PASS (57/57 Baseline + 38/38 Glue/CDEF/ExtBuild/Cmd/Dogfood + 26/26 luaz/Dynamic)
+OVERALL: PASS

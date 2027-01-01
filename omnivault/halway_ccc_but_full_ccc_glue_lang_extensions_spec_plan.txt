@@ -1,0 +1,617 @@
+================================================================================
+SPECIFICATION : halway_ccc_but_full_ccc_glue_lang_extensions_spec_plan.txt
+TITLE         : Half-Way `ccc` (C89 + Medium `cc` FFI Subset) & Full Old-School
+                Unix/Linux Glue Language Extensions (`ccc_glue`, `ffi.cdef`,
+                `Perlz::ExtBuild`, Clean-Room `luaz`, Tcl-Style Command Glue)
+LICENSE       : GNU GPLv3 (100% Clean-Room ANSI C89 + C++20 FFI Guard)
+MASTER TREE   : ~/omnivault/omnivault/ (flat layout; exports downstream via
+                ./sync_and_build_all.sh)
+BASELINE LOCK : 57/57 PASS (proof_ccc_pp_c89_xs.txt 33/33 +
+                proof_perlz_miniperl_xs.txt 24/24) — ZERO REGRESSIONS ALLOWED
+TARGET ABI    : Linux x86_64 SysV LP64, static musl libc (gcc -static fallback
+                tagged honestly if musl-gcc is absent in cloud container)
+BUILD FLAGS   : -std=c89 -D_POSIX_C_SOURCE=200809L -D_XOPEN_SOURCE=700
+                -Wall -Wextra -Wpedantic -Werror -Wshadow -Wundef
+C++20 GUARD   : g++ -std=c++20 -Wall -Wextra -Werror -O2 (NO -fno-exceptions)
+STRICT ORDER  : Phase 0 -> Phase 1 -> Phase 2 -> Phase 3 -> Phase 4 -> Phase 5
+                -> Phase 6 (do NOT advance until Phase N is 100% PASS)
+================================================================================
+
+
+1. ARCHITECTURAL MANDATE: "HALF-WAY `ccc`, FULL OLD-SCHOOL GLUE"
+--------------------------------------------------------------------------------
+1.1 Core Philosophy
+    Reuse the already-verified Layer 0 ANSI C89 frontend (`utility_preproc_*`,
+    `utility_c89_*`, `utility_xs_*`) as the single authoritative C/C++ parser
+    and LP64 layout engine for a complete, old-school Unix/Linux glue layer:
+
+      [INCLUDED — HALF-WAY `ccc` BOUNDARY]
+      1. Existing verified `ccc_pp`, `ccc_c`, `ccc_xs` (ZERO rewrites/duplication).
+      2. Medium `cc` (C++20 FFI subset — Rung 0 of `ccc_cc`): `extern "C"`,
+         `namespace`, `noexcept`, opaque `class`/`struct` handles, flat POD
+         structs, `enum class`, `bool`, `nullptr`, `const`.
+
+      [INCLUDED — FULL OLD-SCHOOL UNIX GLUE EXTENSIONS]
+      3. `ccc_glue` (Clean-Room Mini-SWIG): reads unmodified `.h` headers +
+         declarative `.glue` specs and emits:
+           - Strict C89 Tier 3 `perlz` bindings (via `utility_xs_emitter`)
+           - Clean virtual-stack C89 `luaz` bindings
+           - C++20 `extern "C"` `noexcept` exception-trapping shims +
+             `static_assert` LP64 ABI lock headers (`omnivault_guard.h` style)
+      4. LuaJIT-Style `ffi.cdef` Engine (`utility_cdef_ffi`):
+           - Runtime C89 `struct`/`union`/`enum`/`typedef` parsing -> read-only
+             LP64 field-offset tables for safe binary pack/unpack over
+             `utility_slice_t` in BOTH `perlz` (`FFI::C89`) and `luaz` (`ffi`).
+           - Stage-2 ONLY pure-C89 signature-class `ffi.C.<fn>(...)` direct
+             dispatcher (ZERO `libffi`, ZERO inline assembly — 100% strict
+             `-std=c89 -Wpedantic -Werror`).
+      5. Ruby `mkmf` / `extconf.rb` Equivalent (`Perlz::ExtBuild`):
+           - Pure-Perl build orchestrator under `lib/perlz/Perlz/ExtBuild.pm`
+             running natively on Stage-1 `miniperl` to drive `ccc_xs` /
+             `ccc_glue` builds without a 25,000-line `Configure` maze.
+      6. `luaz` (Clean-Room ANSI C89 Micro-Lua VM & Virtual-Stack C API):
+           - Compact (~150-250 KB) classic Lua-model embedded glue VM with
+             explicit `luaz_state_t *L`, zero hidden globals, zero `longjmp`,
+             unified tables, compact register bytecode, 2-thread TSan safety,
+             and day-one `ffi.cdef` support.
+      7. Tcl-Style Command Glue (`utility_cmd_dispatch`):
+           - Lightweight `int cmd(ctx, argc, const utility_slice_t *argv)`
+             in-process command table + minimal 12-rule command script runner,
+             built to plug directly into future `omniash` (POSIX `sh`) and
+             scripted test harnesses without duplicating a full Tcl runtime.
+
+1.2 Explicitly Forbidden / Out-of-Scope (Hard Negative Guardrails)
+    - ZERO Zig, Rust, Go, Python, or Cython support (`PyObject`, `Py_INCREF`,
+      `Py_DECREF`, `.pyx`, `cdef class` are rejected).
+    - ZERO full C++20 compiler bloat: `template<...>`, `virtual`, multiple
+      inheritance, operator overloading, `std::vector`/`std::string`/STL types
+      across FFI MUST be rejected cleanly via `utility_diagnostic`.
+    - ZERO `libffi`, ZERO inline assembly (`asm`/`__asm__`), ZERO JIT codegen.
+    - ZERO `setjmp`/`longjmp` across any VM, glue, `perlz`, or `luaz` boundary.
+    - ZERO Perl 5 legacy XS debt (`dTHX`, `pTHX_`, `aTHX_`, `dSP`, `ST()`,
+      `SV *`, `croak()`, `XSUB.h`, executable `eval` typemaps).
+    - ZERO `RTLD_GLOBAL` anywhere; Stage-2 dynamic loading uses strictly
+      `dlopen(path, RTLD_NOW | RTLD_LOCAL)`.
+    - `utility_tls13.c` and `utility_tls13.h` MUST remain 100% UNTOUCHED
+      (SHA-256 verified against `_build_verify/tls13_baseline.sha256`).
+    - ZERO JSON anywhere in verification outputs (plain-text `proof_*.txt` only).
+
+
+2. FLAT MASTER TREE MODULE MANIFEST & NAMING LAW (`~/omnivault/omnivault/`)
+--------------------------------------------------------------------------------
+2.1 Naming Law (Mandatory Human Developer Visibility)
+    - Every new file lives flat in `~/omnivault/omnivault/` (matching existing
+      `omnivault/` layout), with pure-Perl stdlib modules under `lib/perlz/`.
+    - NO cryptic short filenames (`lua.c`, `ffi.c`, `cc.c`, `gl.c`, `cmd.c`,
+      `vm.c` are strictly FORBIDDEN).
+    - All new files MUST use medium-length descriptive names:
+        * Layer 0 shared glue/CDEF/cmd : `utility_<domain>_<role>.{h,c}`
+        * `perlz` FFI bridge           : `perlz_<domain>_<role>.{h,c}`
+        * `luaz` micro-Lua VM          : `luaz_<domain>_<role>.{h,c}`
+
+2.2 Existing Locked Modules (REUSE — DO NOT DUPLICATE OR BREAK ABI)
+    - Gen 2 / Gen 2b: `utility_arena`, `utility_slice`, `utility_lexer` (72B),
+      `utility_expression` (24B), `utility_regex` (280B), `utility_diff`,
+      `utility_interner`, `utility_symbol_table`, `utility_diagnostic`,
+      `utility_scanner`, `utility_tls13` (UNTOUCHED).
+    - Compiler stack: `utility_preproc_{scanner,macros,engine}`,
+      `utility_c89_{tokens,types,parser}`, `utility_xs_{typemap,parser,emitter}`.
+    - Unified `perlz`: `perlz_xs_interface.h` (24B/56B), `perlz_xs_registry`,
+      `perlz_core_builtins`, `perlz_dynaloader_posix`, `perlz_entry_*`.
+    - C++20 Guard: `omnivault_guard.{h,cc}`, `ztestsuite/test_omni_ffi_guard.cc`.
+
+2.3 New Layer 0 `utility_*` Modules (Compiled into `libarchutils.{a,so}`:
+    ZERO `libdl`, ZERO `-pthread`)
+
+    Phase | File Base Name                | Responsibility
+    ------+-------------------------------+-------------------------------------
+    P0    | `utility_glue_interface` (.h) | Language-neutral glue ABI: status
+          |                               | enum, value tags, opaque type tags,
+          |                               | LP64 `utility_cdef_field_t` /
+          |                               | `utility_cdef_struct_t` layouts,
+          |                               | `utility_cmd_fn_t` signature
+    P1    | `utility_cc_subset_parser`    | Medium C++20 (`cc`) FFI header
+          |                               | parser atop `utility_preproc_engine`
+          |                               | + `utility_c89_parser`; rejects
+          |                               | templates/virtuals/STL cleanly
+    P1    | `utility_glue_spec_parser`    | Declarative `.glue` annotation
+          |                               | parser (slice pairs, opaque tags,
+          |                               | NUL-check, target flags; rejects
+          |                               | executable `eval`, Perl 5/Python)
+    P1    | `utility_glue_emit_cc_guard`  | Emits C++20 `extern "C"` `noexcept`
+          |                               | exception-trapping shims +
+          |                               | `static_assert` LP64 guard headers
+    P1    | `utility_glue_emit_perlz`     | Lowers glue IR -> `utility_xs_emitter`
+          |                               | (Stage-1.5 static & Stage-2 `.so`)
+    P1    | `utility_glue_emit_luaz`      | Lowers glue IR -> strict C89 `luaz`
+          |                               | virtual-stack bindings + descriptor
+    P2    | `utility_cdef_ffi`            | Runtime `ffi.cdef` C89 struct/union/
+          |                               | enum LP64 layout compiler + bounds-
+          |                               | checked binary pack/unpack over
+          |                               | `utility_slice_t` (ZERO `libffi`)
+    P4    | `utility_cmd_dispatch`        | Tcl-style in-process C command
+          |                               | registry + minimal 12-rule command
+          |                               | script runner (`omniash`-ready,
+          |                               | zero `fork`/zero `-pthread`)
+
+    Stage-2 ONLY pure-C89 direct call dispatcher (EXCLUDED from `libarchutils`,
+    `miniperl`, `perlz-static-xs`, static `luaz`, and `omnivault`):
+    P5    | `utility_cdef_direct_call`    | Stage-2 ONLY: `dlsym` + pure-C89
+          |                               | signature-class function-pointer
+          |                               | dispatch (0-6 int/ptr/f64 args;
+          |                               | ZERO `libffi`, ZERO inline asm)
+
+2.4 New `perlz_*` & Pure-Perl Extension Builder Files
+    Phase | Path / File Base Name         | Responsibility
+    ------+-------------------------------+-------------------------------------
+    P2    | `perlz_cdef_ffi.{h,c}`        | Exposes `utility_cdef_ffi` to `perlz`
+          |                               | via Tier 3 XS interface (zero `libdl`)
+    P2    | `lib/perlz/FFI/C89.pm`        | Pure-Perl wrapper (`FFI::C89->cdef`,
+          |                               | `sizeof`, `offsetof`, `pack_struct`,
+          |                               | `unpack_struct`)
+    P2    | `lib/perlz/Perlz/ExtBuild.pm` | Ruby `mkmf`-style pure-Perl builder
+          |                               | (`have_header`, `have_type`, `add_xs`,
+          |                               | `add_glue`, `create_makefile`)
+
+2.5 New Clean-Room `luaz_*` Micro-Lua VM Modules (Flat in `omnivault/`,
+    built into `libluaz.{a,so}` — NEVER leaked into `libarchutils.{a,so}`)
+
+    Phase | File Base Name                | Responsibility
+    ------+-------------------------------+-------------------------------------
+    P3    | `luaz_stack_interface` (.h)   | Public virtual-stack C89 API
+          |                               | (`luaz_state_t *L`, `luaz_status_t`,
+          |                               | `luaz_push_*`, `luaz_to_*`,
+          |                               | `luaz_pcall`, `luaz_module_desc_t`
+          |                               | with magic `0x4C5A474C` "LZGL")
+    P3    | `luaz_value_core`             | 24B LP64 tagged values (nil, bool,
+          |                               | i64, f64, slice str, table, closure,
+          |                               | cfunc, opaque handle); non-mutating
+    P3    | `luaz_table_store`            | Thread-local unified array + hash
+          |                               | table + metatable hooks (zero global
+          |                               | state, zero cross-thread refcounts)
+    P3    | `luaz_source_lexer`           | Clean-room Lua lexer atop
+          |                               | `utility_lexer` + `utility_scanner`
+    P3    | `luaz_bytecode_compiler`      | Recursive-descent + Pratt compiler
+          |                               | -> immutable `const luaz_prog_t`
+          |                               | compact register bytecode + pool
+    P3    | `luaz_runtime_engine`         | Tight C89 `switch` register VM,
+          |                               | isolated `luaz_state_t`, `pcall`/
+          |                               | `error` frame unwind (ZERO `longjmp`)
+    P3    | `luaz_core_libraries`         | Base, string, table, math, bit32,
+          |                               | safe bounded I/O (`print`, `tostring`)
+    P3    | `luaz_cdef_bridge`            | Wires `ffi.cdef`, `ffi.sizeof`,
+          |                               | `ffi.offsetof`, `ffi.new`, `ffi.read`,
+          |                               | `ffi.write` onto `utility_cdef_ffi`
+    P3    | `luaz_entry_standalone.c`     | Stage-1/1.5 static `luaz` CLI binary
+          |                               | (ZERO `libdl`, supports static glue)
+    P5    | `luaz_dynaloader_posix.{h,c}` | **STAGE-2 ONLY**: `dlopen(...,`
+          |                               | `RTLD_NOW | RTLD_LOCAL)`, reverse
+          |                               | `fini_fn` -> `dlclose()` teardown
+    P5    | `luaz_entry_dynamic.c`        | **STAGE-2 ONLY**: `luaz-dynamic` CLI
+          |                               | (`-ldl -Wl,--export-dynamic` +
+          |                               | `ffi.C.*` pure-C89 direct call)
+
+    Thin CLI Entrypoints (filtered out of all library builds):
+    - `ccc_glue_entry.c` -> stages `_install/bin/ccc_glue` (ZERO `libdl`)
+
+2.6 Strict Linkage Firewall (Mandatory Makefile Wildcard Exclusion)
+    Every Makefile (`Makefile.arch-utils`, `Makefile.perlz`, `Makefile.ccc`,
+    `Makefile.luaz`, `Makefile`) MUST explicitly exclude `*_entry_*.c`,
+    `*_dynaloader_posix.c`, and `utility_cdef_direct_call.c` from library
+    archives and static binaries:
+
+    Target Artifact              | `libdl` | `-pthread` | `luaz_*` | `perlz_*`
+    -----------------------------+---------+------------+----------+----------
+    `libarchutils.{a,so}`        | NO      | NO         | NO       | NO
+    `ccc_pp`, `ccc_c`, `ccc_xs`, | NO      | NO         | NO       | NO
+    `ccc_glue`                   |         |            |          |
+    `libperlz.{a,so}`            | NO      | Workers    | NO       | YES
+    `miniperl`, `perlz-static-xs`| NO      | NO / TSan  | NO       | YES
+    `libluaz.{a,so}`             | NO      | NO         | YES      | NO
+    `luaz` (Stage-1/1.5 static)  | NO      | NO / TSan  | YES      | NO
+    `omnivault` (symmetrical)    | NO      | NO         | NO*      | Applet#61
+    `perlz` (Stage-2 dynamic)    | YES**   | TSan only  | NO       | YES
+    `luaz-dynamic` (Stage-2)     | YES**   | TSan only  | YES      | NO
+
+    (* `luaz` remains standalone in `Makefile.luaz` until explicitly opted into
+       `omnivault`; `omni_build_columns.sh` MUST remain strictly symmetrical.)
+    (** `RTLD_NOW | RTLD_LOCAL` + `-Wl,--export-dynamic` ONLY.)
+
+
+3. TECHNICAL SPECIFICATIONS BY PILLAR
+--------------------------------------------------------------------------------
+3.1 Pillar A — Medium `cc` Subset & Declarative `.glue` (`ccc_glue`)
+    - `utility_cc_subset_parser`:
+        * Runs `utility_preproc_engine` first (with `_build_verify/ccc_c89_sysinc/`
+          for strict self-parse gates, real host headers for GCC/G++ builds).
+        * Parses C++20 FFI subset cleanly:
+            - `extern "C" { ... }` and `extern "C"` single declarations
+            - `namespace Foo { ... }` and nested `namespace A::B { ... }`
+            - `noexcept` / `noexcept(true)` qualifiers
+            - Forward-declared opaque handles (`class Handle;`, `struct Ctx;`)
+            - Flat standard-layout POD structs (`struct Pod { ... };`) with
+              exact LP64 `sizeof`/`alignof`/`offsetof` verification via
+              `utility_c89_types`
+            - `enum class E : uint32_t { ... };`
+        * Hard rejections via `utility_diagnostic` (non-zero exit):
+            - `template<...>` declarations or template instantiations
+            - `virtual` methods, multiple inheritance, `dynamic_cast`
+            - `std::string`, `std::vector`, `std::shared_ptr`, STL headers
+            - Operator overloading (`operator+`, `operator[]`, etc.)
+    - `utility_glue_spec_parser` (`.glue` declarative syntax — ZERO `eval`):
+        ```text
+        GLUE_MODULE = DemoCodec
+        HEADER      = "demo_codec.h"
+        CPP_HEADER  = "demo_cpp_api.hh"
+        TARGET      = perlz, luaz, cc_guard, struct_ffi
+        OPAQUE      = demo_ctx_t   TAG = 0x44454D4F00000001ULL
+        SLICE_PAIR  = demo_hash(data_ptr, data_len)
+        CSTR_NONUL  = demo_open(path_cstr)
+        BIND        = demo_hash, demo_open, Demo::Engine::compute
+        ```
+        * Explicitly rejects any Perl 5 XS macros (`dTHX`, `dSP`, `ST(`, `SV *`,
+          `croak(`), Python/Cython tokens (`PyObject`, `Py_INCREF`, `cdef`),
+          or executable `eval` / code-interpolation strings.
+    - `utility_glue_emit_cc_guard`:
+        * For every bound C++ function/method, emits a C++20 `extern "C"`
+          wrapper compiled WITHOUT `-fno-exceptions`:
+            ```cpp
+            extern "C" int32_t cc_glue_Demo_Engine_compute(
+                void *handle, int64_t x, int64_t *out_res,
+                char *err_buf, size_t err_cap) noexcept {
+                try {
+                    ...
+                    return UTILITY_GLUE_OK;
+                } catch (const std::exception &e) {
+                    utility_glue_copy_err(err_buf, err_cap, e.what());
+                    return UTILITY_GLUE_ERR_CPP_EXCEPTION;
+                } catch (...) {
+                    utility_glue_copy_err(err_buf, err_cap, "unknown C++ exception");
+                    return UTILITY_GLUE_ERR_CPP_EXCEPTION;
+                }
+            }
+            ```
+        * Emits `static_assert(sizeof(T) == ...)` and
+          `static_assert(offsetof(T, f) == ...)` matching `utility_c89_types`
+          LP64 calculations.
+    - `utility_glue_emit_perlz` & `utility_glue_emit_luaz`:
+        * Both consume the exact same normalized `utility_glue_ir_t` so ONE
+          C89/C++ header + `.glue` spec generates identical semantics for BOTH
+          `perlz` (via `utility_xs_emitter`, `--static-symbol` or `.so`) and
+          `luaz` (via `luaz_stack_interface.h`, `--static-symbol` or `.so`).
+        * All emitted `.c` files MUST self-parse through `ccc_pp` + `ccc_c` AND
+          compile with zero warnings under strict C89 `-Werror`.
+
+3.2 Pillar B — Runtime `ffi.cdef` Struct Engine (`utility_cdef_ffi`)
+    - Pure ANSI C89, ZERO `libffi`, ZERO inline assembly.
+    - API (`utility_cdef_ffi.h`):
+        * `utility_cdef_compile(ctx, cdef_slice, diag)` -> feeds C89 text into
+          `utility_preproc_engine` + `utility_c89_parser` + `utility_c89_types`
+          and populates an immutable `utility_cdef_registry_t` of structs,
+          unions, enums, typedefs, and function prototypes.
+        * `utility_cdef_find_struct(reg, name)` -> returns `sizeof`, `alignof`,
+          and array of `utility_cdef_field_t` (`name`, `offset`, `size`,
+          `kind`, `array_len`, `bit_offset`, `bit_width`, `nested_struct_id`).
+        * `utility_cdef_read_field(buf_slice, field, &out_val)` and
+          `utility_cdef_write_field(mut_buf, buf_len, field, val)` — strictly
+          bounds-checked via `memcpy` (ZERO unaligned pointer casts / strict-
+          aliasing UB under `-O3` + UBSan!).
+    - Stage-2 ONLY Direct Call Extension (`utility_cdef_direct_call.{h,c}`):
+        * Looks up parsed C89 function prototype in `utility_cdef_registry_t`
+          and resolves symbol via `dlsym(handle, fn_name)` from a `RTLD_LOCAL`
+          shared library.
+        * Classifies signature into a canonical pure-C89 signature ID covering
+          0-6 scalar/pointer/double arguments (`int64_t`, `uint64_t`, `int32_t`,
+          `uint32_t`, `double`, `const char *` NUL-checked, `void *`) and
+          dispatches via a strict C89 typed function-pointer switch.
+        * Rejects unsupported pass-by-value aggregate or variadic signatures
+          cleanly with `UTILITY_GLUE_ERR_UNSUPPORTED_SIG` (directing users to
+          `ccc_glue` static C89 wrappers). Zero `libffi`, zero inline assembly.
+
+3.3 Pillar C — Ruby `mkmf`-Style `Perlz::ExtBuild` (`lib/perlz/Perlz/ExtBuild.pm`)
+    - Pure-Perl module executed natively by Stage-1 `miniperl` (ZERO XS needed
+      to run the build generator).
+    - Supported API in a user's `extconf.pl`:
+        * `have_header($hdr, \@inc_dirs)` — probes via `ccc_pp` or host `$CC`
+        * `have_type($type, $hdr)` — probes via `ccc_c -fsyntax-only`
+        * `have_tool($name)` — checks `ccc_xs` / `ccc_glue` / `musl-gcc` / `gcc`
+        * `create_makefile(%opts)` — generates a deterministic strict-C89
+          Makefile supporting:
+            - `MODE => 'static'` (Stage-1.5 `--static-symbol=...`, `libdl=0`)
+            - `MODE => 'dynamic'` (Stage-2 `.so` `-fPIC -shared`)
+            - Built-in `make verify` target running `nm -u` audit and writing
+              plain-text `PASS|FAIL` proof lines.
+
+3.4 Pillar D — Clean-Room ANSI C89 Micro-Lua VM (`luaz`)
+    - Two-Lifetime Split (Mirroring `perlz`, Zero GIL, Zero Global State):
+        * `const luaz_prog_t`: immutable shared compiled register bytecode,
+          constant pool, interned identifiers (`utility_interner`), and frozen
+          static/dynamic C module tables.
+        * `luaz_state_t`: isolated thread-local VM stack, call frames,
+          open/closed upvalues, thread-local `luaz_table_store` heap, and
+          `utility_arena` scratch allocator. Zero mutable global variables.
+    - Language Surface (Classic Old-School Lua Core):
+        * Keywords: `and`, `break`, `do`, `else`, `elseif`, `end`, `false`,
+          `for`, `function`, `if`, `in`, `local`, `nil`, `not`, `or`, `repeat`,
+          `return`, `then`, `true`, `until`, `while`.
+        * Types: `nil`, `boolean`, `integer` (`int64_t`), `number` (`double`),
+          `string` (binary-safe `utility_slice_t`), `table` (array + hash +
+          metatables `__index`/`__newindex`/`__tostring`/`__add`..`__eq`),
+          `function` (closures + upvalues + C functions), `opaque` (tagged
+          userdata).
+        * Control flow: numeric & generic `for` (`ipairs`, `pairs`), `while`,
+          `repeat..until`, `if/elseif/else`, lexical closures, multiple returns,
+          varargs `...`, and `pcall`/`xpcall`/`error` implemented strictly via
+          clean VM call-frame unwinding (ZERO `setjmp`/`longjmp`).
+    - Virtual-Stack C89 API (`luaz_stack_interface.h`):
+        * Every function takes explicit `luaz_state_t *L` and returns explicit
+          `luaz_status_t` (no `longjmp`, no macros hiding state):
+            `luaz_gettop`, `luaz_settop`, `luaz_type`,
+            `luaz_push_nil`, `luaz_push_bool`, `luaz_push_i64`, `luaz_push_f64`,
+            `luaz_push_slice`, `luaz_push_cstr`, `luaz_push_opaque`,
+            `luaz_to_i64`, `luaz_to_f64`, `luaz_to_slice`, `luaz_to_cstr`
+            (rejects embedded `\0`!), `luaz_to_opaque` (strict type-tag check!),
+            `luaz_new_table`, `luaz_table_get`, `luaz_table_set`,
+            `luaz_pcall`, `luaz_register_module`.
+        * Versioned descriptor `luaz_module_desc_t` (`abi_magic = 0x4C5A474CUL`
+          "LZGL", `abi_version = 1`, `struct_size`, `module_name`, `functions`,
+          `function_count`, `boot_fn`, `fini_fn`) — locked in `omnivault_guard.h`
+          with C++20 `static_assert`.
+    - `luaz_cdef_bridge` (Built-In LuaJIT-Style `ffi` Table):
+        * `ffi.cdef([[ struct hdr { uint32_t magic; uint16_t flags; }; ]])`
+        * `ffi.sizeof("hdr")`, `ffi.offsetof("hdr", "flags")`
+        * `local buf = ffi.new("hdr")` -> `ffi.set(buf, "magic", 0x505A5853)`
+          -> `ffi.get(buf, "magic")` -> `ffi.bytes(buf)` (binary-safe slice).
+        * Stage-2 `luaz-dynamic` additionally exposes `ffi.load(so_path)`
+          (`RTLD_NOW | RTLD_LOCAL` ONLY) + `ffi.call(lib, "fn_name", ...)`
+          backed by `utility_cdef_direct_call`.
+    - Teardown & Threading Lock:
+        * Reverse-order shutdown enforced identically to `perlz`: Step 1 runs
+          ALL `fini_fn` hooks in reverse registration order BEFORE Step 2 calls
+          `dlclose()` in reverse load order.
+        * 2-thread TSan harness runs 100 iterations sharing ONE `const luaz_prog_t`
+          with active `ffi.cdef` struct ops + `ccc_glue`-bound C functions with
+          ZERO data races.
+
+3.5 Pillar E — Tcl-Style In-Process C Command Glue (`utility_cmd_dispatch`)
+    - Minimal, zero-bloat command glue built for `omniash` and test scripts
+      without duplicating a full Tcl interpreter:
+        * `typedef int (*utility_cmd_fn_t)(void *ctx, size_t argc, const utility_slice_t *argv, utility_arena_t *scratch, utility_slice_t *out_result);`
+        * Registry supports registering Layer 0 C89 applets, `ccc_glue`-bound
+          commands, and custom test verbs with O(1) interned lookup.
+        * Clean 12-rule command script parser: newline/semicolon command split,
+          whitespace word split, `{...}` verbatim quoting (no substitution),
+          `"..."` variable `$var` and `[nested cmd]` substitution, `#` line
+          comments, `set` / `if` / `while` / `proc` / `return` control verbs,
+          hard recursion depth cap (`64`), zero `fork()`, zero `-pthread`,
+          zero `libdl`.
+
+
+4. PHASE-BY-PHASE AUTONOMOUS EXECUTION PLAN (PHASES 0-6)
+--------------------------------------------------------------------------------
+STRICT RULE: Do NOT start Phase N+1 until Phase N compiles with zero warnings
+and every gate in Phase N writes `PASS` to its plain-text `proof_*.txt`.
+Retry cap: max 5 targeted fix attempts per failing gate before halting cleanly
+with exact diagnostics (never fabricate PASS or relax `-Werror`).
+
+4.0 PHASE 0 — PRE-FLIGHT BASELINE & ABI LOCK
+    1. Verify existing 57/57 baseline green (`audit-layer0`, `audit-footprint`,
+       `test-perlz-release`, `test-perlz-abi`, `sha256sum -c _build_verify/tls13_baseline.sha256`).
+    2. Lock `utility_glue_interface.h` and `luaz_stack_interface.h` FIRST, and
+       add C++20 `static_assert` layout locks to `omnivault_guard.h` +
+       `ztestsuite/test_omni_ffi_guard.cc`.
+    3. Confirm `_build_verify/ccc_c89_sysinc/` strict C89 self-parse shims work.
+
+4.1 PHASE 1 — MEDIUM `cc` SUBSET PARSER, `.glue` PARSER & `ccc_glue` EMITTERS
+    Deliverables:
+      - `utility_cc_subset_parser.{h,c}`, `utility_glue_spec_parser.{h,c}`,
+        `utility_glue_emit_cc_guard.{h,c}`, `utility_glue_emit_perlz.{h,c}`,
+        `utility_glue_emit_luaz.{h,c}`, `ccc_glue_entry.c`
+      - Makefile wiring (`Makefile.arch-utils`, `Makefile.ccc` -> `_install/bin/ccc_glue`)
+    Exit Gates (`proof_ccc_glue_extensions.txt`):
+      - `[CCGLUE-01..06]`, `[GLUE-01..05]`, `[EMIT-01..05]`, `[NEG-G01..04]`
+        100% PASS under `-O3`, static build, ASan+UBSan, and `ccc_pp`+`ccc_c`
+        self-parse.
+
+4.2 PHASE 2 — RUNTIME `ffi.cdef` STRUCT ENGINE & `Perlz::ExtBuild` (`mkmf`)
+    Deliverables:
+      - `utility_cdef_ffi.{h,c}`, `perlz_cdef_ffi.{h,c}`,
+        `lib/perlz/FFI/C89.pm`, `lib/perlz/Perlz/ExtBuild.pm`
+      - Real dogfood test: Stage-1 `miniperl` runs an `extconf.pl` using
+        `Perlz::ExtBuild` to generate a strict-C89 Makefile and build a real
+        Layer 0 binding (e.g., `utility_diff` or `utility_regex` helper) cleanly.
+    Exit Gates (`proof_ccc_glue_extensions.txt`):
+      - `[CDEF-01..06]`, `[EXTB-01..04]` PASS (`sizeof`/`offsetof`/bitfield/
+        nested-struct binary pack-unpack matches host `gcc` byte-for-byte with
+        ZERO UBSan alignment warnings and ZERO `libffi`).
+
+4.3 PHASE 3 — CLEAN-ROOM `luaz` MICRO-LUA VM, C API & `ffi.cdef` BRIDGE
+    Deliverables:
+      - `luaz_value_core.{h,c}`, `luaz_table_store.{h,c}`,
+        `luaz_source_lexer.{h,c}`, `luaz_bytecode_compiler.{h,c}`,
+        `luaz_runtime_engine.{h,c}`, `luaz_core_libraries.{h,c}`,
+        `luaz_cdef_bridge.{h,c}`, `luaz_entry_standalone.c`, `Makefile.luaz`
+      - Staged binaries: `_install/lib/libluaz.{a,so}`, `_install/bin/luaz`
+    Exit Gates (`proof_luaz_runtime.txt`):
+      - `[LUAZ-01..08]`, `[LCDEF-01..04]`, `[NEG-G05..06]` PASS under `-O3`,
+        static build (`libdl=0`), ASan+UBSan, and 2-thread TSan (100/100 runs,
+        0 data races).
+
+4.4 PHASE 4 — TCL-STYLE COMMAND GLUE (`utility_cmd_dispatch`) & DUAL-VM DOGFOOD
+    Deliverables:
+      - `utility_cmd_dispatch.{h,c}` + command-script test harness
+      - End-to-end dual-VM dogfood fixture:
+          1. ONE real Layer 0 C89 header (`utility_diff.h` or codec/hash header)
+             + ONE C++20 `noexcept`-wrapped class (throwing real
+             `std::runtime_error`) processed by `ccc_glue`.
+          2. Generated bindings linked statically into BOTH `perlz-static-xs`
+             AND `luaz`, proving identical results, clean exception capture in
+             both `perlz` `eval {}` (`$@`) and `luaz` `pcall()`, and zero ASan
+             leaks.
+    Exit Gates (`proof_ccc_glue_extensions.txt` + `proof_luaz_runtime.txt`):
+      - `[CMD-01..04]`, `[DOGFOOD-01..04]` PASS.
+
+4.5 PHASE 5 — STAGE-2 DYNAMIC `luaz-dynamic` & PURE-C89 `ffi.C.*` DIRECT CALLS
+    Deliverables:
+      - `utility_cdef_direct_call.{h,c}`, `luaz_dynaloader_posix.{h,c}`,
+        `luaz_entry_dynamic.c`
+      - Stage-2 binary `_build_verify/luaz-dynamic` (linked `-Wl,--export-dynamic -ldl`)
+      - Shared `.so` test modules + negative ABI `.so` fixtures (bad magic, bad
+        version, bad struct size, colliding internal helper symbol, unsupported
+        by-value struct signature for `ffi.C.*`).
+    Exit Gates (`proof_luaz_runtime.txt`):
+      - `[LDL-01..04]`, `[DCALL-01..04]`, `[NEG-G07..10]` PASS including
+        reverse-order `fini_fn` -> `dlclose()` ASan verification and 2-thread
+        TSan (100/100 runs, 0 races).
+
+4.6 PHASE 6 — ECOSYSTEM REGRESSION, FOOTPRINT AUDIT & `CONTEXT.md` REFRESH
+    1. Re-run ALL 57 previous sprint gates (`proof_ccc_pp_c89_xs.txt` 33/33 +
+       `proof_perlz_miniperl_xs.txt` 24/24) to verify ZERO regressions.
+    2. Re-run `make -f Makefile.arch-utils all audit-layer0 audit-footprint test-arch-utils-perlz`,
+       `make -f Makefile.perlz all test-perlz-release test-perlz-abi`,
+       `make all` (`omnivault` symmetrical columns verified), and C++20
+       `test_omni_ffi_guard`.
+    3. Verify `nm -u` / `readelf -d` linkage firewall on every artifact and
+       `sha256sum -c _build_verify/tls13_baseline.sha256`.
+    4. Emit `proof_glue_upgrade_summary.txt` and refresh `CONTEXT.md` on
+       `OVERALL: PASS`.
+
+
+5. MANDATORY COMPILER, SANITIZER & SYMBOL AUDIT MATRIX
+--------------------------------------------------------------------------------
+  Profile         | Flags & Enforcement
+  ----------------+-------------------------------------------------------------
+  Strict C89 -O3  | `gcc -std=c89 -D_POSIX_C_SOURCE=200809L -D_XOPEN_SOURCE=700`
+                  | `-Wall -Wextra -Wpedantic -Werror -Wshadow -Wundef -O3`
+  Static Build    | `musl-gcc -static ...` if installed; otherwise `gcc -static`
+                  | explicitly logged as `PASS (GCC_STATIC_FALLBACK; MUSL_PENDING_LOCAL)`
+  C++20 FFI Guard | `g++ -std=c++20 -Wall -Wextra -Werror -O2` (NO `-fno-exceptions`)
+  ASan + UBSan    | `-fsanitize=address,undefined -fno-omit-frame-pointer -g -O1`
+                  | `ASAN_OPTIONS=detect_leaks=1:halt_on_error=1`
+                  | `UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1`
+  2-Thread TSan   | `-fsanitize=thread -g -O1 -pthread` (test harness binaries
+                  | ONLY; NEVER linked into `libarchutils.so` or `libluaz.so`)
+  Symbol Audits   | `nm -u libarchutils.so | grep -E 'dlopen|dlsym|pthread|luaz_|perlz_'` -> EMPTY
+                  | `nm -u _install/bin/ccc_glue | grep -E 'dlopen|dlsym'`               -> EMPTY
+                  | `nm -u _install/bin/luaz | grep -E 'dlopen|dlsym'`                   -> EMPTY
+                  | `nm -u _install/bin/omnivault | grep -E 'dlopen|dlsym'`              -> EMPTY
+
+
+6. DETERMINISTIC PLAIN-TEXT VERIFICATION GATES (ZERO JSON)
+--------------------------------------------------------------------------------
+Format: `PASS|FAIL <GATE_ID> <CONCISE_DETAIL>`
+
+6.1 `proof_ccc_glue_extensions.txt`
+  [CCGLUE-01] `extern "C"` blocks & nested `namespace A::B` parsed accurately.
+  [CCGLUE-02] `noexcept`, opaque `class`/`struct` handles, and `enum class` parsed.
+  [CCGLUE-03] Flat C++ POD struct LP64 `sizeof`/`offsetof` matches host `g++`.
+  [CCGLUE-04] `[NEG-G01]` rejects `template<typename T>` with `file:line:col`.
+  [CCGLUE-05] `[NEG-G02]` rejects `virtual` / multiple inheritance / `std::*` STL.
+  [CCGLUE-06] Zero leaks / zero UB on malformed C++ header fuzz inputs (ASan).
+  [GLUE-01]   `.glue` pairs `(ptr, len)` -> binary-safe `utility_slice_t`.
+  [GLUE-02]   `.glue` enforces opaque type tags & `const char *` NUL checks.
+  [GLUE-03]   `[NEG-G03]` rejects Perl 5 XS macros (`dTHX`, `dSP`, `SV *`, `croak`).
+  [GLUE-04]   `[NEG-G04]` rejects Python/Cython (`PyObject`, `Py_INCREF`, `cdef`)
+              and executable `eval` blocks.
+  [GLUE-05]   `ccc_glue` CLI parses real Layer 0 header + `.glue` cleanly.
+  [EMIT-01]   `utility_glue_emit_cc_guard` C++20 `noexcept` shim compiles cleanly
+              with `g++ -std=c++20 -Werror` (exceptions enabled).
+  [EMIT-02]   Emitted `static_assert` LP64 layout locks compile & pass under `g++`.
+  [EMIT-03]   `utility_glue_emit_perlz` output self-parses via `ccc_pp`+`ccc_c`
+              and compiles under strict C89 `-Werror` (`--static-symbol` & `.so`).
+  [EMIT-04]   `utility_glue_emit_luaz` output self-parses via `ccc_pp`+`ccc_c`
+              and compiles under strict C89 `-Werror` (`--static-symbol` & `.so`).
+  [EMIT-05]   `ccc_glue` binary passes `nm -u` (`libdl=0`, `pthread=0`).
+  [CDEF-01]   `utility_cdef_ffi` compiles nested C89 structs, unions, arrays,
+              enums, and bitfields at runtime with exact host `gcc` parity.
+  [CDEF-02]   Bounds-checked `memcpy` read/write passes UBSan with zero unaligned
+              UB and rejects out-of-bounds buffer slices cleanly.
+  [CDEF-03]   Embedded `\0` binary bytes preserved across `utility_cdef_ffi`.
+  [CDEF-04]   `perlz` `FFI::C89` packs/unpacks multi-field C89 struct byte-for-
+              byte identical to host `gcc` (zero `libffi`).
+  [CDEF-05]   `utility_cdef_ffi` rejects invalid C89 declarations via
+              `utility_diagnostic` without crashing or leaking.
+  [CDEF-06]   Zero `libdl` / zero `libffi` linkage verified via `nm -u`.
+  [EXTB-01]   Stage-1 `miniperl` executes `Perlz::ExtBuild` (`extconf.pl`) with
+              zero XS/libdl dependencies.
+  [EXTB-02]   `have_header` and `have_type` accurately detect present & missing
+              headers/types.
+  [EXTB-03]   Generated Makefile builds a working Stage-1.5 static extension
+              cleanly under strict C89 `-Werror`.
+  [EXTB-04]   Generated Makefile builds a working Stage-2 `.so` extension cleanly.
+  [CMD-01]    `utility_cmd_dispatch` registers & invokes C89 commands in-process
+              with zero `fork`/`exec` and zero `libdl`.
+  [CMD-02]    12-rule command script runner executes `{}` quoting, `""` `$var`
+              and `[nested]` substitution, `if`/`while`/`proc`/`return`.
+  [CMD-03]    Recursion depth cap (64) halts runaway scripts cleanly without stack
+              overflow or ASan leak.
+  [CMD-04]    `ccc_glue`-bound Layer 0 command runs inside `utility_cmd_dispatch`.
+  [DOGFOOD-01] Real Layer 0 C89 header auto-bound into BOTH `perlz-static-xs`
+               and `luaz` via `ccc_glue` produces identical results.
+  [DOGFOOD-02] Real C++20 `std::runtime_error` thrown inside bound class method
+               is trapped by generated `noexcept` shim -> `perlz` `eval {}` `$@`
+               AND `luaz` `pcall()` with ZERO leaks under ASan.
+  [DOGFOOD-03] Unknown C++ `throw 42;` trapped by `catch (...)` safely.
+  [DOGFOOD-04] Zero regressions on all 57 prior gates + `utility_tls13` SHA-256.
+
+6.2 `proof_luaz_runtime.txt`
+  [LUAZ-01]   `nm -u _install/bin/luaz` confirms ZERO `libdl` & ZERO `pthread`
+              (`[NEG-G05]`).
+  [LUAZ-02]   Core language suite: lexical `local`, closures/upvalues, tables
+              (array + hash + metatables), `for`/`while`/`repeat`, varargs `...`,
+              multiple returns.
+  [LUAZ-03]   `pcall`/`xpcall`/`error` unwinds cleanly with ZERO `setjmp`/`longjmp`
+              and zero ASan leaks (`[NEG-G06]`).
+  [LUAZ-04]   Virtual-stack C API (`luaz_stack_interface.h`): arity check,
+              type check, embedded `\0` rejected by `luaz_to_cstr`, binary
+              preserved by `luaz_to_slice`, opaque type-tag mismatch rejected.
+  [LUAZ-05]   `luaz_module_desc_t` locked in `omnivault_guard.h` (`static_assert`).
+  [LUAZ-06]   Static `luaz` links `ccc_glue`-generated C89 module (`--static-symbol`)
+              and executes cleanly under `-O3` + static build + ASan+UBSan.
+  [LUAZ-07]   2-thread TSan sharing ONE `const luaz_prog_t` + active `ffi.cdef`
+              + static glue bindings passes 100/100 runs with ZERO data races.
+  [LUAZ-08]   Strict C89 `-Werror` + zero mutable global state verified.
+  [LCDEF-01]  `ffi.cdef` inside `luaz` parses struct/union/enum & matches host
+              `gcc` `sizeof`/`offsetof` exactly.
+  [LCDEF-02]  `ffi.new`/`ffi.set`/`ffi.get`/`ffi.bytes` round-trips binary
+              structs cleanly with bounds checks.
+  [LCDEF-03]  `ffi.cdef` rejects malformed C declarations cleanly via `pcall`.
+  [LCDEF-04]  Zero `libffi` linkage confirmed via `nm -u`.
+  [LDL-01]    Stage-2 `luaz-dynamic` loads `.so` module via `RTLD_NOW | RTLD_LOCAL`.
+  [LDL-02]    `[NEG-G07]` rejects `.so` with bad `LZGL` magic, bad ABI version,
+              bad struct size, or missing `luaz_module_desc_v1` + immediate
+              `dlclose()` with zero leaks.
+  [LDL-03]    `[NEG-G08]` two `.so` modules with colliding non-static internal
+              helpers remain isolated under `RTLD_LOCAL`.
+  [LDL-04]    Reverse-order teardown (`fini_fn` BEFORE `dlclose()`) verified
+              zero-UAF / zero-leak under ASan + 2-thread TSan (100/100 runs).
+  [DCALL-01]  Stage-2 pure-C89 `ffi.C.*` invokes 0-6 scalar/ptr/double C funcs
+              from a `RTLD_LOCAL` `.so` with exact results (ZERO `libffi` / asm).
+  [DCALL-02]  `ffi.C.*` rejects embedded `\0` in `const char *` args cleanly.
+  [DCALL-03]  `[NEG-G09]` rejects unsupported by-value struct / variadic calls
+              with `UTILITY_GLUE_ERR_UNSUPPORTED_SIG` (no stack corruption).
+  [DCALL-04]  `[NEG-G10]` confirms `utility_cdef_direct_call.o` is ABSENT from
+              `libarchutils.{a,so}`, `libluaz.{a,so}`, `luaz`, `miniperl`, and
+              `omnivault`.
+
+6.3 `proof_glue_upgrade_summary.txt`
+    Plain-text roll-up listing:
+      - All new/modified medium-length files (`utility_*`, `perlz_*`, `luaz_*`)
+      - Binary sizes (`ccc_glue`, `luaz`, `luaz-dynamic`, `libarchutils.{a,so}`,
+        `libluaz.{a,so}`, `omnivault`)
+      - `utility_tls13.{c,h}` SHA-256 parity status
+      - Static build toolchain status (`MUSL` or `GCC_STATIC_FALLBACK; MUSL_PENDING_LOCAL`)
+      - `audit-layer0`, `audit-footprint`, and symmetrical `omnivault` column status
+      - Gate totals (previous 57/57 + all new gates) and `OVERALL: PASS|FAIL`
+
+
+7. GIT HYGIENE & `CONTEXT.md` POST-SPRINT REFRESH
+--------------------------------------------------------------------------------
+- Confine temporary test binaries, `.so` test fixtures, and self-parse C89
+  shims inside `_build_verify/`; keep the flat repo root clean.
+- Do NOT run `git push` automatically.
+- Upon `OVERALL: PASS`, update `CONTEXT.md` Section 1 with all newly verified
+  modules, binary sizes, and proof gate counts, ensure `<safety_and_gates>`
+  explicitly marks `arch-utils / omnivault` as `NO (0 DT_NEEDED)` for `-pthread`,
+  and reset Section 2 to `IDLE — Awaiting next sprint specification`.
+================================================================================

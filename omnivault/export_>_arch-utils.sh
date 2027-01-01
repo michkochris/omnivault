@@ -37,10 +37,14 @@ for src in "$SCRIPT_DIR"/utility_*.c "$SCRIPT_DIR"/utility_*.h \
            "$SCRIPT_DIR"/arch_utils_main.c \
            "$SCRIPT_DIR"/compiler_frontend.c "$SCRIPT_DIR"/compiler_frontend.h "$SCRIPT_DIR"/compiler_ccc_xs.c "$SCRIPT_DIR"/compiler_ccc_xs.h \
            "$SCRIPT_DIR"/omnivault_m4.c "$SCRIPT_DIR"/omnivault_m4.h \
-           "$SCRIPT_DIR"/perlz_*.c "$SCRIPT_DIR"/perlz_api_abi.h "$SCRIPT_DIR"/perlz_internal.h \
+           "$SCRIPT_DIR"/perlz_*.c "$SCRIPT_DIR"/perlz_*.h \
            "$SCRIPT_DIR"/arch-utils-config "$SCRIPT_DIR"/omnivault.h; do
     if [ -f "$src" ]; then
         filename="$(basename "$src")"
+        case "$filename" in
+            utility_cdef_direct_call.c|utility_cdef_direct_call.h|perlz_dynaloader_posix.c|perlz_dynaloader_posix.h|perlz_entry_*.c)
+                continue ;;
+        esac
         cp -f "$src" "$TARGET_DIR/$filename"
         copied_count=$((copied_count + 1))
     fi

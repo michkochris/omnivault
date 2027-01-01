@@ -1,0 +1,254 @@
+==============================================================================
+OMNIVAULT / HALF-WAY `ccc` & FULL OLD-SCHOOL UNIX/LINUX GLUE EXTENSIONS
+(`ccc_glue` / `ffi.cdef` / `Perlz::ExtBuild` / `luaz` / `utility_cmd_dispatch`)
+END-TO-END ARCHITECTURE & IMPLEMENTATION WALKTHROUGH
+==============================================================================
+Author / Owner: Christopher Michko <michkochris@gmail.com>
+License:        GNU GPLv3 (100% Clean-Room ANSI C89 + C++20 FFI)
+Date:           2026-12-31
+Host:           zenith (Debian/Kali WSL2 x86_64 LP64)
+Master Tree:    ~/omnivault/omnivault/
+Proof Status:   121/121 COMBINED GATES PASS (OVERALL: PASS)
+                - proof_ccc_glue_extensions.txt     (38/38 PASS)
+                - proof_luaz_runtime.txt            (26/26 PASS)
+                - proof_glue_upgrade_summary.txt    (121/121 PASS)
+                - zlast-text-file-dev-clobber/proof_upgrade_summary.txt (57/57)
+Static musl:    PASS (MUSL_STATIC_VERIFIED_LOCAL via /usr/bin/musl-gcc)
+TLS 1.3 Lock:   utility_tls13.{c,h} SHA-256 UNCHANGED (verified vs HEAD)
+
+==============================================================================
+1. EXECUTIVE OVERVIEW
+==============================================================================
+This sprint built a complete, old-school Unix/Linux glue layer directly on top
+of the verified Layer 0 ANSI C89 compiler stack (`utility_preproc_*`,
+`utility_c89_*`, `utility_xs_*`) with zero external libraries (`libffi`,
+`libdl`, inline asm, JIT, `setjmp`/`longjmp`, and Perl 5/Python/Cython debt
+strictly excluded) and zero regressions across the 57/57 baseline:
+
+  PILLAR A — Half-Way `ccc` (Medium C++20 FFI Subset) & `ccc_glue` (Mini-SWIG)
+    - `utility_cc_subset_parser`: Parses `extern "C"`, nested `namespace A::B`,
+      `noexcept`, opaque `class`/`struct` handles, flat LP64 POD structs, and
+      `enum class` atop `utility_preproc_engine` + `utility_c89_parser`. Hard-
+      rejects C++ compiler bloat (`template<...>`, `virtual`, multiple
+      inheritance, `dynamic_cast`, operator overloading, `std::*` STL).
+    - `utility_glue_spec_parser`: Parses declarative `.glue` contracts pairing
+      `(ptr, len)` into binary-safe `utility_slice_t`, enforcing 64-bit opaque
+      type tags and `const char *` NUL rejection, and hard-rejecting Perl 5 XS
+      macros (`dTHX`, `dSP`, `SV*`, `XSRETURN`, `croak`), Python/Cython
+      (`PyObject`, `cdef`), and executable `eval()`.
+    - Three Emitters from ONE Unified Glue IR (`utility_glue_ir_t`):
+        1. `utility_glue_emit_cc_guard` : C++20 `extern "C" noexcept` shims
+           trapping `const std::exception &` and `catch (...)` + LP64
+           `static_assert(sizeof/offsetof)` lock headers (compiled WITHOUT
+           `-fno-exceptions`).
+        2. `utility_glue_emit_perlz`    : Strict C89 Tier 3 `perlz_xs_interface.h`
+           bindings (`--static-symbol` or `.so`).
+        3. `utility_glue_emit_luaz`     : Strict C89 virtual-stack
+           `luaz_stack_interface.h` bindings (`--static-symbol` or `.so`).
+    - Staged CLI: `_install/bin/ccc_glue` (301K, `libdl=0`, `pthread=0`,
+      `libstdc++=0`, static `musl` verified).
+
+  PILLAR B — Runtime `ffi.cdef` Struct Engine & `Perlz::ExtBuild` (`mkmf`)
+    - `utility_cdef_ffi`: Compiles C89 structs, unions, arrays, enums, and
+      bitfields at runtime into read-only LP64 field-offset tables with
+      bounds-checked `memcpy` read/write (zero unaligned UB, zero `libffi`,
+      embedded `\0` preserved).
+    - `perlz_cdef_ffi` + `lib/perlz/FFI/C89.pm`: Exposes `ffi.cdef` packing &
+      unpacking to `perlz` with exact host `gcc` LP64 parity (17/17 PASS).
+    - `lib/perlz/Perlz/ExtBuild.pm`: Pure-Perl `mkmf`/`extconf.rb` build
+      orchestrator running natively on Stage-1 `_install/bin/miniperl`
+      (`have_header`, `have_type`, `create_makefile` for Stage-1.5 static `.a`
+      and Stage-2 `.so` with built-in `nm`/`readelf` `verify` targets).
+
+  PILLAR C — Clean-Room ANSI C89 Micro-Lua VM (`luaz`) & Stage-2 `luaz-dynamic`
+    - Strict two-lifetime split mirroring `perlz` (`const luaz_prog_t`
+      immutable bytecode/pool shared lock-free across threads; isolated
+      per-thread `luaz_state_t` with `utility_arena` scratch and thread-local
+      unified array+hash tables).
+    - Full classic Lua core (closures/upvalues, metatables, numeric/generic
+      `for`, varargs, `pcall`/`xpcall`/`error` via clean VM frame unwinding
+      with ZERO `setjmp`/`longjmp`), built-in `ffi.cdef` bridge, and
+      `luaz_module_desc_t` (`0x4C5A474C` "LZGL" magic, C++20 `static_assert`
+      locked in `omnivault_guard.h`).
+    - Stage-1/1.5 `_install/bin/luaz` (304K): `libdl=0`, `pthread=0`,
+      `libstdc++=0`, static `musl` verified.
+    - Stage-2 `_install/bin/luaz-dynamic` (341K): ONLY binary linking
+      `luaz_dynaloader_posix.c` + `utility_cdef_direct_call.c` (`-ldl
+      -Wl,--export-dynamic`, `RTLD_NOW | RTLD_LOCAL`, `libstdc++=0`).
+      Pure-C89 `memcpy(&fn_ptr, &raw_sym, sizeof(fn_ptr))` signature-class
+      `ffi.C.*` dispatcher for 0-6 scalar/ptr/f64 args (zero `libffi`, zero
+      inline asm). Reverse-order `fini_fn` BEFORE `dlclose()` verified under
+      ASan+UBSan and 2-thread TSan (100/100 runs, 0 races).
+
+  PILLAR D — Tcl-Style In-Process C Command Glue (`utility_cmd_dispatch`)
+    - O(1) interned C89 command registry + 12-rule command script runner
+      (`{...}` verbatim, `"..."` `$var`/`[nested]` substitution, `#` comments,
+      `set`/`if`/`while`/`proc`/`return`, hard recursion cap 64, zero `fork()`,
+      zero `-pthread`, zero `libdl`) — ready for future `omniash` (`sh`).
+
+==============================================================================
+2. COMPLETE FILE MAP (NEW & UPDATED MODULES IN `omnivault/`)
+==============================================================================
+
+[A] Layer 0 Shared Glue, CDEF & Command Modules (in `libarchutils.{a,so}`)
+  - utility_glue_interface.h        : Language-neutral glue status codes, value
+                                      tags, opaque tag contract, LP64 cdef
+                                      structs, `utility_cmd_fn_t` signature.
+  - utility_cc_subset_parser.{h,c}  : Medium C++20 FFI subset parser atop
+                                      `utility_preproc_engine` + `utility_c89_parser`.
+  - utility_glue_spec_parser.{h,c}  : Declarative `.glue` parser + Unified IR
+                                      builder (`[NEG-G03]`/`[NEG-G04]` bans).
+  - utility_glue_emit_cc_guard.{h,c}: C++20 `extern "C" noexcept` shim &
+                                      LP64 `static_assert` header emitter.
+  - utility_glue_emit_perlz.{h,c}   : Strict C89 `perlz_xs_interface.h` emitter.
+  - utility_glue_emit_luaz.{h,c}    : Strict C89 `luaz_stack_interface.h` emitter.
+  - utility_cdef_ffi.{h,c}          : Runtime C89 struct/union/enum/bitfield
+                                      LP64 layout compiler & `memcpy` pack/unpack.
+  - utility_cmd_dispatch.{h,c}      : Tcl-style in-process command table &
+                                      12-rule script runner (depth cap 64).
+  - ccc_glue_entry.c                : Standalone `_install/bin/ccc_glue` CLI.
+
+[B] Stage-2 ONLY Direct-Call FFI (EXCLUDED from `libarchutils`, `libluaz`,
+    `luaz`, `miniperl`, `perlz`, `omnivault` — linked ONLY in `luaz-dynamic`)
+  - utility_cdef_direct_call.{h,c}  : Pure-C89 `dlsym` + `memcpy` function-
+                                      pointer switch for 0-6 arg `ffi.C.*` calls.
+
+[C] `perlz` FFI Bridge & Pure-Perl Extension Builder
+  - perlz_cdef_ffi.{h,c}            : Tier 3 XS bridge exposing `utility_cdef_ffi`
+                                      to `perlz` (`libdl=0`).
+  - lib/perlz/FFI/C89.pm            : Pure-Perl `FFI::C89` wrapper.
+  - lib/perlz/Perlz/ExtBuild.pm     : Pure-Perl `mkmf`-style builder for
+                                      Stage-1 `miniperl`.
+
+[D] Clean-Room `luaz` Micro-Lua VM (Master-Only in `omnivault/` for now)
+  - Makefile.luaz                   : Builds `libluaz.{a,so}`, `luaz`,
+                                      `luaz-dynamic`, `musl-all`, and tests.
+  - luaz_stack_interface.h          : Public C89 virtual-stack API & `LZGL` ABI.
+  - luaz_internal.h                 : Private VM structs & opcode definitions.
+  - luaz_value_core.{h,c}           : 24B LP64 non-mutating tagged values.
+  - luaz_table_store.{h,c}          : Thread-local array+hash tables & metatables.
+  - luaz_source_lexer.{h,c}         : Clean-room Lua lexer atop Layer 0.
+  - luaz_bytecode_compiler.{h,c}    : Compiler -> immutable `const luaz_prog_t`.
+  - luaz_runtime_engine.{h,c}       : Tight `switch` register VM, `pcall` unwind.
+  - luaz_core_libraries.{h,c}       : Base, string, table, math, bit32 libraries.
+  - luaz_cdef_bridge.{h,c}          : Built-in `ffi.cdef` / `ffi.new` / `ffi.C`.
+  - luaz_entry_standalone.c         : Stage-1/1.5 `_install/bin/luaz` CLI.
+  - luaz_dynaloader_posix.{h,c}     : Stage-2 ONLY `RTLD_NOW | RTLD_LOCAL` loader.
+  - luaz_entry_dynamic.c            : Stage-2 ONLY `_install/bin/luaz-dynamic`.
+
+[E] Permanent Regression Suites & ABI Locks
+  - omnivault_guard.h               : Added C++20 `static_assert` locks for
+                                      `utility_glue_interface.h` & `luaz_stack_interface.h`.
+  - ztestsuite/test_omni_ffi_guard.cc : Verified `[SEC-07]` C89 <-> C++20 guard.
+  - ztestsuite/test_ccc_glue.c      : 22/22 Medium C++20 / `.glue` / emitter gates
+                                      (self-creates `_build_verify/ccc_c89_sysinc/`
+                                      shims when missing for standalone `ccc`).
+  - ztestsuite/test_cdef_extbuild.c : 17/17 runtime `ffi.cdef` + `FFI::C89` gates.
+  - ztestsuite/test_cmd_dispatch.c  : 6/6 Tcl-style command glue gates.
+  - ztestsuite/test_luaz_runtime.c  : 8/8 `luaz` VM + `ffi.cdef` gates.
+  - ztestsuite/test_luaz_dynamic.c  : 9/9 Stage-2 `luaz-dynamic` + `ffi.C.*` gates
+                                      (+ `-DLUAZ_DYN_TSAN_MODE` 2-thread TSan).
+  - ztestsuite/test_luaz_tsan.c     : 2-thread 100/100 immutable `luaz_prog_t` TSan.
+
+==============================================================================
+3. PHASE 6 CLOUD ROLLBACK TRIAGE & LOCAL REPAIRS ON `zenith`
+==============================================================================
+Pulling the sprint down to local `zenith` (Debian/Kali WSL2) caught and fixed
+all 6 files impacted by the cloud harness timeout plus downstream export gaps:
+
+  [F1] Makefile.luaz                        : Restored from 0 bytes (added `-lm`,
+                                              `-Wl,--whole-archive` for Stage-2
+                                              `LUAZ_API` export, `musl-all`, tests).
+  [F2] utility_cc_subset_parser.c           : Renamed all 54 `CCC_PP_TOK_*` enum
+                                              tokens to `PP_TOK_*` (`PP_TOK_IDENT`,
+                                              `PP_TOK_PP_NUMBER`, `PP_TOK_PUNCT`).
+  [F3] _build_verify/dogfood/omni_dogfood.glue : Restored from 0 bytes matching
+                                              `omni_dogfood_c.h` & `omni_dogfood_cpp.hpp`.
+  [F4] Makefile.arch-utils                  : Excluded `utility_cdef_direct_call.c`;
+                                              hardened `audit-footprint` boundary
+                                              and `clean-all` footprint cleanup.
+  [F5] Makefile.ccc                         : Excluded `utility_cdef_direct_call.c`
+                                              and `ccc_glue_entry.c`; removed
+                                              `-pthread` from `libarchutils.so`;
+                                              staged `_install/bin/ccc_glue` +
+                                              `test-ccc-glue` & `test-cmd-dispatch`.
+  [F6] Makefile.perlz                       : Excluded `utility_cdef_direct_call.c`;
+                                              removed `-pthread` from `libarchutils.so`;
+                                              staged `_install/bin/miniperl`
+                                              (`-DPERLZ_STAGE_EXTERNAL_MAIN`) +
+                                              `test-cdef-extbuild`.
+
+  Pre-Commit & Downstream Sync Hardening:
+  - `.gitignore`          : Added `_build_verify/` and `arch-utils_footprint_report.txt`
+                            while keeping all `proof_*.txt` files tracked.
+  - `export_>_arch-utils.sh` : Switched to `perlz_*.h`; explicitly skips
+                            `utility_cdef_direct_call.{c,h}`,
+                            `perlz_dynaloader_posix.{c,h}`, and `perlz_entry_*.c`.
+  - `export_>_perlz.sh`   : Excludes `utility_cdef_direct_call.{c,h}`; adds
+                            `ztestsuite/test_cdef_extbuild.c` and recursive
+                            `lib/perlz/` copy (`FFI/`, `Perlz/`, `Text/`,
+                            `Getopt/`, `File/`).
+  - `export_>_ccc.sh`     : Excludes `utility_cdef_direct_call.{c,h}`; exports
+                            `perlz_xs_interface.h` + `luaz_stack_interface.h`
+                            (headers only) and `test_ccc_glue.c` /
+                            `test_cmd_dispatch.c`.
+  - All 5 Makefiles       : Verified `make clean` strips all intermediate
+                            objects/symbols and `make clean-all` purges
+                            `_install/` and reports cleanly for `git push`.
+
+==============================================================================
+4. DUAL-VM DOGFOOD, LINKAGE FIREWALL & ARTIFACT SIZES
+==============================================================================
+Dual-VM C89 + C++20 Dogfood (`_build_verify/dogfood/`):
+  - One `.glue` spec (`omni_dogfood.glue`) generated:
+      * `dogfood_cc_guard.{h,cc}` (C++20 `extern "C" noexcept` + `static_assert`)
+      * `dogfood_perlz.c` (self-parsed via `ccc ccc_c --parse`, 0 errors)
+      * `dogfood_luaz.c`  (self-parsed via `ccc ccc_c --parse`, 0 errors)
+  - Both VMs returned identical results on Layer 0 `utility_diff_unified` (`3`),
+    `Omni::Dog::Engine::compute(20)` (`42`), trapped `std::runtime_error`
+    (`dogfood_std_err`), and trapped `throw 42` (`unknown C++ exception`)
+    with 0 leaks under `ASAN_OPTIONS=detect_leaks=1:halt_on_error=1`.
+  - Throwing C++20 dogfood executables stayed strictly inside `_build_verify/`;
+    ZERO `_install/` C89 libraries or binaries link `libstdc++`.
+
+Verified Staged `_install/` Sizes & Firewall Audit:
+  _install/lib/libarchutils.a   1.7M | libdl=0 | perlz_*=0 | luaz_*=0 | direct_call=0
+  _install/lib/libarchutils.so  1.2M | libdl=0 | pthread NEEDED=0 | libstdc++=0
+  _install/lib/libperlz.a       2.0M | libdl=0 | hidden-visibility PERLZ_API
+  _install/lib/libperlz.so      1.4M | libdl=0 | libstdc++=0 | 0 leaked symbols
+  _install/lib/libluaz.a        198K | libdl=0 | direct_call=0
+  _install/lib/libluaz.so       144K | libdl=0 | pthread NEEDED=0 | libstdc++=0
+  _install/bin/arch-utils       1.1M | libdl=0 | libstdc++=0 | perlz data=192B bss=40B
+  _install/bin/ccc              153K | libdl=0 | libstdc++=0
+  _install/bin/ccc_glue         301K | libdl=0 | libstdc++=0 | static musl verified
+  _install/bin/miniperl         560K | libdl=0 | libstdc++=0 | static musl verified
+  _install/bin/perlz            703K | libdl=0 | libstdc++=0 | static musl verified
+  _install/bin/luaz             304K | libdl=0 | libstdc++=0 | static musl verified
+  _install/bin/luaz-dynamic     341K | libdl=YES (RTLD_LOCAL) | libstdc++=0 | direct_call=YES
+  _install/bin/omnivault        1.6M | libdl=0 | 53 vs 53 columns | applet #61 perlz
+
+==============================================================================
+5. QUICK REPRODUCTION COMMAND REFERENCE (RUN IN `~/omnivault/omnivault/`)
+==============================================================================
+  # Build all 5 Makefiles
+  make -f Makefile.arch-utils all audit-layer0 audit-footprint test-arch-utils-perlz
+  make -f Makefile.ccc all test-ccc-c test-ccc-xs test-ccc-glue test-cmd-dispatch
+  make -f Makefile.perlz all test-perlz-release test-perlz-abi test-cdef-extbuild
+  make -f Makefile.luaz all test-luaz test-luaz-tsan test-luaz-dynamic
+  make all
+
+  # Local static musl verification
+  make -f Makefile.arch-utils musl-all
+  make -f Makefile.luaz musl-all
+  make -f Makefile.perlz musl-all
+  make -f Makefile.perlz test-perlz-musl
+
+  # C++20 ABI guard (compiled WITHOUT -fno-exceptions)
+  g++ -std=c++20 -Wall -Wextra -Werror -O2 -I. \
+      ztestsuite/test_omni_ffi_guard.cc omnivault_guard.cc omnivault_security.cc \
+      _install/lib/libarchutils.a -o _build_verify/test_omni_ffi_guard
+  ./_build_verify/test_omni_ffi_guard
+
+  # Clean tree for commit / push
+  make clean-all
+==============================================================================

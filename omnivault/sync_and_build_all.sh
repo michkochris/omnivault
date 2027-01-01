@@ -12,6 +12,7 @@ BASE_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 ARCH_UTILS_TARGET="${ARCH_UTILS_DIR:-"$BASE_DIR/arch-utils/arch-utils"}"
 CCC_TARGET="${CCC_DIR:-"$BASE_DIR/ccc/ccc"}"
 ECHELON_TARGET="${ECHELON_DIR:-"$BASE_DIR/echelon/echelon"}"
+LUAZ_TARGET="${LUAZ_DIR:-"$BASE_DIR/luaz/luaz"}"
 PACFIEND_TARGET="${PACFIEND_DIR:-"$BASE_DIR/pacfiend/pacfiend"}"
 PERLZ_TARGET="${PERLZ_DIR:-"$BASE_DIR/perlz/perlz"}"
 RUNEPKG_TARGET="${RUNEPKG_DIR:-"$BASE_DIR/runepkg/runepkg"}"
@@ -19,10 +20,11 @@ UTIL_DVF_TARGET="${UTIL_DVF_DIR:-"$BASE_DIR/util_dvf/util_dvf"}"
 
 cd "$SCRIPT_DIR"
 
-echo "==> [1/8] Running all 7 plug-in export scripts from Omnivault..."
+echo "==> [1/9] Running all 8 plug-in export scripts from Omnivault..."
 bash './export_>_arch-utils.sh' --force
 bash './export_>_ccc.sh' --force
 bash './export_>_echelon.sh' --force
+bash './export_>_luaz.sh' --force
 bash './export_>_pacfiend.sh' --force
 bash './export_>_perlz.sh' --force
 bash './export_>_runepkg.sh' --force
@@ -65,9 +67,17 @@ cd "$RUNEPKG_TARGET"
 make clean-all
 make -j4 all
 
-echo "==> [8/8] Building util_dvf ($UTIL_DVF_TARGET)..."
+echo "==> [8/9] Building util_dvf ($UTIL_DVF_TARGET)..."
 cd "$UTIL_DVF_TARGET"
 make clean-all
+make -j4 all
+
+echo "==> [9/9] Building & verifying luaz ($LUAZ_TARGET)..."
+cd "$LUAZ_TARGET"
+make clean-all
+make -j4 all
+make audit-layer0 test-luaz test-luaz-tsan
+make musl-all
 make -j4 all
 
 echo "==> ALL REPOSITORIES SUCCESSFULLY SYNCHRONIZED, EXPORTED, AND STAGED IN _install/!"

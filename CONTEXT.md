@@ -1,38 +1,44 @@
 # CONTEXT.md — Live Workspace State & Active Sprint Contract
 
-> **File Separation Rule:** Static engineering standards, GPLv3 clean-room policy, ANSI C89 / C++20 FFI discipline, and repo topology live in [AGENTS.md](./AGENTS.md) and [GEMINI.md](./GEMINI.md). This file (`CONTEXT.md`) tracks **only** the verified baseline state, active sprint authority files, exact on-disk path reconciliation, locked invariants, and post-sprint refresh rules.
-> **Master Source Tree:** All shared code lives flat inside `~/omnivault/omnivault/` and exports downstream via `./export_>_<repo>.sh` / `./sync_and_build_all.sh`.
+> **File Separation Rule:** Static engineering standards, GPLv3 clean-room policy, ANSI C89 / C++20 FFI discipline, and repo topology live in [AGENTS.md](./AGENTS.md) and [GEMINI.md](./GEMINI.md). This file (`CONTEXT.md`) tracks **only** the verified baseline state, active sprint status, locked invariants, and prioritized next steps.
+> **Master Source Tree:** All shared code lives flat inside `~/omnivault/omnivault/` and exports downstream via `'./export_>_<repo>.sh'` (always single-quote the `>` metacharacter in shell) or `./sync_and_build_all.sh`.
 
 ---
 
 <current_state>
-## 1. Verified Baseline State (Locked — 57/57 Upgrade Gates Green — Do Not Regress)
+## 1. Verified Baseline State (Locked — 157/157 Gates Green — Do Not Regress)
 
-- **Layer 0 `arch-utils` (Gen 2 + Gen 2b + `ccc_pp` / `ccc_c` / `ccc_xs`):**
-  - Pure ANSI C89 foundation (`libarchutils.a` 1.5M / `libarchutils.so` 944K / `arch-utils` 980K), 0 external libs, **0 `perlz_*` symbols**, **0 `libdl`**, and **0 `pthread` `DT_NEEDED`** (including when `ARCH_UTILS_EMBED_PERLZ` is enabled).
-  - Locked Gen 2 / Gen 2b primitives in `omnivault/`: `utility_arena`, `utility_slice`, `utility_lexer` (72B LP64 token ABI), `utility_expression` (24B LP64 result ABI), `utility_regex` (280B LP64 match ABI, Pike VM, 1M step cap), `utility_diff`, `utility_interner`, `utility_symbol_table`, `utility_diagnostic`, `utility_scanner`.
-  - Clean-room ANSI C89 compiler toolchain modules (33/33 PASS in `omnivault/proof_ccc_pp_c89_xs.txt`):
-    - **`ccc_pp`:** `utility_preproc_scanner.{h,c}`, `utility_preproc_macros.{h,c}`, `utility_preproc_engine.{h,c}` (`[PP-01]`..`[PP-10]`, Prosser blue-painting, `#`/`##`, `#if`, `#include` cycle cap 64, `#line`, macro bomb token cap).
-    - **`ccc_c`:** `utility_c89_tokens.{h,c}`, `utility_c89_types.{h,c}`, `utility_c89_parser.{h,c}` (`[C89-01]`..`[C89-09]`, typedef lexer hack, spiral declarators, strict C89 block rule, LP64 `sizeof`/`offsetof` parity, ICE folding, self-parse via `_build_verify/ccc_c89_sysinc/`).
-    - **`ccc_xs`:** `utility_xs_typemap.{h,c}`, `utility_xs_parser.{h,c}`, `utility_xs_emitter.{h,c}` (`[XS-01]`..`[XS-06]`, `[NEG-01]`..`[NEG-04]`, declarative typemaps, `--static-symbol`, strict Perl 5 XS ban guardrails).
+- **Layer 0 `arch-utils` (Gen 2 + Gen 2b + Full `ccc_c` Backend + Glue/CDEF/Bridge/Cmd):**
+  - Pure ANSI C89 foundation (`_install/lib/libarchutils.a` 1.8M / `libarchutils.so` 1.2M / `arch-utils` 1.1M), 0 external libs, **0 `perlz_*`**, **0 `luaz_*`**, **0 `utility_cdef_direct_call`** in `libarchutils.{a,so}`, **0 `libdl`**, **0 `libstdc++`**, and **0 `pthread` `DT_NEEDED`** on `libarchutils.so` (`audit-layer0` & `audit-footprint` green).
+  - Locked Gen 2 / Gen 2b primitives: `utility_arena`, `utility_slice`, `utility_lexer` (72B LP64), `utility_expression` (24B LP64), `utility_regex` (280B LP64 Pike VM, 1M step cap), `utility_diff`, `utility_interner`, `utility_symbol_table`, `utility_diagnostic`, `utility_scanner`.
+  - Clean-room ANSI C89 compiler stack (frontend 33/33 + backend/glue-link 20/20 PASS in `omnivault/proof_full_ccc_c_backend.txt`):
+    - Frontend: `utility_preproc_{scanner,macros,engine}.{h,c}`, `utility_c89_{tokens,types,parser}.{h,c}`, `utility_xs_{typemap,parser,emitter}.{h,c}`.
+    - Native x86-64 Backend & Cross-VM Bridge: `utility_ccc_ir.{h,c}` (`sizeof(ccc_ir_inst_t)==64`), `utility_ccc_elf64_writer.{h,c}` (`.text`/`.rodata`/`.data`/`.bss`/`.rela.text`/`.rela.data` `R_X86_64_64` + empty `SHT_PROGBITS` `.note.GNU-stack` NX lock), `utility_ccc_codegen_x64.{h,c}` (SysV AMD64 LP64 6 int regs + SSE2 `xmm0..7` + 16-byte stack alignment + PIE/musl safe), `utility_glue_bridge.{h,c}` (`sizeof(utility_bridge_slot_t)==48`, binary-safe embedded-NUL slice + 64-bit tagged opaque transfer).
+    - CLI drivers: `_install/bin/ccc` (346K, `ccc ccc_c --emit-ir` & `-c <in.c> -o <out.o>`), `_install/bin/ccc_glue` (375K, `--compile-ccc`, `--compile-perlz-obj`, `--compile-luaz-obj`, `libdl=0`, `pthread=0`, `libstdc++=0`, static `musl` verified).
+    - Stage-2 ONLY pure-C89 direct call dispatcher: `utility_cdef_direct_call.{h,c}` (strictly isolated to `_install/bin/luaz-dynamic`; `memcpy` function-pointer dispatch, zero `libffi`, zero inline asm).
   - `utility_tls13.c` and `utility_tls13.h`: **STRICTLY UNTOUCHED** (SHA-256 verified against `_build_verify/tls13_baseline.sha256`).
-  - `Makefile.arch-utils` `audit-layer0`, `audit-footprint` (`192B` data + `40B` bss across embedded `perlz`, 0 duplicated tables >=256B), and `test-arch-utils-perlz` all green.
 - **Layer 1 `omnivault`:**
-  - 62 registered applets (exact **53 vs 53** symmetrical two-column build in `omni_build_columns.sh`, `_install/bin/omnivault` 1.4M, zero `libdl`), built-in `arch-utils` & `perlz` (applet #61) dispatch.
-  - C++20 FFI ABI lock (`omnivault_guard.{h,cc}` / `test_omni_ffi_guard.cc` PASS) covering Layer 0, `perlz_api_abi.h`, and Tier 3 `perlz_xs_interface.h` (`perlz_xs_fn_t` = 24B LP64, `perlz_xs_module_desc_t` = 56B LP64).
-- **Unified `perlz` Core & 3-Stage XS (24/24 PASS in `omnivault/proof_perlz_miniperl_xs.txt`):**
-  - Single canonical multi-threaded micro-Perl core (`libperlz.a` 1.8M / `libperlz.so` 1.2M, hidden-visibility `PERLZ_API`, 68/68 `test-perlz-release` + C89/C++20 ABI litmus triple-green `-O2`/ASan/TSan, zero `libdl`).
-  - New unified modules: `perlz_xs_interface.h`, `perlz_xs_registry.{h,c}`, `perlz_core_builtins.{h,c}`, `perlz_dynaloader_posix.{h,c}` (Stage-2 ONLY), `perlz_entry_miniperl.c`, `perlz_entry_staticxs.c`, `perlz_entry_fullperl.c`.
-  - Pure-Perl clean-room stdlib under `omnivault/lib/perlz/`: `strict.pm`, `warnings.pm`, `Exporter.pm`, `Carp.pm`, `DynaLoader.pm`, `Text/ParseWords.pm`, `Getopt/Long.pm`, `File/Find.pm`.
-  - **Stage-1 `miniperl`** (523K `-O3`, 1.5M static fallback, zero `libdl`): `[MP-01]`..`[MP-07]` PASS (`-O3`, `gcc -static`, `ASan+UBSan`).
-  - **Stage-1.5 `perlz-static-xs`** (528K `-O3`, 1.5M static fallback, zero `libdl`): `[XS15-01]`..`[XS15-04]` PASS (`FastMath.xs` + `SliceCodec.xs`, 2-thread TSan 100/100 runs, 0 races).
-  - **Stage-2 Full `perlz` + `DynaLoader`** (544K `-O3`, `-Wl,--export-dynamic -ldl`, `RTLD_NOW | RTLD_LOCAL` ONLY): `[DL-01]`..`[DL-04]`, `[THR-01]` (2-thread TSan 100/100 runs, 0 races), `[NEG-05]`..`[NEG-09]` PASS.
-  - **Static Toolchain Note:** Static gates verified with `gcc -static` (`PASS (GCC_STATIC_FALLBACK; MUSL_PENDING_LOCAL)`) as `musl-gcc` is absent in this cloud container; re-run `make musl-all` locally on Debian/Kali with `musl-tools` installed for final static `musl` confirmation.
-- **Combined Proof & Walkthrough Artifacts (Plain Text, Zero JSON):**
-  - `omnivault/proof_ccc_pp_c89_xs.txt` (33/33 PASS)
-  - `omnivault/proof_perlz_miniperl_xs.txt` (24/24 PASS)
-  - `omnivault/proof_upgrade_summary.txt` (57/57 PASS, `OVERALL: PASS`)
-  - `omnivault/omnivault-arch-utils-ccc_pp-ccc_c-ccc_xs-perlz-walkthrough.txt` (full architecture, file map, locks, & verification command reference)
+  - 62 registered applets (exact **58 vs 58** symmetrical two-column build in `omni_build_columns.sh`, `_install/bin/omnivault` 1.7M, `_install/lib/libomnivault.so` 1.8M, zero `libdl`), built-in `arch-utils`, `ccc` (with native `ccc_c -c`/`--emit-ir`), & `perlz` (applet #61) dispatch.
+  - C++20 FFI ABI lock (`omnivault_guard.{h,cc}` / `ztestsuite/test_omni_ffi_guard.cc` `[SEC-07]` PASS, compiled WITHOUT `-fno-exceptions`) covering Layer 0, `perlz_api_abi.h`, `perlz_xs_interface.h`, `utility_glue_interface.h`, `luaz_stack_interface.h`, `utility_ccc_ir.h`, and `utility_glue_bridge.h`.
+- **Full `perlz` Core, 8 Pure-Perl Stdlib Modules, 3-Stage XS, `FFI::C89` & `Perlz::ExtBuild` (`[FPERLZ-01..08]` PASS):**
+  - `libperlz.a` (2.1M) / `libperlz.so` (1.4M, hidden-visibility `PERLZ_API` only, 0 `libdl`, 0 `libstdc++`, 0 `getenv`).
+  - Symmetrical binaries: `_install/bin/miniperl` (560K, Stage-1, `libdl=0`), `_install/bin/perlz` (703K, Stage-1/1.5 static-ready, `libdl=0`), `_install/bin/perlz-dynamic` (728K, Stage-2 ONLY, `-DPERLZ_ENABLE_DYNALOADER=1 -ldl -Wl,--export-dynamic`, `libstdc++=0`).
+  - Pure-Perl stdlib under `lib/perlz/`: `strict`, `warnings`, `Exporter`, `Carp`, `Text::ParseWords`, `Getopt::Long`, `File::Find`, `FFI::C89`, `Perlz::ExtBuild`, plus Phase 5 additions `File::Spec`, `File::Basename`, `File::Path`, `File::Copy`, `Cwd`, `List::Util`, `Scalar::Util`, `Data::Dumper`.
+  - Sanitizer & ABI matrix: `test-perlz-release` 68/68, `test-perlz-asan` 68/68, `test-perlz-tsan` 68/68, `test-perlz-abi` (C89 + C++20 RAII), `test-cdef-extbuild` 17/17, `test-perlz-full` 6/6, and `test-perlz-musl` ALL PASS.
+- **Full Clean-Room `luaz` Micro-Lua VM & Stage-2 `luaz-dynamic` (`[FLUAZ-01..08]` PASS):**
+  - Modules: `luaz_stack_interface.h`, `luaz_internal.h`, `luaz_value_core.{h,c}`, `luaz_table_store.{h,c}`, `luaz_source_lexer.{h,c}`, `luaz_bytecode_compiler.{h,c}`, `luaz_runtime_engine.{h,c}`, `luaz_core_libraries.{h,c}` (sandboxed `os` & binary-safe `io`), `luaz_coroutine_engine.{h,c}` (zero-`longjmp` cooperative coroutines with deterministic abandoned-coroutine teardown), `luaz_module_loader.{h,c}` (`require()` + `package.loaded`, explicit search paths ONLY, never implicit `.`), `luaz_cdef_bridge.{h,c}`, `luaz.hpp` (header-only C++20 RAII wrapper + `examples/embed_luaz_cc.cc`), `luaz_entry_standalone.c` (`-I`, `--no-env`, `--no-io`, `LUAZ_PATH`), `luaz_dynaloader_posix.{h,c}` (Stage-2 ONLY), `luaz_entry_dynamic.c` (Stage-2 ONLY).
+  - Staged artifacts: `_install/lib/libluaz.a` (228K, 0 `getenv`, 0 `libdl`, 0 `libstdc++`), `_install/lib/libluaz.so` (161K), `_install/bin/luaz` (321K, Stage-1/1.5, `libdl=0`, `pthread=0`, `libstdc++=0`), `_install/bin/luaz-dynamic` (362K, Stage-2 ONLY, `-ldl -Wl,--export-dynamic`, `RTLD_NOW | RTLD_LOCAL`, `libstdc++=0`).
+  - Verification: `test-luaz` 8/8, `test-luaz-dynamic` 9/9, `test-luaz-full` 3/3 (`-O3` + ASan+UBSan `detect_leaks=1` 0 leaks), `test-luaz-abi` (`g++ -std=c++20`), and `test-luaz-tsan` 100/100 (0 races) ALL PASS.
+- **Permanent `ztestsuite/` Regression Targets:**
+  - `Makefile.ccc`: `test-ccc-ir`, `test-ccc-x64`, `test-ccc-glink`, `test-ccc-glue`, `test-cmd-dispatch`.
+  - `Makefile.perlz`: `test-perlz-full`, `test-cdef-extbuild`, `test-perlz-release`, `test-perlz-asan`, `test-perlz-tsan`, `test-perlz-abi`, `test-perlz-musl`.
+  - `Makefile.luaz`: `test-luaz`, `test-luaz-dynamic`, `test-luaz-full`, `test-luaz-abi`, `test-luaz-tsan`.
+- **Local Static `musl` Status:** `PASS (MUSL_STATIC_VERIFIED_LOCAL)` via `/usr/bin/musl-gcc` across `Makefile.arch-utils`, `Makefile.ccc`, `Makefile.luaz`, and `Makefile.perlz` (`test-perlz-musl` PASS).
+- **Plain-Text Proof Logs (Zero JSON):**
+  - `omnivault/proof_full_ccc_c_backend.txt` (20/20 PASS)
+  - `omnivault/proof_full_luaz_perlz.txt` (16/16 PASS)
+  - `omnivault/proof_full_stack_summary.txt` (157/157 Combined PASS, `OVERALL: PASS`)
+  - `omnivault/proof_glue_upgrade_summary.txt` (121/121 Baseline PASS)
 </current_state>
 
 ---
@@ -40,8 +46,8 @@
 <active_sprint>
 ## 2. Active Sprint
 
-**IDLE — Awaiting next sprint specification.**
-(Phases 0–6 of the Layer 0 `ccc_pp`/`ccc_c`/`ccc_xs` + `perlz` Stage-1/1.5/2 upgrade sprint completed with 57/57 gates passing in `omnivault/proof_upgrade_summary.txt`.)
+**IDLE — Awaiting next sprint specification (or user sign-off to run `make export-all` / `./sync_and_build_all.sh` across all 9 repos).**
+(Phases 0–6 of the Full `ccc_c` x86-64 ELF64 Backend, Full Glue-Lang-Link, Full `luaz`, and Full `perlz` sprint completed in `omnivault` with 157/157 combined gates passing in `omnivault/proof_full_stack_summary.txt`.)
 </active_sprint>
 
 ---
@@ -49,40 +55,31 @@
 <safety_and_gates>
 ## 3. Hard Linkage & Proof Invariants
 
-| Artifact | `libdl` Allowed? | `-pthread` Allowed? |
-| :--- | :--- | :--- |
-| `libarchutils.a` / `libarchutils.so` | **NO** | **NO** |
-| `libperlz.a` / `libperlz.so` | **NO** | Runtime worker threads only |
-| `miniperl` (Stage 1) | **NO** | **NO** (single-thread build) |
-| `perlz-static-xs` (Stage 1.5) | **NO** | 2-thread TSan test harness only |
-| `arch-utils` / `omnivault` (applet #61) | **NO** | Embedded `perlz` objects only |
-| `perlz` (Stage 2 binary ONLY) | **YES** (`RTLD_NOW \| RTLD_LOCAL` + `-Wl,--export-dynamic`) | 2-thread TSan test harness only |
+| Artifact | `libdl` Allowed? | `-pthread` Allowed? | `libstdc++` Allowed? |
+| :--- | :--- | :--- | :--- |
+| `libarchutils.a` / `libarchutils.so` | **NO** | **NO** (0 `DT_NEEDED` enforced by `audit-footprint`) | **NO** |
+| `ccc`, `ccc_glue` | **NO** | **NO** | **NO** |
+| `libluaz.a` / `libluaz.so` / `luaz` (Stage 1/1.5) | **NO** | **NO** (2-thread TSan harness only) | **NO** |
+| `libperlz.a` / `libperlz.so` | **NO** | Runtime worker threads only | **NO** |
+| `miniperl` (Stage 1) / `perlz` (Stage 1/1.5) | **NO** | Worker/TSan harness only | **NO** |
+| `arch-utils` (embedded `perlz`) | **NO** | Strictly scoped to `%.aupz.o` & final binary; NEVER in `libarchutils.{a,so}` | **NO** |
+| `omnivault` (58 vs 58, applet #61) | **NO** | Strictly scoped to final binary | YES (10 C++20 `omnivault_*.cc` modules) |
+| `perlz-dynamic` & `luaz-dynamic` (Stage 2 ONLY) | **YES** (`RTLD_NOW \| RTLD_LOCAL` + `-Wl,--export-dynamic`) | 2-thread TSan test harness only | **NO** |
 
-- **Authoritative Guardrails:** `omnivault/perl5_pitfalls.txt`, `AGENTS.md` Sections 3–4, and `Makefile.arch-utils` (`audit-layer0`, `audit-footprint`).
-- **Temporary Verification Workspace:** `omnivault/_build_verify/` (leave top-level repo root spotless; never run `git push`).
+- **Stage-2 Firewalls:** `utility_cdef_direct_call.o` is isolated strictly to `_install/bin/luaz-dynamic`; `perlz_dynaloader_posix.o` (`-DPERLZ_ENABLE_DYNALOADER=1`) is isolated strictly to `_install/bin/perlz-dynamic`.
+- **Shell Safety Note:** Always single-quote `'./export_>_<repo>.sh'` (because `>` is a shell redirection operator) or run `./sync_and_build_all.sh` when ready to propagate downstream.
+- **Temporary Verification Workspace:** `omnivault/_build_verify/` (ephemeral `.o`/`.so` fixtures, C++20 dogfood executables, and C89 sysinc shims; never run `git push` automatically).
 </safety_and_gates>
 
 ---
 
 <possible_next_steps>
-## 4. Possible Things To Do Next (Prioritized Roadmap Options)
+## 4. Prioritized Next Steps
 
-Pick any of these tracks for the next sprint:
-
-1. **Local Static `musl` Finalization & 8-Repo Downstream Export Sync:**
-   - On Debian/Kali host with `musl-tools`, run `make -f Makefile.arch-utils musl-all`, `make -f Makefile.perlz musl-all test-perlz-musl`, and replace the `GCC_STATIC_FALLBACK; MUSL_PENDING_LOCAL` proof tag with live static `musl` confirmation.
-   - Update `export_>_arch-utils.sh`, `export_>_perlz.sh`, and `export_>_ccc.sh` to copy the new `utility_preproc_*`, `utility_c89_*`, `utility_xs_*`, `perlz_xs_*`, `perlz_core_builtins.*`, `perlz_dynaloader_posix.*`, `perlz_entry_*`, and `lib/perlz/*.pm` files downstream, then run `./sync_and_build_all.sh` (all 8/8 repos green).
-2. **First-Class Makefile & CLI Wiring (`Makefile.ccc` & `Makefile.perlz`):**
-   - Promote the verified `_build_verify/` CLI drivers into first-class staged binaries under `_install/bin/`: `ccc_pp` (`ccc_c -E`), `ccc_c`, `ccc_xs` in `Makefile.ccc`, and `miniperl`, `perlz-static-xs`, and Stage-2 `perlz` (with `lib/perlz/` install rules) in `Makefile.perlz`.
-   - Migrate the Phase 1–6 verification tests from `_build_verify/` into `ztestsuite/` with `make test-*` targets so every future sprint runs them automatically.
-3. **`ccc` IR, Codegen & Remaining Language Frontends:**
-   - Build `ccc_ir` (arena-allocated 3-address / SSA-friendly IR + constant folding / DCE / copy-prop passes) fed directly from `utility_c89_parser`.
-   - Build `ccc_codegen` + `ccc-archgate` targeting SysV AMD64 (`.s` / ELF64 `.o` first, then `aarch64` / `riscv64`), and wire full lowering for `ccc_cc`, `ccc_java`, `ccc_fortran`, `ccc_go`, `ccc_rust`, `ccc_zig`, `ccc_ada`, and `ccc_cobol`.
-4. **`omniash` (`sh`) — Pure ANSI C89 POSIX Shell:**
-   - Implement clean-room POSIX shell on Layer 0 (`utility_arena`, `utility_slice`, `utility_scanner`, `utility_lexer`) wired into `arch-utils` behind `#ifdef ARCH_UTILS_EMBED_OMNIASH` (single-threaded `fork`/`exec`/`pipe`, zero `-pthread`, `OMNIASH_EMBED_OBJS` audited in `Makefile.arch-utils`, `volatile sig_atomic_t` signal handlers only).
-5. **Expand Clean-Room `perlz` Stdlib & Tier 3 XS Ecosystem:**
-   - Add pure-Perl modules commonly required by GNU/Linux build systems (`File::Spec`, `File::Basename`, `File::Path`, `File::Copy`, `Cwd`, `List::Util`, `Scalar::Util`, `Data::Dumper`) under `omnivault/lib/perlz/`.
-   - Wrap existing Layer 0 engines (TLS 1.3 read-only client, Zstd/XZ/Deflate, Keccak/SHA-256, tri-pkg version compare) as clean-room Tier 3 XS modules generated by `ccc_xs` so both Stage-1.5 static and Stage-2 dynamic `perlz` scripts can call them cleanly.
-6. **README & Documentation Sync:**
-   - Update `README.md`, `CARCH_UTILS_README.md`, `CPERLZ_README.md`, `CCC_README.md`, `docs/ABI.md`, and `docs/API.md` with the new `ccc_pp`/`ccc_c`/`ccc_xs` toolchain, Tier 3 `perlz_xs_interface.h` ABI, and Stage-1/1.5/2 `perlz` usage examples.
+1. **Downstream Export & 9-Repo Sync (`make export-all` & `./sync_and_build_all.sh`):**
+   - Review `git status` in `~/omnivault`, update any new filenames in `'./export_>_*.sh'` (`luaz.hpp`, `examples/embed_luaz_cc.cc`, new `test_*.c`), commit the 157/157 `omnivault` checkpoint, then run `./sync_and_build_all.sh` across all 9 repos (`omnivault`, `arch-utils`, `perlz`, `luaz`, `ccc`, `echelon`, `runepkg`, `pacfiend`, `util_dvf`).
+2. **`omniash` (`sh`) — Pure ANSI C89 POSIX Shell:**
+   - Build clean-room POSIX `sh` atop Layer 0 (`utility_cmd_dispatch`, `utility_lexer`, `utility_scanner`, `utility_arena`) behind `#ifdef ARCH_UTILS_EMBED_OMNIASH`.
+3. **Additional `ccc_codegen` Targets (`aarch64` / `riscv64`):**
+   - Extend `utility_ccc_ir` + `utility_ccc_elf64_writer` with `aarch64` and `riscv64` ELF64 emitters.
 </possible_next_steps>

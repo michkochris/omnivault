@@ -35,9 +35,14 @@ l0_count=0
 for src in "$SCRIPT_DIR"/utility_*.c "$SCRIPT_DIR"/utility_*.h \
            "$SCRIPT_DIR"/arch_utils_main.c \
            "$SCRIPT_DIR"/omnivault_m4.c "$SCRIPT_DIR"/omnivault_m4.h \
+           "$SCRIPT_DIR"/perlz_xs_interface.h "$SCRIPT_DIR"/luaz_stack_interface.h \
            "$SCRIPT_DIR"/arch-utils-config "$SCRIPT_DIR"/omnivault.h; do
     if [ -f "$src" ]; then
         filename="$(basename "$src")"
+        case "$filename" in
+            utility_cdef_direct_call.c|utility_cdef_direct_call.h)
+                continue ;;
+        esac
         cp -f "$src" "$TARGET_DIR/$filename"
         l0_count=$((l0_count + 1))
     fi
@@ -68,7 +73,9 @@ for src in "$SCRIPT_DIR"/ztestsuite/test_layer0.c \
            "$SCRIPT_DIR"/ztestsuite/massive_test.rs \
            "$SCRIPT_DIR"/ztestsuite/massive_test.zig \
            "$SCRIPT_DIR"/ztestsuite/massive_test.adb \
-           "$SCRIPT_DIR"/ztestsuite/massive_test.cob "$SCRIPT_DIR"/ztestsuite/massive_test.xs; do
+           "$SCRIPT_DIR"/ztestsuite/massive_test.cob "$SCRIPT_DIR"/ztestsuite/massive_test.xs \
+           "$SCRIPT_DIR"/ztestsuite/test_ccc_glue.c \
+           "$SCRIPT_DIR"/ztestsuite/test_cmd_dispatch.c; do
     if [ -f "$src" ]; then
         filename="$(basename "$src")"
         cp -f "$src" "$TARGET_DIR/ztestsuite/$filename"

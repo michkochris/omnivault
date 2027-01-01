@@ -88,8 +88,9 @@ INC_DIR     = $(INSTALL_DIR)/include
 TEST_DIR   ?= ztestsuite
 
 # Pure ANSI C89 Layer 0 canonical source inventory (mutual-exclusion TLS driver toggle)
+# Strictly exclude entrypoints, Stage-2 direct-call FFI, DynaLoader, and VM cores
 TLS_EXCLUDE = $(if $(filter 1,$(TLS_HYBRID)),utility_tls13.c,utility_tls13_hybrid.c)
-C_SOURCES   = $(filter-out arch_utils_main.c utility_md5sums.c $(TLS_EXCLUDE), $(sort $(notdir $(wildcard utility_*.c))))
+C_SOURCES   = $(filter-out arch_utils_main.c utility_md5sums.c utility_cdef_direct_call.c $(TLS_EXCLUDE), $(sort $(notdir $(wildcard utility_*.c))))
 
 STD_OBJS  = $(C_SOURCES:.c=.l0.o)
 PIC_OBJS  = $(C_SOURCES:.c=.l0pic.o)
@@ -206,12 +207,12 @@ audit-footprint: $(TARGET_BIN) $(TARGET_A) $(TARGET_SO)
 	                 if (!found) print "  PASS: zero duplicated tables (>=256B)" }'; \
 	  echo ""; \
 	  echo "[6] Layer 0 Boundary Check:"; \
-	  a_leaks=$$(nm -g --defined-only $(TARGET_A) | grep -c ' perlz_' || true); \
-	  so_leaks=$$(nm -g --defined-only $(TARGET_SO) | grep -c ' perlz_' || true); \
-	  pt_leaks=$$(readelf -d $(TARGET_SO) | grep -c 'pthread' || true); \
-	  echo "  libarchutils.a  perlz_* symbols : $$a_leaks"; \
-	  echo "  libarchutils.so perlz_* symbols : $$so_leaks"; \
-	  echo "  libarchutils.so pthread NEEDED  : $$pt_leaks"; \
+	  a_leaks=$$(nm -g --defined-only $(TARGET_A) | grep -cE ' (perlz_|luaz_|utility_cdef_direct_call)' || true); \
+	  so_leaks=$$(nm -g --defined-only $(TARGET_SO) | grep -cE ' (perlz_|luaz_|utility_cdef_direct_call)' || true); \
+	  pt_leaks=$$(readelf -d $(TARGET_SO) | grep -cE 'pthread|libdl|libstdc\+\+' || true); \
+	  echo "  libarchutils.a  VM/Stage-2 leaks  : $$a_leaks"; \
+	  echo "  libarchutils.so VM/Stage-2 leaks  : $$so_leaks"; \
+	  echo "  libarchutils.so forbidden NEEDED  : $$pt_leaks"; \
 	} > $(FOOTPRINT_REPORT)
 	@cat $(FOOTPRINT_REPORT)
 	@tot_db=$$(size $(TARGET_BIN) | awk 'NR==2 { print $$2 + $$3 }'); \
@@ -226,9 +227,9 @@ audit-footprint: $(TARGET_BIN) $(TARGET_A) $(TARGET_SO)
 	     exit 1; \
 	   fi; \
 	 done
-	@test $$(nm -g --defined-only $(TARGET_A) | grep -c ' perlz_' || true) -eq 0
-	@test $$(nm -g --defined-only $(TARGET_SO) | grep -c ' perlz_' || true) -eq 0
-	@test $$(readelf -d $(TARGET_SO) | grep -c 'pthread' || true) -eq 0
+	@test $$(nm -g --defined-only $(TARGET_A) | grep -cE ' (perlz_|luaz_|utility_cdef_direct_call)' || true) -eq 0
+	@test $$(nm -g --defined-only $(TARGET_SO) | grep -cE ' (perlz_|luaz_|utility_cdef_direct_call)' || true) -eq 0
+	@test $$(readelf -d $(TARGET_SO) | grep -cE 'pthread|libdl|libstdc\+\+' || true) -eq 0
 	@printf "$(C_GREEN)$(C_BOLD)==> [PASS] audit-footprint green.$(C_RESET)\n"
 
 test-layer0: $(TEST_DIR)/test_layer0.c $(TARGET_A)
@@ -436,8 +437,8 @@ clean:
 	       arch-utils test_layer0 test_phase1_gen2 test_phase2_gen2 test_phase3_gen2 test_phase4a_gen2 test_phase4b_gen2 test_utility_resolver test_layer0_lockdown test_utility_psychic test_tls13_hybrid test_rpm_v6 test_layer0_security test_pkg_vercmp_ux libarchutils.a libarchutils.so *.exe
 
 clean-all: clean
-	@printf "$(C_RED)==> [Arch-Utils] Deep cleaning $(INSTALL_DIR)/ and legacy staging dirs...$(C_RESET)\n"
-	@rm -rf $(INSTALL_DIR) _build_stage_* *.log *.profdata *.profraw
+	@printf "$(C_RED)==> [Arch-Utils] Deep cleaning $(INSTALL_DIR)/, footprint reports, and legacy staging dirs...$(C_RESET)\n"
+	@rm -rf $(INSTALL_DIR) _build_stage_* $(FOOTPRINT_REPORT) *.log *.profdata *.profraw
 
 install: all
 	@mkdir -p $(DESTDIR)$(PREFIX)/bin $(DESTDIR)$(PREFIX)/lib $(DESTDIR)$(PREFIX)/include/archutils $(DESTDIR)$(ETCDIR)/arch-utils

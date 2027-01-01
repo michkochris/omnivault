@@ -1,0 +1,24 @@
+# proof_full_ccc_c_backend.txt — Plain-Text Proof Ledger (ZERO JSON)
+# Phases 1-3: ccc_ir (6) + ccc_codegen x86-64 ELF64 (8) + Full Glue-Lang-Link (6) = 20/20 PASS
+PASS [IR-01] Lower C89 functions, arithmetic, locals, control flow, and calls to 3-address IR
+PASS [IR-02] Arena-backed IR with static aggregate & pointer constant initializers forced into .data
+PASS [IR-03] Constant folding, copy propagation, and dead-code elimination (opt_folded/copyprop/dce)
+PASS [IR-04] Deterministic plain-text IR dump via ccc_ir_dump_text and ccc ccc_c --emit-ir
+PASS [IR-05] LP64 ABI lock sizeof(ccc_ir_inst_t)==64 verified via C++20 static_assert
+PASS [IR-06] test_ccc_ir 6/6 PASS under -O3 and ASan+UBSan (detect_leaks=1, 0 leaks)
+PASS [X64-01] Clean-room ELF64 .o writer emits .text, .rodata, .data, .bss, .rela.text, .rela.data, .symtab
+PASS [X64-02] Always emits empty SHT_PROGBITS .note.GNU-stack (sh_flags=0) for strict NX stacks
+PASS [X64-03] SysV AMD64 LP64 6 int regs (rdi..r9), stack args, SSE2 xmm0..7 doubles, 16-byte call align
+PASS [X64-04] Pointer-bearing descriptors placed in .data with R_X86_64_64 relocations (Debian/Kali PIE-safe)
+PASS [X64-05] Host PIE gcc links & executes ccc_c-emitted .o natively (X64_NATIVE_OK)
+PASS [X64-06] Local /usr/bin/musl-gcc -static links & executes ccc_c-emitted .o natively (X64_NATIVE_OK)
+PASS [X64-07] ccc ccc_c -c <in.c> -o <out.o> CLI driver verified with readelf .note.GNU-stack check
+PASS [X64-08] test_ccc_codegen_x64 PASS under -O3 and ASan+UBSan (detect_leaks=1, 0 leaks)
+PASS [GLINK-01] ccc_glue --compile-perlz-obj emitted native perlz ELF64 .o (NX + .rela.data R_X86_64_64)
+PASS [GLINK-02] ccc_glue --compile-luaz-obj emitted native luaz ELF64 .o (NX + .rela.data R_X86_64_64)
+PASS [GLINK-03] ccc_c-compiled utility_diff .o bindings returned identical count=3 in BOTH perlz & luaz
+PASS [GLINK-04] utility_glue_bridge binary-safe embedded-NUL slice + 64-bit opaque tag & mismatch reject
+PASS [GLINK-05] musl-gcc -static linked & executed ccc_c-compiled gdiff_luaz.o (MUSL_GLINK:3)
+PASS [GLINK-06] test_ccc_glue_link 5/5 PASS under -O3 and ASan+UBSan (detect_leaks=1, 0 leaks)
+TOTAL: 20/20 PASS
+OVERALL: PASS

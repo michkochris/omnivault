@@ -79,6 +79,11 @@ left_sources=(
     "perlz_parser.c:0"
     "perlz_virtual_machine.c:0"
     "perlz_xs_registry.c:0"
+    "utility_preproc_scanner.c:0"
+    "utility_preproc_macros.c:0"
+    "utility_preproc_engine.c:0"
+    "utility_c89_tokens.c:0"
+    "utility_c89_types.c:0"
 )
 
 right_sources=(
@@ -118,6 +123,11 @@ right_sources=(
     "omnivault_event_loop.c:0"
     "omnivault_m4.c:0"
     "arch_utils_main.c:0"
+    "utility_c89_parser.c:0"
+    "utility_ccc_ir.c:0"
+    "utility_ccc_elf64_writer.c:0"
+    "utility_ccc_codegen_x64.c:0"
+    "utility_glue_bridge.c:0"
     "compiler_frontend.c:0"
     "compiler_ccc_xs.c:0"
     "perlz_channel.c:0"

@@ -1,0 +1,91 @@
+#include <stdio.h>
+#include <stdlib.h>
+
+#if defined(_WIN32) || defined(_WIN64)
+#  include <io.h>
+#  define isatty_fd(fd) _isatty(fd)
+#  define STDOUT_FILENO 1
+#else
+#  include <unistd.h>
+#  define isatty_fd(fd) isatty(fd)
+#  define STDOUT_FILENO 1
+#endif
+
+void luaz_show_help(void) {
+    int use_color = 0;
+    const char *no_color = getenv("NO_COLOR");
+
+    /* Detect color support: stdout is a TTY and NO_COLOR is not set */
+    if (isatty_fd(STDOUT_FILENO) && (no_color == NULL || no_color[0] == '\0')) {
+        use_color = 1;
+    }
+
+    if (use_color) {
+        /* Color definitions */
+        const char *c_cyan   = "\033[1;36m";
+        const char *c_lcyan  = "\033[0;36m";
+        const char *c_white  = "\033[1;97m";
+        const char *c_gray   = "\033[90m";
+        const char *c_slate  = "\033[38;5;244m";
+        const char *c_blue   = "\033[1;34m";
+        const char *c_reset  = "\033[0m";
+
+        printf("%s   /\\   %s _      _   _    _     %s____  %s  luaz v1.0%s — Multi-Threaded Micro-Lua + C89 FFI\n",
+               c_cyan, c_white, c_cyan, c_cyan, c_white);
+        printf("%s  / /_  %s| |    | | | |  / \\    %s|_  /  %s  Clean-Room GPLv3 | ANSI C89 | Layer 0 arch-utils\n",
+               c_cyan, c_white, c_cyan, c_slate);
+        printf("%s /_  /  %s| |    | | | | / _ \\   %s / /   %s  libluaz: 198K (.a) | luaz: 304K (libdl=0, musl)\n",
+               c_white, c_white, c_cyan, c_cyan);
+        printf("%s  / /   %s| |___ | |_| |/ ___ \\  %s/ /__  %s  Zero setjmp/longjmp | Zero libffi | 100/100 TSan\n",
+               c_cyan, c_white, c_cyan, c_slate);
+        printf("%s  \\/    %s|_____| \\___//_/   \\_\\ %s/____| %s  ABI Lock: LZGL (0x4C5A474C) | C++20 static_assert\n",
+               c_cyan, c_white, c_cyan, c_gray);
+
+        printf("%s--------------------------------------------------------------------------------%s\n", c_slate, c_reset);
+
+        printf("%sUSAGE:%s\n", c_cyan, c_reset);
+        printf("  %sluaz%s         [options] [script.lua [args...]]  %s# Stage-1/1.5 static (libdl=0)%s\n",
+               c_white, c_reset, c_cyan, c_reset);
+        printf("  %sluaz-dynamic%s [options] [script.lua [args...]]  %s# Stage-2 RTLD_LOCAL + ffi.C.*%s\n\n",
+               c_white, c_reset, c_cyan, c_reset);
+
+        printf("%sOPTIONS:%s\n", c_cyan, c_reset);
+        printf("  %s-e <code>%s        Execute inline Lua chunk directly\n", c_white, c_reset);
+        printf("  %s-v, --version%s    Print version, Layer 0 ABI, and linkage profile\n", c_white, c_reset);
+        printf("  %s-h, --help%s       Display this usage banner (NO_COLOR / isatty aware)\n\n", c_white, c_reset);
+
+        printf("%sBUILT-IN FFI & GLUE:%s\n", c_cyan, c_reset);
+        printf("  %sffi.cdef(decl)%s   Parse C89 struct/union/enum LP64 layouts at runtime\n", c_white, c_reset);
+        printf("  %sffi.new/get/set%s  Bounds-checked memcpy binary pack/unpack (zero libffi)\n", c_white, c_reset);
+        printf("  %sffi.load/call%s    Stage-2 (luaz-dynamic): RTLD_NOW|RTLD_LOCAL + 0-6 arg ffi.C\n", c_white, c_reset);
+
+        printf("%s--------------------------------------------------------------------------------%s\n", c_slate, c_reset);
+        printf("%sZero external deps  |  ccc_glue C89/C++20 noexcept ready  |  Zero libstdc++%s\n", c_cyan, c_reset);
+    } else {
+        /* Plain text fallback */
+        printf("   /\\    _      _   _    _     ____    luaz v1.0 — Multi-Threaded Micro-Lua + C89 FFI\n");
+        printf("  / /_  | |    | | | |  / \\    |_  /    Clean-Room GPLv3 | ANSI C89 | Layer 0 arch-utils\n");
+        printf(" /_  /  | |    | | | | / _ \\    / /     libluaz: 198K (.a) | luaz: 304K (libdl=0, musl)\n");
+        printf("  / /   | |___ | |_| |/ ___ \\  / /__    Zero setjmp/longjmp | Zero libffi | 100/100 TSan\n");
+        printf("  \\/    |_____| \\___//_/   \\_\\ /____|   ABI Lock: LZGL (0x4C5A474C) | C++20 static_assert\n");
+
+        printf("--------------------------------------------------------------------------------\n");
+
+        printf("USAGE:\n");
+        printf("  luaz         [options] [script.lua [args...]]  # Stage-1/1.5 static (libdl=0)\n");
+        printf("  luaz-dynamic [options] [script.lua [args...]]  # Stage-2 RTLD_LOCAL + ffi.C.*\n\n");
+
+        printf("OPTIONS:\n");
+        printf("  -e <code>        Execute inline Lua chunk directly\n");
+        printf("  -v, --version    Print version, Layer 0 ABI, and linkage profile\n");
+        printf("  -h, --help       Display this usage banner (NO_COLOR / isatty aware)\n\n");
+
+        printf("BUILT-IN FFI & GLUE:\n");
+        printf("  ffi.cdef(decl)   Parse C89 struct/union/enum LP64 layouts at runtime\n");
+        printf("  ffi.new/get/set  Bounds-checked memcpy binary pack/unpack (zero libffi)\n");
+        printf("  ffi.load/call    Stage-2 (luaz-dynamic): RTLD_NOW|RTLD_LOCAL + 0-6 arg ffi.C\n");
+
+        printf("--------------------------------------------------------------------------------\n");
+        printf("Zero external deps  |  ccc_glue C89/C++20 noexcept ready  |  Zero libstdc++\n");
+    }
+}
