@@ -210,10 +210,10 @@ C_SOURCES   = omnivault_core.c omnivault_cli.c omnivault_solaris.c omnivault_orb
               util_dvf_cli.c util_dvf_auto.c util_dvf_config.c util_dvf_db.c util_dvf_fsm.c util_dvf_rpm.c \
               omnivault_ipc.c omnivault_broker.c omnivault_spawn.c omnivault_event_loop.c omnivault_m4.c \
               arch_utils_main.c compiler_frontend.c compiler_ccc_xs.c \
-              perlz_channel.c perlz_file_io.c perlz_parser.c perlz_system.c perlz_value.c perlz_virtual_machine.c perlz_xs_registry.c perlz_core_builtins.c perlz_command.c \
+              perlz_channel.c perlz_file_io.c perlz_lexer.c perlz_parser.c perlz_system.c perlz_value.c perlz_virtual_machine.c perlz_xs_registry.c perlz_core_builtins.c perlz_command.c \
               omnivault_beacon.c omnivault_http_fsm.c omnivault_stream.c \
               utility_config.c utility_state.c utility_stream.c utility_http_fsm.c utility_network.c utility_http_2.c utility_http_3.c utility_deflate.c utility_xz.c utility_zstd.c utility_cpio.c \
-              utility_tri_pkg.c utility_tri_pkg_deb.c utility_tri_pkg_rpm.c utility_tri_pkg_alpm.c utility_resolver.c utility_security.c utility_slice.c utility_arena.c utility_interner.c utility_symbol_table.c utility_diagnostic.c utility_scanner.c utility_lexer.c utility_expression.c utility_regex.c utility_diff.c utility_keccak.c utility_mlkem768.c $(TLS_DRIVER_SRC) \
+              utility_tri_pkg.c utility_tri_pkg_deb.c utility_tri_pkg_rpm.c utility_tri_pkg_alpm.c utility_resolver.c utility_security.c utility_slice.c utility_arena.c utility_interner.c utility_symbol_table.c utility_diagnostic.c utility_scanner.c utility_lexer.c utility_expression.c utility_regex.c utility_diff.c utility_aderegt_color.c utility_aderegt_lens.c utility_keccak.c utility_mlkem768.c $(TLS_DRIVER_SRC) \
               utility_preproc_scanner.c utility_preproc_macros.c utility_preproc_engine.c utility_c89_tokens.c utility_c89_types.c \
               utility_c89_parser.c utility_ccc_ir.c utility_ccc_elf64_writer.c utility_ccc_codegen_x64.c utility_glue_bridge.c
 
@@ -221,15 +221,8 @@ C_SOURCES   = omnivault_core.c omnivault_cli.c omnivault_solaris.c omnivault_orb
 LAYER0_LTO_OPT = $(if $(filter 1,$(LAYER0_LTO)),$(LTO_FLAGS) -ffat-lto-objects,)
 TEST_DIR       ?= ztestsuite
 LAYER0_CFLAGS  = -std=c89 -D_POSIX_C_SOURCE=200809L -D_XOPEN_SOURCE=700 -Wall -Wextra -Wpedantic -Werror -Wshadow -Wundef -pthread -I. $(OPT_FLAGS) $(ARCH_FLAGS) $(ALIAS_FLAGS) $(LAYER0_LTO_OPT) $(STATIC_FLAGS)
-LAYER0_SOURCES = utility_config.c utility_state.c utility_stream.c utility_http_fsm.c utility_network.c \
-                 utility_http_2.c utility_http_3.c utility_cpio.c \
-                 utility_tri_pkg.c utility_tri_pkg_deb.c utility_tri_pkg_rpm.c utility_tri_pkg_alpm.c utility_resolver.c utility_psychic.c \
-                 utility_security.c utility_slice.c utility_arena.c utility_interner.c utility_symbol_table.c utility_diagnostic.c utility_scanner.c utility_lexer.c utility_expression.c utility_regex.c utility_diff.c utility_keccak.c utility_mlkem768.c $(TLS_DRIVER_SRC) \
-                 utility_digestion.c utility_defensive.c utility_host.c utility_antimatter.c \
-                 utility_deflate.c utility_xz.c utility_zstd.c \
-                 utility_truematter.c utility_rawmatter.c utility_neomatter.c utility_voidmatter.c \
-                 utility_mirrormatter.c utility_spinmatter.c utility_darkmatter.c utility_fluxmatter.c \
-                 utility_oddmatter.c utility_submatter.c utility_exomatter.c utility_nullmatter.c utility_command.c
+LAYER0_TLS_EXCLUDE = $(if $(filter 1,$(TLS_HYBRID)),utility_tls13.c,utility_tls13_hybrid.c)
+LAYER0_SOURCES = $(filter-out arch_utils_main.c utility_md5sums.c utility_cdef_direct_call.c $(LAYER0_TLS_EXCLUDE), $(sort $(notdir $(wildcard utility_*.c))))
 LAYER0_OBJS    = $(LAYER0_SOURCES:.c=.l0.o)
 
 CXX_SOURCES = omnivault_nebula.cc omnivault_pulsar.cc omnivault_quasar.cc omnivault_horizon.cc \
@@ -400,6 +393,24 @@ $(BIN_DIR)/arch-utils: $(LIB_DIR)/libarchutils.a arch_utils_main.c compiler_fron
 	@printf "$(C_GREEN)==> $@ built cleanly (STATIC=$(STATIC), zero external compression libs).$(C_RESET)\n"
 
 arch-utils: $(BIN_DIR)/arch-utils
+
+$(BIN_DIR)/a-de-regt: $(LIB_DIR)/libarchutils.a aderegt_main.c utility_aderegt_color.h utility_aderegt_lens.h
+	@mkdir -p $(BIN_DIR)
+	@printf "$(C_CYAN)$(C_BOLD)==> Linking standalone Layer 0 a-de-regt binary ($@)...$(C_RESET)\n"
+	@$(CC) $(LAYER0_CFLAGS) -ffunction-sections -fdata-sections aderegt_main.c $(LIB_DIR)/libarchutils.a -Wl,--gc-sections -o $@
+	@chmod 755 $@
+	@printf "$(C_GREEN)==> $@ built cleanly (pure ANSI C89, zero ncurses, zero external libs).$(C_RESET)\n"
+
+a-de-regt: $(BIN_DIR)/a-de-regt
+
+perlz:
+	@$(MAKE) --no-print-directory -f Makefile.perlz STATIC=$(STATIC) TOOLCHAIN=$(TOOLCHAIN) all
+
+luaz:
+	@$(MAKE) --no-print-directory -f Makefile.luaz STATIC=$(STATIC) TOOLCHAIN=$(TOOLCHAIN) all
+
+ccc:
+	@$(MAKE) --no-print-directory -f Makefile.ccc STATIC=$(STATIC) TOOLCHAIN=$(TOOLCHAIN) all
 
 audit-layer0: $(LIB_DIR)/libarchutils.a
 	@printf "$(C_CYAN)$(C_BOLD)==> Auditing $(LIB_DIR)/libarchutils.a undefined symbols (nm -u)...$(C_RESET)\n"
@@ -669,4 +680,4 @@ export-all:
 	@bash './export_>_runepkg.sh' --force
 	@bash './export_>_util_dvf.sh' --force
 
-.PHONY: FORCE all all-standalone compile binary shared standalone standalone-execs pgo pgo-binary bolt analyze clean clean-all install uninstall libarchutils.a arch-utils audit-layer0 test-layer0 test-gen2-phase1 test-gen2-phase1-proof test-gen2-phase2 test-gen2-phase2-proof test-gen2-phase3 test-gen2-phase3-proof test-gen2-phase4a test-gen2-phase4a-proof test-gen2-phase4b test-gen2-phase4b-proof test-tls13-hybrid test-rpm-v6 test-hybrid-suite test-layer0-security test-security-audit test-pkg-batch-proof test-resolver test-resolver-proof test-layer0-lockdown test-layer0-lockdown-proof test-psychic test-psychic-proof test-ccc test-ccc-c test-ccc-cc test-ccc-java test-ccc-fortran test-ccc-go test-ccc-rust test-ccc-zig test-ccc-ada test-ccc-cobol test-m4 test-perlz test-zstd-real echelon-init echelon-standalone test-titan-dag test-precise-failure test-text-realignment test-text-realignment-proof export-all
+.PHONY: FORCE all all-standalone compile binary shared standalone standalone-execs pgo pgo-binary bolt analyze clean clean-all install uninstall libarchutils.a arch-utils a-de-regt perlz luaz ccc audit-layer0 test-layer0 test-gen2-phase1 test-gen2-phase1-proof test-gen2-phase2 test-gen2-phase2-proof test-gen2-phase3 test-gen2-phase3-proof test-gen2-phase4a test-gen2-phase4a-proof test-gen2-phase4b test-gen2-phase4b-proof test-tls13-hybrid test-rpm-v6 test-hybrid-suite test-layer0-security test-security-audit test-pkg-batch-proof test-resolver test-resolver-proof test-layer0-lockdown test-layer0-lockdown-proof test-psychic test-psychic-proof test-ccc test-ccc-c test-ccc-cc test-ccc-java test-ccc-fortran test-ccc-go test-ccc-rust test-ccc-zig test-ccc-ada test-ccc-cobol test-m4 test-perlz test-zstd-real echelon-init echelon-standalone test-titan-dag test-precise-failure test-text-realignment test-text-realignment-proof export-all

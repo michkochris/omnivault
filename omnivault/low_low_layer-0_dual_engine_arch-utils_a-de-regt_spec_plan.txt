@@ -1,0 +1,369 @@
+================================================================================
+
+SPECIFICATION : low_low_layer-0_dual_engine_arch-utils_a-de-regt_spec_plan.txt
+
+TITLE         : Low-Level Layer 0 Dual-Engine (`arch-utils a-de-regt` Structural
+
+                Scanner + Shared Color Lens) Targeting Full `perlz` Lexer/Parser
+
+                Rescue & `ccc_c` Declarator Polish
+
+LICENSE       : GNU GPLv3 (100% Clean-Room ANSI C89 + C++20 FFI Guard)
+
+MASTER TREE   : ~/omnivault/omnivault/ (flat C89 tree; 9-repo export hub)
+
+BASELINE LOCK : 157/157 PASS (proof_full_stack_summary.txt) +
+
+                MUSL_STATIC_VERIFIED_LOCAL — ZERO REGRESSIONS ALLOWED
+
+TARGET ABI    : Linux x86_64 SysV LP64, static musl libc (/usr/bin/musl-gcc)
+
+BUILD FLAGS   : -std=c89 -D_POSIX_C_SOURCE=200809L -D_XOPEN_SOURCE=700
+
+                -Wall -Wextra -Wpedantic -Werror -Wshadow -Wundef
+
+C++20 GUARD   : g++ -std=c++20 -Wall -Wextra -Werror -O2 (NO -fno-exceptions)
+
+STRICT ORDER  : Phase 0 -> Phase 1 -> Phase 2 -> Phase 3 -> Phase 4 -> Phase 5
+
+                (do NOT advance until Phase N is 100% PASS)
+
+================================================================================
+
+
+
+
+
+1. ARCHITECTURAL MANDATE: LOW-LEVEL DUAL-ENGINE DESIGN
+
+--------------------------------------------------------------------------------
+
+1.1 Core Objective
+
+    Solve the weakest link in the stack (`perlz` lexing/parsing) at the lowest
+
+    Layer 0 foundation — without adding a 10th repository, without `ncurses`,
+
+    and without duplicating parser bloat — by building `a-de-regt` directly into
+
+    Layer 0 `arch-utils` as a dual-purpose engine:
+
+
+
+      [ENGINE 1 — LAYER 0 `a-de-regt` STRUCTURAL SCANNER & SHARED COLOR LENS]
+
+      - Lives inside `libarchutils.{a,so}` and the `arch-utils a-de-regt`
+
+        multi-call applet (zero new repos).
+
+      - Color is strictly a clean, zero-`ncurses` additive layer (single shared
+
+        cyan/white/red ANSI palette + `isatty()`/`NO_COLOR` gate in CLI only).
+
+      - Provides an independent, fault-tolerant structural scanner (tracking
+
+        raw `()`, `[]`, `{}`, quote/delimiter closure, and token-stream anomalies)
+
+        plus a live stdout/token-dump colorizer (`arch-utils a-de-regt stream`
+
+        and `arch-utils a-de-regt scan`).
+
+
+
+      [PRIMARY TARGET — `perlz` DUAL-STAGE LEXER/PARSER RESCUE]
+
+      - Add `--dump-tokens` and `--parse-only` to `perlz` so `a-de-regt` acts
+
+        as a real-time X-ray debugger over broken `.pl` / `.pm` token streams.
+
+      - Split `perlz` lexing into two clean, cooperating stages:
+
+          * Stage A (Structural Lexer — Layer 0 `utility_lexer`): Unambiguous
+
+            whitespace, `#` comments, numbers, identifiers, sigils (`$`, `@`,
+
+            `%`, `$#`), standard operators, and raw delimiters.
+
+          * Stage B (Parser-Guided Quote-Like & Interpolation Sub-Lexer):
+
+            Invoked ONLY when the parser is in term position (`=`, `=~`, `!~`,
+
+            `(`, `,`, `;`, `if`, `return`, or `m`/`s`/`q`/`qq`/`qw`/`tr`),
+
+            eliminating `/` (regex vs. division) and paired-delimiter bugs.
+
+      - Desugar double-quoted string interpolation (`"hi $u->{name}\n"`) in a
+
+        dedicated secondary pass rather than corrupting the primary token stream.
+
+      - Unify postfix chains (`$a->{k}[0]->($x)`, `$h{bareword}`, `keys %$ref`,
+
+        `@$ref`) and trailing statement modifiers (`next if ...;`, `die ... unless ...;`)
+
+        inside single canonical parser loops.
+
+
+
+      [SIDE POLISH — `ccc_c` FUNCTION-POINTER TYPEDEF DECLARATOR FIX]
+
+      - Fix `utility_c89_parser.c` declarator name extraction so function-pointer
+
+        typedefs (`typedef int (*hook_fn_t)(..., void *ctx);`) record the real
+
+        typedef name (`hook_fn_t`) instead of the trailing parameter (`ctx`).
+
+      - Audit and verify there is no silent token-count cap on large translation
+
+        units (e.g., 90 KB `utility_tri_pkg.c`).
+
+
+
+1.2 Hard Negative Guardrails (Non-Negotiable)
+
+    - `utility_tls13.c` and `utility_tls13.h`: 100% UNTOUCHED (SHA-256 locked).
+
+    - ZERO `ncurses`, ZERO `-lutil`, ZERO `libdl`, ZERO `-pthread DT_NEEDED`,
+
+      ZERO `libstdc++`, and ZERO `getenv()` inside `libarchutils.{a,so}`.
+
+    - ZERO `<ctype.h>` locale leakage (explicit ASCII range helpers only).
+
+    - ZERO `setjmp`/`longjmp`, ZERO Perl 5 legacy `toke.c` global state.
+
+    - `omnivault` preserves its exact symmetrical two-column build balance.
+
+    - Plain-text proof logs ONLY (`PASS|FAIL <GATE_ID> <detail>`) — ZERO JSON.
+
+    - Retry cap: max 5 targeted fix attempts per failing gate; NEVER relax
+
+      `-Werror` or fabricate `PASS`. NEVER run `git push`.
+
+
+
+
+
+2. NEW & UPDATED MODULE MANIFEST (`~/omnivault/omnivault/`)
+
+--------------------------------------------------------------------------------
+
+  Phase | File Base Name                  | Responsibility
+
+  ------+---------------------------------+-------------------------------------
+
+  P1    | `utility_aderegt_color.{h,c}`   | Single shared zero-`ncurses` ANSI
+
+        |                                 | theme palette, safe escape stripping,
+
+        |                                 | and pure-C89 color formatting helpers
+
+  P1    | `utility_aderegt_lens.{h,c}`    | Fault-tolerant structural scanner
+
+        |                                 | (brace/bracket/paren/quote balance) +
+
+        |                                 | live stdout & `--dump-tokens` lens
+
+  P1    | `arch_utils_main.c` (update)    | Wire `arch-utils a-de-regt` applet
+
+        |                                 | (`stream`, `scan`, `-h` ASCII banner)
+
+  P2    | `perlz_lexer.{h,c}` (overhaul)  | Dual-stage Engine A (structural) +
+
+        |                                 | Engine B (parser-guided quote-like /
+
+        |                                 | regex `/` handoff) + `--dump-tokens`
+
+  P3    | `perlz_parser.{h,c}` (overhaul) | Secondary `"..."` interpolation pass,
+
+        |                                 | unified postfix chain loop, trailing
+
+        |                                 | statement modifiers, `--parse-only`
+
+  P4    | `utility_c89_parser.c` (polish) | Fix `(*fn_ptr)` typedef declarator
+
+        |                                 | extraction + large-file token audit
+
+  P1-P4 | `ztestsuite/test_aderegt_lens.c`| Unit & differential dual-engine suite
+
+        | `ztestsuite/test_perlz_rescue.c`| Real `.pl`/`.pm` lex/parse rescue suite
+
+
+
+
+
+3. PHASE-BY-PHASE EXECUTION PLAN (PHASES 0-5)
+
+--------------------------------------------------------------------------------
+
+
+
+PHASE 0 — BASELINE LOCK & ABI FREEZE
+
+  0.1 Confirm 157/157 baseline green (`proof_full_stack_summary.txt`) and
+
+      `sha256sum -c _build_verify/tls13_baseline.sha256`.
+
+  0.2 Freeze `utility_aderegt_color.h` and `utility_aderegt_lens.h` structs
+
+      and add C++20 `static_assert` layout locks in `omnivault_guard.h`.
+
+
+
+PHASE 1 — LAYER 0 `a-de-regt` (SHARED COLOR + STRUCTURAL SCANNER + STREAM LENS)
+
+  1.1 Implement `utility_aderegt_color.{h,c}` (stateless `const` theme tables,
+
+      zero `getenv()`, zero `ncurses`, zero `libdl`).
+
+  1.2 Implement `utility_aderegt_lens.{h,c}`:
+
+      - `ade_lens_scan_struct()`: Independent balance checker for `()`, `[]`,
+
+        `{}`, quotes, and line/col anomaly reporting.
+
+      - `ade_lens_stream_line()`: Line-buffered colorizer for `perlz --dump-tokens`,
+
+        compiler diagnostics (`file:line:col: error:`), `[PASS]`/`[FAIL]`,
+
+        sigils, regexes, hex/numbers, and quoted strings.
+
+  1.3 Wire `arch-utils a-de-regt [stream|scan|-h]` into `arch-utils` (CLI-only
+
+      `isatty()` + `NO_COLOR` detection).
+
+  Exit Gates (`proof_aderegt_perlz_rescue.txt`):
+
+      - `[ADE-01..05]` PASS under `-O3`, ASan+UBSan (`detect_leaks=1`), and
+
+        `musl-gcc -static` (`libarchutils.so`: 0 `libdl`, 0 `pthread`, 0 `getenv`).
+
+
+
+PHASE 2 — `perlz` DUAL-STAGE LEXER OVERHAUL & X-RAY DIAGNOSTICS
+
+  2.1 Add `--dump-tokens` and `--parse-only` to `perlz` / `miniperl` CLI.
+
+  2.2 Refactor `perlz_lexer.c` into Engine A (pure structural tokens) + Engine B
+
+      (explicit parser-requested `perlz_lex_quotelike()` for `/pat/`, `m{}`,
+
+      `s///`, `q[]`, `qq{}`, `qw()`, `tr///` with nested paired delimiters).
+
+  2.3 Pipe `perlz --dump-tokens` through `arch-utils a-de-regt stream` over
+
+      every `.pm` file in `lib/perlz/` and eliminate all lexing drift.
+
+  Exit Gates (`proof_aderegt_perlz_rescue.txt`):
+
+      - `[PLEX-01..06]` PASS: `/` division vs. regex disambiguation, paired
+
+        delimiters (`m{a{b}c}`, `s{foo}{bar}g`, `qw(a b c)`), sigil/deref
+
+        tokens, heredoc/comment boundaries, `--dump-tokens` clean on all
+
+        `lib/perlz/**/*.pm` files under `-O3` and ASan+UBSan.
+
+
+
+PHASE 3 — `perlz` PARSER RESCUE & DIFFERENTIAL DUAL-ENGINE SANITY SUITE
+
+  3.1 Implement secondary double-quote interpolation desugaring (`"a $x->{k} b"`
+
+      -> clean concat AST without mutating primary token stream).
+
+  3.2 Unify postfix deref/subscript/call chains (`$a->{k}[0]->($x)`, `$h{bare}`,
+
+      `keys %$ref`, `values %$ref`, `@$ref`) in one canonical parser loop.
+
+  3.3 Centralize trailing statement modifiers (`if`, `unless`, `while`, `for`)
+
+      in a single post-expression tail rule.
+
+  3.4 Run differential sanity harness (`test_perlz_rescue.c`): `a-de-regt`
+
+      structural balance scan + `perlz --parse-only` across all `lib/perlz/`
+
+      modules and tricky real-world Perl fixtures.
+
+  Exit Gates (`proof_aderegt_perlz_rescue.txt`):
+
+      - `[PPAR-01..06]` PASS under `-O3`, ASan+UBSan, 2-thread TSan (100/100),
+
+        and static `musl-gcc`, with 68/68 `test-perlz-release` + 17/17
+
+        `test-cdef-extbuild` + 6/6 `test-perlz-full` 100% green.
+
+
+
+PHASE 4 — `ccc_c` SIDE POLISH (FUNCTION-POINTER TYPEDEF & LARGE-FILE AUDIT)
+
+  4.1 Fix `utility_c89_parser.c` declarator extraction for `typedef ret (*name)(args);`
+
+      so `ccc_c --parse utility_tri_pkg.h` reports the actual callback typedef
+
+      names instead of trailing parameter `ctx`.
+
+  4.2 Audit `utility_c89_tokens.c` / `utility_c89_parser.c` on `utility_tri_pkg.c`
+
+      (90 KB) to confirm full-file scan with no artificial token ceiling.
+
+  Exit Gates (`proof_aderegt_perlz_rescue.txt`):
+
+      - `[CCCP-01..03]` PASS under `-O3` and ASan+UBSan (0 regressions on
+
+        `test-ccc-c`, `test-ccc-xs`, `test-ccc-glue`, `test-ccc-ir`, `test-ccc-x64`).
+
+
+
+PHASE 5 — FULL REGRESSION, `musl` SIGN-OFF, EXPORT AUDIT & `CONTEXT.md`
+
+  5.1 Re-run all 157/157 baseline gates + all 20 new gates = 177/177 PASS.
+
+  5.2 Verify `musl-all` across all 4 component Makefiles + full `omnivault`
+
+      symmetrical build + `nm -u` / `readelf -d` / TLS-1.3 SHA-256 audits.
+
+  5.3 Update `export_>_arch-utils.sh`, `export_>_perlz.sh`, `export_>_ccc.sh`
+
+      for new `utility_aderegt_*` and `ztestsuite/test_*` files (`bash -n` OK).
+
+  5.4 Emit plain-text `proof_aderegt_perlz_rescue.txt` (20/20 PASS) and
+
+      `proof_full_stack_summary.txt` (177/177 PASS, `OVERALL: PASS`), refresh
+
+      `CONTEXT.md` Section 1, and reset Section 2 to `IDLE`. Do NOT `git push`.
+
+
+
+
+
+4. KICKOFF PROMPT FOR ANTIGRAVITY
+
+--------------------------------------------------------------------------------
+
+  Read CONTEXT.md, perl5_pitfalls.txt, and
+
+  omnivault/low_low_layer-0_dual_engine_arch-utils_a-de-regt_spec_plan.txt in
+
+  ~/omnivault/omnivault/.
+
+
+
+  Execute Phases 0 through 5 sequentially without skipping any gate. Keep color
+
+  strictly as a clean zero-ncurses additive layer in Layer 0 `arch-utils`
+
+  (`utility_aderegt_color.{h,c}`, `utility_aderegt_lens.{h,c}`), aim the dual-
+
+  engine overhaul squarely at rescuing `perlz` lexing/parsing (`--dump-tokens`,
+
+  Stage A/B lexer split, interpolation desugaring, unified postfix chains,
+
+  statement modifiers), and apply the `ccc_c` function-pointer typedef polish.
+
+  Maintain strict C89 -Werror, zero libdl/pthread/libstdc++/getenv in
+
+  libarchutils.so, untouched utility_tls13.{c,h}, local musl-gcc static builds,
+
+  and plain-text proof logs (zero JSON). Do not run git push.
+
+================================================================================

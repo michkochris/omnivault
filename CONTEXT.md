@@ -6,11 +6,11 @@
 ---
 
 <current_state>
-## 1. Verified Baseline State (Locked — 157/157 Gates Green — Do Not Regress)
+## 1. Verified Baseline State (Locked — 177/177 Gates Green — Do Not Regress)
 
 - **Layer 0 `arch-utils` (Gen 2 + Gen 2b + Full `ccc_c` Backend + Glue/CDEF/Bridge/Cmd):**
   - Pure ANSI C89 foundation (`_install/lib/libarchutils.a` 1.8M / `libarchutils.so` 1.2M / `arch-utils` 1.1M), 0 external libs, **0 `perlz_*`**, **0 `luaz_*`**, **0 `utility_cdef_direct_call`** in `libarchutils.{a,so}`, **0 `libdl`**, **0 `libstdc++`**, and **0 `pthread` `DT_NEEDED`** on `libarchutils.so` (`audit-layer0` & `audit-footprint` green).
-  - Locked Gen 2 / Gen 2b primitives: `utility_arena`, `utility_slice`, `utility_lexer` (72B LP64), `utility_expression` (24B LP64), `utility_regex` (280B LP64 Pike VM, 1M step cap), `utility_diff`, `utility_interner`, `utility_symbol_table`, `utility_diagnostic`, `utility_scanner`.
+  - Locked Gen 2 / Gen 2b primitives: `utility_arena`, `utility_slice`, `utility_lexer` (72B LP64), `utility_expression` (24B LP64), `utility_regex` (280B LP64 Pike VM, 1M step cap), `utility_diff`, `utility_interner`, `utility_symbol_table`, `utility_diagnostic`, `utility_scanner`, plus Layer 0 Dual-Engine `a-de-regt` (`utility_aderegt_color.{h,c}`, `utility_aderegt_lens.{h,c}`, `arch-utils a-de-regt [scan|stream|-h]`, zero `getenv()`, zero `ncurses`, ABI-locked in `omnivault_guard.h`).
   - Clean-room ANSI C89 compiler stack (frontend 33/33 + backend/glue-link 20/20 PASS in `omnivault/proof_full_ccc_c_backend.txt`):
     - Frontend: `utility_preproc_{scanner,macros,engine}.{h,c}`, `utility_c89_{tokens,types,parser}.{h,c}`, `utility_xs_{typemap,parser,emitter}.{h,c}`.
     - Native x86-64 Backend & Cross-VM Bridge: `utility_ccc_ir.{h,c}` (`sizeof(ccc_ir_inst_t)==64`), `utility_ccc_elf64_writer.{h,c}` (`.text`/`.rodata`/`.data`/`.bss`/`.rela.text`/`.rela.data` `R_X86_64_64` + empty `SHT_PROGBITS` `.note.GNU-stack` NX lock), `utility_ccc_codegen_x64.{h,c}` (SysV AMD64 LP64 6 int regs + SSE2 `xmm0..7` + 16-byte stack alignment + PIE/musl safe), `utility_glue_bridge.{h,c}` (`sizeof(utility_bridge_slot_t)==48`, binary-safe embedded-NUL slice + 64-bit tagged opaque transfer).
@@ -34,10 +34,12 @@
   - `Makefile.perlz`: `test-perlz-full`, `test-cdef-extbuild`, `test-perlz-release`, `test-perlz-asan`, `test-perlz-tsan`, `test-perlz-abi`, `test-perlz-musl`.
   - `Makefile.luaz`: `test-luaz`, `test-luaz-dynamic`, `test-luaz-full`, `test-luaz-abi`, `test-luaz-tsan`.
 - **Local Static `musl` Status:** `PASS (MUSL_STATIC_VERIFIED_LOCAL)` via `/usr/bin/musl-gcc` across `Makefile.arch-utils`, `Makefile.ccc`, `Makefile.luaz`, and `Makefile.perlz` (`test-perlz-musl` PASS).
+  - Dual-stage `perlz` lexer & parser rescue (`perlz_lexer.{h,c}` Stage A/B with nested paired delimiters `m{}`, `s{}{}`, `q[]`, `qq{}`, `--dump-tokens`, `--parse-only`; rescued `perlz_parser.c` with secondary `"..."` `$u->{name}`/`${tag}`/`$u->{k}->[i]` interpolation, fat-comma auto-quoting, unified `$a->{k}[0]->($h{bare})` postfix chains, `keys %$ref`, `@$ref`, trailing `if`/`unless` modifiers) + `ccc_c` function-pointer typedef declarator extraction fix (`compiler_frontend.c`).
 - **Plain-Text Proof Logs (Zero JSON):**
+  - `omnivault/proof_aderegt_perlz_rescue.txt` (20/20 PASS: `[ADE-01..05]`, `[PLEX-01..06]`, `[PPAR-01..06]`, `[CCCP-01..03]`)
   - `omnivault/proof_full_ccc_c_backend.txt` (20/20 PASS)
   - `omnivault/proof_full_luaz_perlz.txt` (16/16 PASS)
-  - `omnivault/proof_full_stack_summary.txt` (157/157 Combined PASS, `OVERALL: PASS`)
+  - `omnivault/proof_full_stack_summary.txt` (177/177 Combined PASS, `OVERALL: PASS`)
   - `omnivault/proof_glue_upgrade_summary.txt` (121/121 Baseline PASS)
 </current_state>
 

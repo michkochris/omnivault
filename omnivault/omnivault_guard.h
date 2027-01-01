@@ -33,6 +33,8 @@
 #include "utility_glue_bridge.h"
 #include "utility_ccc_ir.h"
 #include "luaz_stack_interface.h"
+#include "utility_aderegt_color.h"
+#include "utility_aderegt_lens.h"
 
 #ifdef __cplusplus
 #include <cstddef>
@@ -158,6 +160,19 @@ static_assert(sizeof(utility_installed_record_t) == 496U, "utility_installed_rec
 static_assert(UTILITY_PKGDEPS_VERSION == 1U, "UTILITY_PKGDEPS_VERSION ABI mismatch");
 static_assert(UTILITY_PKGDEPS_HDR_SIZE == 32U, "UTILITY_PKGDEPS_HDR_SIZE ABI mismatch");
 static_assert(UTILITY_RESOLVER_DEFAULT_DEPTH == 16U, "UTILITY_RESOLVER_DEFAULT_DEPTH ABI mismatch");
+
+/* Layer 0 a-de-regt Shared Color & Structural Scanner ABI Locks */
+static_assert(offsetof(ade_color_theme_t, reset) == 0U, "ade_color_theme_t.reset offset mismatch");
+static_assert(sizeof(ade_color_theme_t) == 9U * sizeof(const char *), "ade_color_theme_t ABI size mismatch");
+static_assert(offsetof(ade_lens_anomaly_t, kind) == 0U, "ade_lens_anomaly_t.kind offset mismatch");
+static_assert(offsetof(ade_lens_anomaly_t, line) == 4U, "ade_lens_anomaly_t.line offset mismatch");
+static_assert(offsetof(ade_lens_anomaly_t, col) == 8U, "ade_lens_anomaly_t.col offset mismatch");
+static_assert(offsetof(ade_lens_anomaly_t, message) == 16U, "ade_lens_anomaly_t.message offset mismatch");
+static_assert(sizeof(ade_lens_anomaly_t) == 96U, "ade_lens_anomaly_t ABI size mismatch");
+static_assert(offsetof(ade_lens_scan_report_t, lines) == 0U, "ade_lens_scan_report_t.lines offset mismatch");
+static_assert(offsetof(ade_lens_scan_report_t, first_anomaly) == 24U, "ade_lens_scan_report_t.first_anomaly offset mismatch");
+static_assert(offsetof(ade_lens_scan_report_t, balanced) == 120U, "ade_lens_scan_report_t.balanced offset mismatch");
+static_assert(sizeof(ade_lens_scan_report_t) == 128U, "ade_lens_scan_report_t ABI size mismatch");
 static_assert(UTILITY_RESOLVER_HARD_MAX_DEPTH == 32U, "UTILITY_RESOLVER_HARD_MAX_DEPTH ABI mismatch");
 static_assert(sizeof(utility_resolver_opts_t) == 24U, "utility_resolver_opts_t fixed-width ABI size mismatch");
 static_assert(offsetof(utility_resolver_opts_t, mode) == 0U, "utility_resolver_opts_t.mode offset mismatch");

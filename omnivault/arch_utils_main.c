@@ -21,6 +21,7 @@
 #include "utility_psychic.h"
 #include "utility_network.h"
 #include "utility_tls13.h"
+#include "utility_aderegt_lens.h"
 #include "compiler_frontend.h"
 #include "omnivault_m4.h"
 #ifdef ARCH_UTILS_EMBED_PERLZ
@@ -213,9 +214,124 @@ static void au_print_help(FILE *out) {
 #endif
 
     fprintf(out, "%sCCC Lexer/Parser Frontends:%s\n", c_blu, c_rst);
-    fprintf(out, "  %sccc_c%s | %sccc_cc%s | %sccc_java%s | %sccc_fortran%s | %sccc_go%s | %sccc_rust%s | %sccc_zig%s | %sccc_ada%s | %sccc_cobol%s | %sccc_xs%s\n",
+    fprintf(out, "  %sccc_c%s | %sccc_cc%s | %sccc_java%s | %sccc_fortran%s | %sccc_go%s | %sccc_rust%s | %sccc_zig%s | %sccc_ada%s | %sccc_cobol%s | %sccc_xs%s | %sa-de-regt%s\n",
             c_hi, c_rst, c_hi, c_rst, c_hi, c_rst, c_hi, c_rst, c_hi, c_rst,
-            c_hi, c_rst, c_hi, c_rst, c_hi, c_rst, c_hi, c_rst, c_hi, c_rst);
+            c_hi, c_rst, c_hi, c_rst, c_hi, c_rst, c_hi, c_rst, c_hi, c_rst,
+            c_hi, c_rst);
+}
+
+static int run_aderegt_cli(int argc, char **argv) {
+    int color = au_use_color(stdout);
+    const ade_color_theme_t *th;
+    const char *sub;
+    int perl_mode = 1;
+    const char *path = NULL;
+    int i;
+
+    if (argc < 2 || strcmp(argv[1], "-h") == 0 || strcmp(argv[1], "--help") == 0) {
+        th = ade_color_theme_get(color);
+        printf("%s==============================================================%s\n", th->cyan_bold, th->reset);
+        printf("  %sarch-utils a-de-regt%s  %sLayer 0 Structural Scanner & Color Lens%s\n",
+               th->cyan_bold, th->reset, th->white_bold, th->reset);
+        printf("%s==============================================================%s\n", th->cyan_bold, th->reset);
+        printf("Usage:\n");
+        printf("  arch-utils a-de-regt scan [--perl|--c89] [--no-color|--force-color] <file|->\n");
+        printf("  arch-utils a-de-regt stream [--no-color|--force-color] [file|-]\n");
+        return 0;
+    }
+
+    sub = argv[1];
+    for (i = 2; i < argc; ++i) {
+        if (strcmp(argv[i], "--perl") == 0) {
+            perl_mode = 1;
+        } else if (strcmp(argv[i], "--c89") == 0) {
+            perl_mode = 0;
+        } else if (strcmp(argv[i], "--no-color") == 0) {
+            color = 0;
+        } else if (strcmp(argv[i], "--force-color") == 0) {
+            color = 1;
+        } else if (path == NULL) {
+            path = argv[i];
+        }
+    }
+
+    if (strcmp(sub, "stream") == 0) {
+        FILE *fp = stdin;
+        int is_file = 0;
+        char line_buf[4096];
+
+        if (path != NULL && strcmp(path, "-") != 0) {
+            fp = fopen(path, "rb");
+            if (fp == NULL) {
+                fprintf(stderr, "a-de-regt stream: cannot open '%s'\n", path);
+                return 1;
+            }
+            is_file = 1;
+        }
+        while (fgets(line_buf, (int)sizeof(line_buf), fp) != NULL) {
+            utility_slice_t sl;
+            sl.data = line_buf;
+            sl.len  = strlen(line_buf);
+            ade_lens_stream_line(stdout, sl, color);
+        }
+        fflush(stdout);
+        if (is_file) {
+            fclose(fp);
+        }
+        return 0;
+    }
+
+    if (strcmp(sub, "scan") == 0) {
+        FILE *fp = stdin;
+        int is_file = 0;
+        char *buf = NULL;
+        size_t cap = 65536U;
+        size_t len = 0U;
+        size_t nread;
+        utility_slice_t sl;
+        ade_lens_scan_report_t rep;
+
+        if (path != NULL && strcmp(path, "-") != 0) {
+            fp = fopen(path, "rb");
+            if (fp == NULL) {
+                fprintf(stderr, "a-de-regt scan: cannot open '%s'\n", path);
+                return 1;
+            }
+            is_file = 1;
+        }
+        buf = (char *)malloc(cap);
+        if (buf == NULL) {
+            if (is_file) fclose(fp);
+            return 1;
+        }
+        while ((nread = fread(buf + len, 1U, cap - len, fp)) > 0U) {
+            len += nread;
+            if (len == cap) {
+                char *nb;
+                if (cap >= 8U * 1024U * 1024U) break;
+                cap *= 2U;
+                nb = (char *)realloc(buf, cap);
+                if (nb == NULL) {
+                    free(buf);
+                    if (is_file) fclose(fp);
+                    return 1;
+                }
+                buf = nb;
+            }
+        }
+        if (is_file) {
+            fclose(fp);
+        }
+        sl.data = buf;
+        sl.len  = len;
+        (void)ade_lens_scan_struct(sl, perl_mode, &rep);
+        ade_lens_print_report(stdout, path ? path : "<stdin>", &rep, color);
+        free(buf);
+        return rep.balanced ? 0 : 1;
+    }
+
+    fprintf(stderr, "a-de-regt: unknown subcommand '%s' (try -h)\n", sub);
+    return 1;
 }
 
 static void print_tri_pkg_usage(const char *distro_label) {
@@ -1063,6 +1179,10 @@ int arch_utils_main(int argc, char **argv) {
         if (ccc_parse_subcmd(argv[arg_idx], &ccc_lang)) {
             return ccc_cmd_main(ccc_lang, argc - arg_idx - 1, argv + arg_idx + 1);
         }
+    }
+
+    if (strcmp(argv[arg_idx], "a-de-regt") == 0) {
+        return run_aderegt_cli(argc - arg_idx, argv + arg_idx);
     }
 
     if (strcmp(argv[arg_idx], "m4") == 0) {

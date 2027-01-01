@@ -1,0 +1,188 @@
+==============================================================================
+OMNIVAULT / LOW-LEVEL LAYER 0 DUAL-ENGINE (`arch-utils a-de-regt` STRUCTURAL
+SCANNER + SHARED COLOR LENS) TARGETING FULL `perlz` LEXER/PARSER RESCUE &
+`ccc_c` DECLARATOR POLISH
+END-TO-END ARCHITECTURE & IMPLEMENTATION WALKTHROUGH
+==============================================================================
+Author / Owner: Christopher Michko <michkochris@gmail.com>
+License:        GNU GPLv3 (100% Clean-Room ANSI C89 + C++20 FFI)
+Date:           2027-01-01
+Host:           zenith (Debian/Kali WSL2 x86_64 LP64)
+Master Tree:    ~/omnivault/omnivault/
+Spec Source:    low_low_layer-0_dual_engine_arch-utils_a-de-regt_spec_plan.txt
+Proof Status:   177/177 COMBINED GATES PASS (OVERALL: PASS)
+                - proof_glue_upgrade_summary.txt    (121/121 Locked Baseline)
+                - proof_full_ccc_c_backend.txt      (20/20 PASS)
+                - proof_full_luaz_perlz.txt         (16/16 PASS)
+                - proof_aderegt_perlz_rescue.txt    (20/20 PASS: Phases 1-4)
+                - proof_full_stack_summary.txt      (177/177 Combined PASS)
+Static musl:    PASS (MUSL_STATIC_VERIFIED_LOCAL via /usr/bin/musl-gcc across
+                      Layer 0 a-de-regt + test-perlz-musl)
+TLS 1.3 Lock:   utility_tls13.{c,h} SHA-256 UNCHANGED (verified vs baseline)
+Git Push:       NOT RUN (deferred for user review)
+
+==============================================================================
+1. EXECUTIVE OVERVIEW
+==============================================================================
+This sprint executed Phases 0 through 5 of the Low-Level Layer 0 Dual-Engine
+specification, folding `a-de-regt` directly into Layer 0 `libarchutils.{a,so}`
+(eliminating the need for a 10th repository while still offering a 51K
+standalone `make a-de-regt` binary) and aiming the dual-engine overhaul
+squarely at rescuing `perlz` lexing and parsing, plus polishing `ccc_c`
+function-pointer typedef extraction.
+
+  PILLAR 1 — Layer 0 `a-de-regt` Shared Color Lens & Structural Scanner
+    - `utility_aderegt_color.{h,c}`:
+      Single shared read-only ANSI/plain palette (`ade_color_theme_t`,
+      bright cyan/white/red/green/blue/magenta/reverse-cyan), safe CSI escape
+      stripper (`ade_color_strip_csi`), and styled writer. Strictly zero
+      `getenv()`, zero `ncurses`, zero `<ctype.h>`, zero `libdl`, zero
+      `static const` tables in headers.
+    - `utility_aderegt_lens.{h,c}`:
+      Independent, fault-tolerant structural balance scanner
+      (`ade_lens_scan_struct`, tracking `()`, `[]`, `{}`, quotes, Perl `#`
+      comments, `$#arr` / `$"`, nested paired quote-like operators `q{}`,
+      `qq{}`, `qw()`, `m{}`, `s{}{}`, and C89 block comments, reporting exact
+      line/col of first anomaly) + line-buffered stdout/`--dump-tokens`
+      colorizer (`ade_lens_stream_line`, stripping incoming CSI escapes so it
+      never double-colors).
+    - Wired into `arch_utils_main.c` (`arch-utils a-de-regt [scan|stream|-h]`,
+      CLI-only `isatty()` + `NO_COLOR` gate) and standalone `aderegt_main.c`
+      (`make a-de-regt` -> `_install/bin/a-de-regt`, 51K).
+    - ABI-locked in `omnivault_guard.h` (`sizeof(ade_color_theme_t) == 72`,
+      `sizeof(ade_lens_anomaly_t) == 96`, `sizeof(ade_lens_scan_report_t) == 128`,
+      verified via `g++ -std=c++20` `[SEC-07]` without `-fno-exceptions`).
+
+  PILLAR 2 — `perlz` Dual-Stage Lexer Overhaul & X-Ray Diagnostics
+    - `perlz_lexer.{h,c}`:
+      Split `perlz` lexing into two cooperating stages:
+        * Stage A: Layer 0 `utility_lexer` structural tokenizer (`perlz_lexer_cfg`).
+        * Stage B: Explicit parser-requested `perlz_lex_quotelike()` handling
+          bare `/pat/` (strictly in term position — zero `/` division collision),
+          `m{}`, `s{}{}`, `q[]`, `qq{}`, `qw()`, `qr{}`, `tr{}{}` with proper
+          nested paired-delimiter depth counting, regex backslash preservation
+          (`m{a\{b\}c}`), and accurate multi-line line/col cursor sync.
+      Added `perlz_lexer_dump_tokens()` emitting `TOK <line>:<col> <KIND> <lexeme>`
+      (distinguishing `REGEX`, `QUOTELIKE`, and `SUMMARY`) pipeable straight
+      into `arch-utils a-de-regt stream` or `_install/bin/a-de-regt stream`.
+    - `perlz_command.c`:
+      Added `--dump-tokens` (X-ray token dump without VM execution) and
+      `--parse-only` (compile/syntax check without VM execution) to both
+      `perlz` and `miniperl`.
+
+  PILLAR 3 — `perlz` Parser Rescue & Differential Dual-Engine Sanity
+    - `perlz_parser.c`:
+        * Delegated `pz_scan_regex_after_op()` to Stage B `perlz_lex_quotelike()`
+          and added Stage B `q[...]` / `qq{...}` expression support in
+          `pz_parse_primary()`.
+        * Upgraded secondary `"..."` interpolation desugaring
+          (`pz_emit_interpolated_string`) to handle `$u->{name}`, `${tag}`,
+          `$u->{scores}->[1]`, and chained derefs without mutating the primary
+          token stream.
+        * Added Perl fat-comma (`=>`) bareword auto-quoting (`bare => val`),
+          bareword hash keys (`$h{bare}`, `$h->{bare}` via `pz_parse_hash_key_expr`),
+          unified postfix chains (`$a->{k}[0]->($h{bare})`, `$a->[0]{k}`),
+          `keys %$ref` / `values %$ref` (with optional parens), and `@$ref`
+          arrayref deref.
+        * Added trailing `if` / `unless` statement modifiers to scalar
+          assignment alongside `next if`, `last unless`, `return if`, `die unless`,
+          and `exit if`.
+    - `ztestsuite/test_perlz_rescue.c`:
+      Verified all new lex/parse behaviors plus differential dual-engine scans
+      (`ade_lens_scan_struct` + `perlz_lexer_dump_tokens`) across all 17
+      `lib/perlz/**/*.pm` modules.
+
+  PILLAR 4 — `ccc_c` Function-Pointer Typedef Polish & Large-File Audit
+    - `compiler_frontend.c`:
+      Fixed `in_typedef` parenthesized declarator handling in `ccc_parse_c_unit()`
+      so `typedef ret (*fn_name)(args...);` captures `fn_name` inside `(* ... )`
+      and skips trailing parameter lists instead of overwriting `last_ident`
+      with trailing parameter `ctx`.
+      Verified on `utility_tri_pkg.h`: all 7 callback typedefs extracted
+      (`utility_ac_match_fn`, `utility_rpm_sig_verify_fn`, `utility_rpm_policy_fn`,
+      `utility_rpm_repodata_fn`, `utility_alpm_sig_verify_fn`,
+      `utility_alpm_policy_fn`, `utility_alpm_db_fn`; 0 spurious `TYPEDEF ctx`).
+    - Large-file audit on `utility_tri_pkg.c` (90 KB, 2665+ lines):
+      Confirmed `CCC_MAX_TOKENS = 2000000U` with full-file scan (`errors=0`).
+
+  PILLAR 5 — Developer Ergonomics (`Makefile` Shorthand Targets)
+    - Fixed `make arch-utils` inside `~/omnivault/omnivault/Makefile` by
+      syncing `LAYER0_SOURCES` to auto-discover `utility_*.c` (matching
+      `Makefile.arch-utils`).
+    - Added individual shorthand targets in `~/omnivault/omnivault/Makefile`
+      (all forwarding `STATIC=` and `TOOLCHAIN=`):
+        * `make arch-utils` -> `_install/bin/arch-utils` (1.1M)
+        * `make a-de-regt`  -> `_install/bin/a-de-regt`  (51K)
+        * `make perlz`      -> `_install/bin/perlz` (707K), `miniperl` (564K), `perlz-dynamic`
+        * `make luaz`       -> `_install/bin/luaz` (321K), `luaz-dynamic` (362K)
+        * `make ccc`        -> `_install/bin/ccc`, `ccc_glue`
+
+==============================================================================
+2. COMPLETE NEW & MODIFIED FILE INVENTORY (`~/omnivault/omnivault/`)
+==============================================================================
+  NEW FILES:
+    - utility_aderegt_color.h / utility_aderegt_color.c
+    - utility_aderegt_lens.h  / utility_aderegt_lens.c
+    - aderegt_main.c
+    - perlz_lexer.h           / perlz_lexer.c
+    - ztestsuite/test_aderegt_lens.c
+    - ztestsuite/test_perlz_rescue.c
+    - ztestsuite/test_aderegt_perlz_rescue_proof.sh
+    - proof_aderegt_perlz_rescue.txt
+    - low_low_layer-0_dual_engine_arch-utils_a-de-regt_walkthrough.txt
+
+  UPDATED FILES:
+    - arch_utils_main.c       (wired `arch-utils a-de-regt [scan|stream|-h]`)
+    - perlz_command.c         (added `--dump-tokens`, `--parse-only`)
+    - perlz_parser.c          (Stage B quotelike, interp, fat-comma, postfix, modifiers)
+    - compiler_frontend.c     (function-pointer typedef declarator extraction fix)
+    - omnivault_guard.h       (C++20 static_assert ABI locks for ade_color/ade_lens)
+    - omni_build_columns.sh   (balanced 60 vs 59 build columns with 3 new C89 units)
+    - Makefile                (synced LAYER0_SOURCES, C_SOURCES, shorthand targets)
+    - Makefile.arch-utils     (added perlz_lexer.c to PERLZ_EMBED_SRCS)
+    - proof_full_stack_summary.txt (177/177 PASS)
+    - ../CONTEXT.md           (Section 1 refreshed to 177/177; Section 2 IDLE)
+
+==============================================================================
+3. VERIFICATION MATRIX (20/20 NEW GATES + 157/157 BASELINE = 177/177 PASS)
+==============================================================================
+  [ADE-01]  PASS — Zero <ctype.h>/ncurses/libdl/getenv() and zero // comments
+  [ADE-02]  PASS — test_aderegt_lens -O3 (9/9) + arch-utils a-de-regt scan/stream
+  [ADE-03]  PASS — test_aderegt_lens ASan+UBSan (detect_leaks=1): 0 leaks, 0 UB
+  [ADE-04]  PASS — Layer 0 a-de-regt static musl-gcc binary verified
+  [ADE-05]  PASS — audit-layer0, audit-footprint (0 libdl/pthread), [SEC-07], TLS-1.3 SHA-256
+  [PLEX-01] PASS — Division '/' vs regex '/pat/' disambiguation
+  [PLEX-02] PASS — Nested paired delimiters m{a\{b\}c} and s{foo\{1\}}{bar{2}}g
+  [PLEX-03] PASS — q[...] literal and qq{...} interpolated quote-like ops
+  [PLEX-04] PASS — perlz & miniperl --dump-tokens piped into a-de-regt stream
+  [PLEX-05] PASS — --dump-tokens distinguishes REGEX, QUOTELIKE, and SUMMARY
+  [PLEX-06] PASS — --dump-tokens clean on all 17 lib/perlz/*.pm modules
+  [PPAR-01] PASS — Secondary "..." interpolation ($u->{name}, ${tag}, $u->{scores}->[1])
+  [PPAR-02] PASS — Unified postfix chain $a->{k}[0]->($h{bare}) == 21 & fat-comma
+  [PPAR-03] PASS — keys %$ref and @$ref arrayref deref
+  [PPAR-04] PASS — Trailing statement modifiers (next if, assign if/unless)
+  [PPAR-05] PASS — Differential a-de-regt scan balanced on 17 lib/perlz/*.pm + --parse-only
+  [PPAR-06] PASS — Full perlz matrix (68/68 release, 17/17 cdef, 6/6 full, ASan, TSan, musl)
+  [CCCP-01] PASS — ccc_c --parse utility_tri_pkg.h extracts all 7 fn-ptr typedefs (0 ctx)
+  [CCCP-02] PASS — 90 KB utility_tri_pkg.c full-file scan (CCC_MAX_TOKENS=2000000, errors=0)
+  [CCCP-03] PASS — CCC regression suites (test-ccc-ir, test-ccc-x64, test-ccc-glue) PASS
+
+==============================================================================
+4. OPEN / NEXT STEPS FOR ARCHITECT REVIEW (EXTERNAL GEMINI NEON 4 HIGH)
+==============================================================================
+  1. Export Propagation:
+     Run `make export-all` / `./sync_and_build_all.sh` when ready to propagate
+     `utility_aderegt_{color,lens}.{h,c}`, `perlz_lexer.{h,c}`, and the new
+     `ztestsuite/test_{aderegt_lens,perlz_rescue}.c` files downstream across
+     all sibling repos (after confirming `export_>_*.sh` copies `test_*.c` as
+     desired).
+  2. Deeper `perlz` Rescue Candidates (Optional Phase 6):
+     - Full `perlz` `--parse-only` over all 17 `lib/perlz/**/*.pm` modules
+       (currently `test_perlz_rescue.c` verifies `a-de-regt` structural balance
+       and `--dump-tokens` on all 17 `.pm` files, plus `--parse-only` on
+       inline expressions; running `--parse-only` directly on every `.pm`
+       module will surface any remaining Perl 5 idioms like `my ($a, $b) = @_`
+       in anonymous subs or `tr///` VM opcodes).
+     - `omniash` (`sh`) pure ANSI C89 POSIX shell atop Layer 0 (`utility_lexer`,
+       `utility_cmd_dispatch`, `utility_aderegt_color`).
+==============================================================================

@@ -34,7 +34,7 @@ rm -f "$TARGET_DIR"/arch-utils "$TARGET_DIR"/test_layer0 "$TARGET_DIR"/test_phas
 
 copied_count=0
 for src in "$SCRIPT_DIR"/utility_*.c "$SCRIPT_DIR"/utility_*.h \
-           "$SCRIPT_DIR"/arch_utils_main.c \
+           "$SCRIPT_DIR"/arch_utils_main.c "$SCRIPT_DIR"/aderegt_main.c \
            "$SCRIPT_DIR"/compiler_frontend.c "$SCRIPT_DIR"/compiler_frontend.h "$SCRIPT_DIR"/compiler_ccc_xs.c "$SCRIPT_DIR"/compiler_ccc_xs.h \
            "$SCRIPT_DIR"/omnivault_m4.c "$SCRIPT_DIR"/omnivault_m4.h \
            "$SCRIPT_DIR"/perlz_*.c "$SCRIPT_DIR"/perlz_*.h \
@@ -70,7 +70,8 @@ for src in "$SCRIPT_DIR"/ztestsuite/test_layer0.c \
            "$SCRIPT_DIR"/ztestsuite/massive_test.rs "$SCRIPT_DIR"/ztestsuite/massive_test.zig \
            "$SCRIPT_DIR"/ztestsuite/massive_test.adb "$SCRIPT_DIR"/ztestsuite/massive_test.cob "$SCRIPT_DIR"/ztestsuite/massive_test.xs \
            "$SCRIPT_DIR"/ztestsuite/test_omni_m4.c \
-           "$SCRIPT_DIR"/ztestsuite/test_utility_compiler_plumbing.c; do
+           "$SCRIPT_DIR"/ztestsuite/test_utility_compiler_plumbing.c \
+           "$SCRIPT_DIR"/ztestsuite/test_aderegt_lens.c; do
     if [ -f "$src" ]; then
         filename="$(basename "$src")"
         cp -f "$src" "$TARGET_DIR/ztestsuite/$filename"

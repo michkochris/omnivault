@@ -606,13 +606,18 @@ static void ccc_parse_c_family_unit(
     utility_token_t tok;
     utility_diag_t diag;
     utility_slice_t last_ident;
+    utility_slice_t typedef_fn_name;
     size_t last_line = 0U;
     size_t last_col = 0U;
+    size_t typedef_fn_line = 0U;
+    size_t typedef_fn_col = 0U;
     int at_line_start = 1;
     int in_typedef = 0;
 
     last_ident.data = "";
     last_ident.len = 0U;
+    typedef_fn_name.data = "";
+    typedef_fn_name.len = 0U;
 
     while (u->token_count < CCC_MAX_TOKENS) {
         if (utility_lexer_next(lex, &tok, &diag) != UTILITY_SUCCESS) {
@@ -647,6 +652,7 @@ static void ccc_parse_c_family_unit(
             if (ccc_slice_eq_cstr(tok.lexeme, "typedef")) {
                 in_typedef = 1;
                 last_ident.len = 0U;
+                typedef_fn_name.len = 0U;
                 continue;
             }
 
@@ -736,6 +742,35 @@ static void ccc_parse_c_family_unit(
             continue;
         }
 
+        if (tok.kind == UTILITY_TOK_LPAREN && in_typedef) {
+            utility_token_t nxt;
+            if (utility_lexer_peek(lex, &nxt, &diag) == UTILITY_SUCCESS &&
+                (nxt.kind == UTILITY_TOK_OP || nxt.kind == UTILITY_TOK_PUNCT) &&
+                ccc_slice_eq_cstr(nxt.lexeme, "*")) {
+                size_t pdepth = 1U;
+                while (pdepth > 0U && u->token_count < CCC_MAX_TOKENS) {
+                    utility_token_t pt;
+                    if (utility_lexer_next(lex, &pt, &diag) != UTILITY_SUCCESS) {
+                        u->error_count++;
+                        break;
+                    }
+                    u->token_count++;
+                    if (pt.kind == UTILITY_TOK_EOF) break;
+                    if (pt.kind == UTILITY_TOK_LPAREN) pdepth++;
+                    else if (pt.kind == UTILITY_TOK_RPAREN) pdepth--;
+                    else if (pt.kind == UTILITY_TOK_IDENT && !ccc_is_keyword(u->lang, pt.lexeme) &&
+                             typedef_fn_name.len == 0U) {
+                        typedef_fn_name = pt.lexeme;
+                        typedef_fn_line = pt.line;
+                        typedef_fn_col  = pt.col;
+                    }
+                }
+            } else {
+                (void)ccc_scan_param_list(lex, u);
+            }
+            continue;
+        }
+
         if (tok.kind == UTILITY_TOK_LPAREN && !in_typedef && last_ident.len > 0U) {
             int pcnt = ccc_scan_param_list(lex, u);
             utility_token_t nxt;
@@ -770,13 +805,20 @@ static void ccc_parse_c_family_unit(
         }
 
         if (tok.kind == UTILITY_TOK_PUNCT && ccc_slice_eq_cstr(tok.lexeme, ";")) {
-            if (in_typedef && last_ident.len > 0U) {
-                (void)ccc_ast_push(u, CCC_AST_TYPEDEF, last_ident,
-                                   utility_slice_from_cstr("typedef"),
-                                   last_line, last_col);
+            if (in_typedef) {
+                if (typedef_fn_name.len > 0U) {
+                    (void)ccc_ast_push(u, CCC_AST_TYPEDEF, typedef_fn_name,
+                                       utility_slice_from_cstr("typedef"),
+                                       typedef_fn_line, typedef_fn_col);
+                } else if (last_ident.len > 0U) {
+                    (void)ccc_ast_push(u, CCC_AST_TYPEDEF, last_ident,
+                                       utility_slice_from_cstr("typedef"),
+                                       last_line, last_col);
+                }
             }
             in_typedef = 0;
             last_ident.len = 0U;
+            typedef_fn_name.len = 0U;
         }
     }
 }

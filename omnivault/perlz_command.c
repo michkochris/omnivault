@@ -17,6 +17,7 @@
 
 #include "perlz_api_abi.h"
 #include "perlz_internal.h"
+#include "perlz_lexer.h"
 
 static int perlz_use_color(FILE *out) {
     const char *no_color = getenv("NO_COLOR");
@@ -59,6 +60,8 @@ static void perlz_print_help(FILE *out) {
     fprintf(out, "  %s-I <dir>%s        %sadd module search path%s\n", c_hi, c_rst, c_wht, c_rst);
     fprintf(out, "  %s--no-env%s        %signore PERLZ_PATH%s\n", c_hi, c_rst, c_wht, c_rst);
     fprintf(out, "  %s--no-net%s        %sdisable network access%s\n", c_hi, c_rst, c_wht, c_rst);
+    fprintf(out, "  %s--dump-tokens%s   %sdump Stage A/B tokens (X-ray mode)%s\n", c_hi, c_rst, c_wht, c_rst);
+    fprintf(out, "  %s--parse-only%s    %scompile/syntax-check without executing%s\n", c_hi, c_rst, c_wht, c_rst);
     fprintf(out, "  %s-v, --version%s   %sprint version%s\n", c_hi, c_rst, c_wht, c_rst);
     fprintf(out, "  %s-h, --help%s      %sprint this help%s\n", c_hi, c_rst, c_wht, c_rst);
 }
@@ -113,6 +116,8 @@ PERLZ_API int perlz_main_with_xs_init(
     size_t src_len = 0U;
     int flag_n = 0;
     int flag_p = 0;
+    int flag_dump_tokens = 0;
+    int flag_parse_only = 0;
     int allow_net = 1;
     int allow_env = 1;
     char *env_path_buf = NULL;
@@ -137,6 +142,10 @@ PERLZ_API int perlz_main_with_xs_init(
             allow_net = 0;
         } else if (strcmp(a, "--no-env") == 0) {
             allow_env = 0;
+        } else if (strcmp(a, "--dump-tokens") == 0) {
+            flag_dump_tokens = 1;
+        } else if (strcmp(a, "--parse-only") == 0) {
+            flag_parse_only = 1;
         } else if (strcmp(a, "--") == 0) {
             first_file_arg = i + 1;
             break;
@@ -214,6 +223,13 @@ PERLZ_API int perlz_main_with_xs_init(
         src = wrapped_buf;
     }
 
+    if (flag_dump_tokens) {
+        int drc = perlz_lexer_dump_tokens(src, src_len, stdout);
+        free(wrapped_buf);
+        free(file_buf);
+        return (drc == 0) ? 0 : 1;
+    }
+
     /* Append PERLZ_PATH entries AFTER -I flags; skip empty ':' segments (never implicit '.') */
     if (allow_env) {
         const char *env_val = getenv("PERLZ_PATH");
@@ -253,6 +269,12 @@ PERLZ_API int perlz_main_with_xs_init(
                 (unsigned long)res.err_line, (unsigned long)res.err_col,
                 res.err_msg[0] ? res.err_msg : "syntax error");
         return 1;
+    }
+
+    if (flag_parse_only) {
+        perlz_prog_destroy(prog);
+        printf("perlz: syntax OK\n");
+        return 0;
     }
 
     if (xs_init_fn != NULL) {
