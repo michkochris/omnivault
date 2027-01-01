@@ -146,7 +146,7 @@ static void test_phase3_parser_rescue(void) {
         "[PPAR-03] keys %$ref and @$ref arrayref deref", out);
 
     /* PPAR-04: Trailing statement modifiers (next if, last unless, assignment if/unless) */
-    check(run_perlz_str(
+    check_out(run_perlz_str(
         "my $sum = 0; "
         "my $i = 0; "
         "while ($i < 6) { "
@@ -158,7 +158,34 @@ static void test_phase3_parser_rescue(void) {
         "$flag = 99 unless $sum == 12; "
         "print \"$sum:$flag\";",
         out, sizeof(out)) == 0 && strcmp(out, "12:1") == 0,
-        "[PPAR-04] trailing statement modifiers (next if, assign if/unless)");
+        "[PPAR-04] trailing statement modifiers (next if, assign if/unless)", out);
+
+    /* FIX-05: Unified simple-statement modifiers (condition evaluated strictly BEFORE body) */
+    check_out(run_perlz_str(
+        "my $line = 'status: clean_perlz'; "
+        "say $line if $line =~ m{clean_perlz}; "
+        "print 'nope' if 0; "
+        "say 'yes' unless 0;",
+        out, sizeof(out)) == 0 && strcmp(out, "status: clean_perlz\nyes\n") == 0,
+        "[FIX-05a] say/print trailing if/unless evaluates condition before body", out);
+
+    check_out(run_perlz_str(
+        "my @a = (1); "
+        "my $flag = 1; "
+        "push @a, 99 if $flag; "
+        "push @a, 77 unless $flag; "
+        "my $s = 'aaa'; "
+        "$s =~ s/a/b/g unless $flag; "
+        "my $t = 'aaa'; "
+        "$t =~ s/a/b/g if $flag; "
+        "print scalar(@a) . ':' . $a[1] . ':' . $s . ':' . $t;",
+        out, sizeof(out)) == 0 && strcmp(out, "2:99:aaa:bbb") == 0,
+        "[FIX-05b] push @a, 99 if $flag and $s =~ s/a/b/ unless/if $flag", out);
+
+    check_out(run_perlz_str(
+        "my $a = 1; my $b = 2; say $a $b;",
+        out, sizeof(out)) != 0,
+        "[FIX-05c] malformed 'say $a $b;' still rejected cleanly", out);
 }
 
 static void test_differential_lib_perlz_scan(void) {

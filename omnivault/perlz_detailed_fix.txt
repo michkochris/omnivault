@@ -1,0 +1,237 @@
+================================================================================
+
+FIX PLAN      : perlz_detailed_fix.txt
+
+TITLE         : Surgical `perlz` Simple-Statement Modifier Unification &
+
+                `test_hello.pl` End-to-End Verification
+
+LICENSE       : GNU GPLv3 (100% Clean-Room ANSI C89)
+
+MASTER TREE   : ~/omnivault/omnivault/
+
+BASELINE LOCK : 177/177 PASS (proof_full_stack_summary.txt) +
+
+                18/18 lib/perlz/**/*.pm --parse-only PASS +
+
+                MUSL_STATIC_VERIFIED_LOCAL — ZERO REGRESSIONS ALLOWED
+
+TARGET ABI    : Linux x86_64 SysV LP64, static musl libc (/usr/bin/musl-gcc)
+
+BUILD FLAGS   : -std=c89 -D_POSIX_C_SOURCE=200809L -D_XOPEN_SOURCE=700
+
+                -Wall -Wextra -Wpedantic -Werror -Wshadow -Wundef
+
+================================================================================
+
+
+
+
+
+1. ROOT CAUSE DIAGNOSIS (VERIFIED VIA `perlz --dump-tokens | a-de-regt stream`)
+
+--------------------------------------------------------------------------------
+
+1.1 Observed Failure
+
+    Running `./_install/bin/perlz test_hello.pl` and
+
+    `./_install/bin/perlz --parse-only test_hello.pl` fails at:
+
+
+
+      perlz: compile error at 18:11: expected ';' after print/say
+
+
+
+    Offending line 18:
+
+      say $line if $line =~ m{clean_perlz};
+
+
+
+1.2 Why It Happened
+
+    - Stage A + Stage B (`perlz_lexer.c`) tokenized all 126 tokens of
+
+      `test_hello.pl` with 0 errors (`TOK 18:11 IDENT if`, `TOK 18:23 REGEX
+
+      clean_perlz`).
+
+    - All 18/18 `lib/perlz/**/*.pm` modules already pass `--parse-only`.
+
+    - In `perlz_parser.c`, trailing statement modifiers (`if` / `unless`) are
+
+      currently handled per statement branch (e.g., `next`, `last`, `return`,
+
+      `die`, `exit`, and scalar assignment), whereas the `print` / `say`
+
+      branch (and other simple-statement branches) immediately expects `;`.
+
+
+
+
+
+2. SURGICAL FIX DESIGN (`perlz_parser.c`)
+
+--------------------------------------------------------------------------------
+
+2.1 Unify Trailing Statement-Modifier Handling
+
+    Instead of patching `print`/`say` in isolation, centralize trailing
+
+    `if` / `unless` modifier emission in `perlz_parser.c`:
+
+
+
+    - Factor a single helper (e.g., `pz_parse_optional_stmt_modifier()` or a
+
+      shared simple-statement wrapper `pz_parse_simple_stmt()`) that:
+
+        1. Records the start bytecode offset of the simple statement body (or
+
+           parses the simple statement body without consuming the trailing `;`).
+
+        2. Checks whether the next token is `if` or `unless`.
+
+        3. If present:
+
+           * Consumes `if` or `unless`, parses the condition expression, and
+
+             wraps the simple statement body with the conditional jump so the
+
+             condition is evaluated BEFORE executing the statement body
+
+             (matching Perl semantics: `say $x if $cond;` MUST NOT evaluate
+
+             or print `$x` when `$cond` is false).
+
+        4. Consumes the terminating `;` (or allows implicit termination before
+
+           closing `}` / `EOF`, matching Perl block-tail rules).
+
+
+
+    - Route ALL simple statements through this single tail check:
+
+        * `print` / `say` (including `print $fh ...` and `say $line if ...;`)
+
+        * Scalar / array / hash / deref assignments (`$x = 1 if ...;`,
+
+          `$h{k} = $v unless ...;`)
+
+        * `=~` / `!~` match & substitution statements (`$s =~ s/a/b/ if ...;`)
+
+        * `push` / `pop` / `unshift` / `shift` / `delete` / expression calls
+
+          (`push @a, $x if ...;`, `foo($x) unless ...;`)
+
+        * Flow control (`next`, `last`, `return`, `die`, `exit`)
+
+
+
+2.2 Hard Guardrails (Non-Negotiable)
+
+    - Strict ANSI C89 `-Werror` (zero `//` comments, zero mixed declarations,
+
+      zero `<ctype.h>` locale calls, zero `setjmp`/`longjmp`).
+
+    - Zero `libdl` / `libstdc++` in `_install/bin/perlz` and `miniperl`.
+
+    - `utility_tls13.{c,h}` untouched (SHA-256 unchanged).
+
+    - Do NOT relax any existing test or weaken syntax error reporting on
+
+      genuinely malformed code (e.g., `say $x $y;` must still fail cleanly).
+
+
+
+
+
+3. VERIFICATION & REGRESSION GATES
+
+--------------------------------------------------------------------------------
+
+  [FIX-01] `make perlz` compiles cleanly under strict C89 `-Werror`.
+
+  [FIX-02] `./_install/bin/perlz --parse-only test_hello.pl` exits 0.
+
+  [FIX-03] `./_install/bin/perlz test_hello.pl` executes cleanly and prints:
+
+             hello from perlz (zenith) on Layer-0!
+
+             top score = 42
+
+             raw literal: $not_expanded
+
+             status: clean_perlz ratio=42
+
+             active => arch-utils
+
+             active => perlz
+
+             user keys count = 2
+
+  [FIX-04] False-condition modifier check:
+
+             `./_install/bin/perlz -e 'my $x = 0; say "BAD" if $x; say "OK" unless $x;'`
+
+             prints ONLY `OK` (proves condition runs BEFORE body).
+
+  [FIX-05] Add regression cases to `ztestsuite/test_perlz_rescue.c` covering:
+
+             - `say $line if $line =~ m{clean_perlz};`
+
+             - `print "nope" if 0;` / `say "yes" unless 0;`
+
+             - `push @a, 99 if $flag;` / `$s =~ s/a/b/ unless $flag;`
+
+             - Malformed `say $a $b;` still rejected cleanly.
+
+  [FIX-06] 18/18 `lib/perlz/**/*.pm` `--parse-only` sweep remains 18/18 PASS.
+
+  [FIX-07] Full `perlz` verification matrix remains 100% PASS:
+
+             - `test-perlz-release` (68/68)
+
+             - `test-perlz-asan` (ASan+UBSan, `detect_leaks=1`, 0 leaks)
+
+             - `test-perlz-tsan` (2-thread TSan, 0 races)
+
+             - `test-perlz-full` (6/6) & `test-cdef-extbuild` (17/17)
+
+             - `make -f Makefile.perlz musl-all test-perlz-musl`
+
+             - `test_perlz_rescue` (-O3 & ASan+UBSan)
+
+
+
+
+
+4. KICKOFF PROMPT FOR ANTIGRAVITY
+
+--------------------------------------------------------------------------------
+
+  Read ~/omnivault/omnivault/perlz_detailed_fix.txt and execute it in
+
+  ~/omnivault/omnivault/.
+
+
+
+  Unify trailing `if` / `unless` statement-modifier handling in `perlz_parser.c`
+
+  across all simple statements (including `print`/`say`, assignments, `=~`/`!~`,
+
+  list ops, expression calls, and flow control) so the condition is evaluated
+
+  BEFORE the statement body. Rebuild `make perlz`, verify `test_hello.pl`
+
+  (`--parse-only` and live execution), add regression cases to
+
+  `ztestsuite/test_perlz_rescue.c`, and confirm 18/18 `lib/perlz/**/*.pm`
+
+  `--parse-only`, `test-perlz-release`, ASan+UBSan, TSan, and `musl-all` all
+
+  pass with zero regressions. Do not run git push.
+
+================================================================================
