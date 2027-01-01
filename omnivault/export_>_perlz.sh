@@ -70,7 +70,8 @@ for src in "$SCRIPT_DIR"/ztestsuite/test_layer0.c \
            "$SCRIPT_DIR"/ztestsuite/test_phase4a_gen2.c \
            "$SCRIPT_DIR"/ztestsuite/test_perlz.c \
            "$SCRIPT_DIR"/ztestsuite/test_cdef_extbuild.c \
-           "$SCRIPT_DIR"/ztestsuite/test_perlz_rescue.c; do
+           "$SCRIPT_DIR"/ztestsuite/test_perlz_rescue.c \
+           "$SCRIPT_DIR"/ztestsuite/test_perlz_full.c; do
     if [ -f "$src" ]; then
         filename="$(basename "$src")"
         cp -f "$src" "$TARGET_DIR/ztestsuite/$filename"

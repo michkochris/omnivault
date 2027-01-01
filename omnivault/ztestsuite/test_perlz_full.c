@@ -46,6 +46,7 @@ static int run_perl_script_expect(const char *bin, const char *script_path,
 
 int main(void) {
     printf("=== Phase 5 Verification Suite: Full perlz (8 Stdlib Modules + perlz-dynamic) ===\n");
+    (void)mkdir("_build_verify", 0755);
     (void)mkdir("_build_verify/pz_full", 0755);
 
     /* [FPERLZ-01] File::Spec, File::Basename, Cwd on Stage-1 miniperl */

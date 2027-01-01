@@ -357,10 +357,10 @@ test-perlz-musl:
 	@printf "$(C_GREEN)$(C_BOLD)==> [MUSL-OK] Static musl 128 KB stack + 4-worker codecs + virtual Digest::SHA/Zstd + PERLZ_PATH/--no-env + -pe PASSED!$(C_RESET)\n"
 	@$(MAKE) -f $(firstword $(MAKEFILE_LIST)) clean >/dev/null
 
-test-cdef-extbuild: $(TEST_DIR)/test_cdef_extbuild.c $(TARGET_L0_A) $(PERLZ_C_OBJS) $(TARGET_MINIPERL)
+test-cdef-extbuild: $(TEST_DIR)/test_cdef_extbuild.c $(TARGET_L0_A) $(TARGET_PERLZ_A) $(TARGET_MINIPERL)
 	@mkdir -p $(BIN_DIR)
 	@printf "$(C_CYAN)$(C_BOLD)==> [perlz -O3] Running FFI::C89 & utility_cdef_ffi verification suite...$(C_RESET)\n"
-	@$(CC) $(CFLAGS) $(TEST_DIR)/test_cdef_extbuild.c $(PERLZ_C_OBJS) $(TARGET_L0_A) $(LIBS) -o $(BIN_DIR)/test_cdef_extbuild
+	@$(CC) $(CFLAGS) $(TEST_DIR)/test_cdef_extbuild.c $(TARGET_PERLZ_A) $(TARGET_L0_A) $(LIBS) -o $(BIN_DIR)/test_cdef_extbuild
 	@$(BIN_DIR)/test_cdef_extbuild
 	@rm -f $(BIN_DIR)/test_cdef_extbuild
 
