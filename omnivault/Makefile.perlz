@@ -100,8 +100,9 @@ L0_SOURCES  = $(filter-out arch_utils_main.c utility_md5sums.c $(TLS_EXCLUDE), $
 L0_OBJS     = $(L0_SOURCES:.c=.pzl0.o)
 L0_PIC_OBJS = $(L0_SOURCES:.c=.pzl0pic.o)
 
-# perlz runtime/VM sources (auto-discovered as perlz_*.c / perlz_*.cc grow)
-PERLZ_C_SOURCES   = $(filter-out perlz_command.c, $(sort $(notdir $(wildcard perlz_*.c))))
+# perlz runtime/VM sources (auto-discovered as perlz_*.c / perlz_*.cc grow;
+# strictly exclude standalone entrypoints and Stage-2 POSIX DynaLoader from libperlz)
+PERLZ_C_SOURCES   = $(filter-out perlz_command.c perlz_entry_miniperl.c perlz_entry_staticxs.c perlz_entry_fullperl.c perlz_dynaloader_posix.c, $(sort $(notdir $(wildcard perlz_*.c))))
 PERLZ_CXX_SOURCES = $(sort $(notdir $(wildcard perlz_*.cc)))
 PERLZ_C_OBJS      = $(PERLZ_C_SOURCES:.c=.pz.o)
 PERLZ_C_PIC_OBJS  = $(PERLZ_C_SOURCES:.c=.pzpic.o)

@@ -133,11 +133,28 @@ perlz_val_t perlz_val_int(utility_i64_t i) {
     return v;
 }
 
+perlz_val_t perlz_val_uint(utility_u64_t u) {
+    perlz_val_t v;
+    v.tag = (utility_u32_t)PERLZ_VAL_UINT;
+    v.flags = PERLZ_VFLAG_NONE;
+    v.u.u64 = u;
+    return v;
+}
+
 perlz_val_t perlz_val_float(double f) {
     perlz_val_t v;
     v.tag = (utility_u32_t)PERLZ_VAL_FLOAT;
     v.flags = PERLZ_VFLAG_NONE;
     v.u.f = f;
+    return v;
+}
+
+perlz_val_t perlz_val_opaque(utility_u64_t tag, void *ptr) {
+    perlz_val_t v;
+    v.tag = (utility_u32_t)PERLZ_VAL_OPAQUE;
+    v.flags = PERLZ_VFLAG_NONE;
+    v.u.opaque.type_tag = tag;
+    v.u.opaque.ptr = ptr;
     return v;
 }
 
@@ -162,6 +179,54 @@ int perlz_val_str_owned(perlz_thr_t *thr, const char *s, size_t len, perlz_val_t
     out->u.s.data = buf;
     out->u.s.len = len;
     return 0;
+}
+
+int perlz_val_closure_new(perlz_thr_t *thr, utility_u32_t sub_idx,
+                          const perlz_val_t *caps, utility_u32_t cap_count,
+                          perlz_val_t *out) {
+    perlz_closure_t *cl;
+    utility_u32_t i;
+    if (!thr || !out) return -1;
+    cl = (perlz_closure_t *)perlz_thr_alloc(thr, sizeof(perlz_closure_t));
+    if (!cl) return -1;
+    cl->sub_idx = sub_idx;
+    cl->cap_count = cap_count;
+    cl->caps = NULL;
+    if (cap_count > 0U) {
+        cl->caps = (perlz_val_t *)perlz_thr_alloc(thr, (size_t)cap_count * sizeof(perlz_val_t));
+        if (!cl->caps) {
+            perlz_thr_free(thr, cl, sizeof(perlz_closure_t));
+            return -1;
+        }
+        for (i = 0U; i < cap_count; i++) {
+            cl->caps[i] = perlz_val_undef();
+        }
+        for (i = 0U; i < cap_count; i++) {
+            if (caps && perlz_val_clone(thr, &caps[i], &cl->caps[i]) != 0) {
+                utility_u32_t j;
+                for (j = 0U; j < i; j++) perlz_val_drop(thr, &cl->caps[j]);
+                perlz_thr_free(thr, cl->caps, (size_t)cap_count * sizeof(perlz_val_t));
+                perlz_thr_free(thr, cl, sizeof(perlz_closure_t));
+                return -1;
+            }
+        }
+    }
+    out->tag = (utility_u32_t)PERLZ_VAL_CLOSURE;
+    out->flags = PERLZ_VFLAG_OWNED;
+    out->u.closure = cl;
+    return 0;
+}
+
+static void pz_closure_destroy(perlz_thr_t *thr, perlz_closure_t *cl) {
+    utility_u32_t i;
+    if (!cl) return;
+    if (cl->caps) {
+        for (i = 0U; i < cl->cap_count; i++) {
+            perlz_val_drop(thr, &cl->caps[i]);
+        }
+        perlz_thr_free(thr, cl->caps, (size_t)cl->cap_count * sizeof(perlz_val_t));
+    }
+    perlz_thr_free(thr, cl, sizeof(perlz_closure_t));
 }
 
 static void pz_arr_destroy(perlz_thr_t *thr, perlz_arr_t *arr) {
@@ -203,6 +268,8 @@ void perlz_val_drop(perlz_thr_t *thr, perlz_val_t *v) {
         pz_hash_destroy(thr, v->u.hash);
     } else if (v->tag == (utility_u32_t)PERLZ_VAL_CHAN && v->u.chan != NULL) {
         perlz_chan_release(v->u.chan);
+    } else if (v->tag == (utility_u32_t)PERLZ_VAL_CLOSURE && v->u.closure != NULL) {
+        pz_closure_destroy(thr, v->u.closure);
     }
     v->tag = (utility_u32_t)PERLZ_VAL_UNDEF;
     v->flags = PERLZ_VFLAG_NONE;
@@ -255,6 +322,10 @@ int perlz_val_clone(perlz_thr_t *thr, const perlz_val_t *src, perlz_val_t *dst) 
         *dst = *src;
         return 0;
     }
+    if (src->tag == (utility_u32_t)PERLZ_VAL_CLOSURE && src->u.closure != NULL) {
+        return perlz_val_closure_new(thr, src->u.closure->sub_idx,
+                                     src->u.closure->caps, src->u.closure->cap_count, dst);
+    }
     *dst = *src;
     return 0;
 }
@@ -262,10 +333,11 @@ int perlz_val_clone(perlz_thr_t *thr, const perlz_val_t *src, perlz_val_t *dst) 
 int perlz_val_is_truthy(const perlz_val_t *v) {
     if (!v) return 0;
     switch ((perlz_val_tag_t)v->tag) {
-        case PERLZ_VAL_UNDEF: return 0;
-        case PERLZ_VAL_BOOL:  return (v->u.i != 0) ? 1 : 0;
-        case PERLZ_VAL_INT:   return (v->u.i != 0) ? 1 : 0;
-        case PERLZ_VAL_FLOAT: return (v->u.f != 0.0) ? 1 : 0;
+        case PERLZ_VAL_UNDEF:   return 0;
+        case PERLZ_VAL_BOOL:    return (v->u.i != 0) ? 1 : 0;
+        case PERLZ_VAL_INT:     return (v->u.i != 0) ? 1 : 0;
+        case PERLZ_VAL_UINT:    return (v->u.u64 != 0U) ? 1 : 0;
+        case PERLZ_VAL_FLOAT:   return (v->u.f != 0.0) ? 1 : 0;
         case PERLZ_VAL_STR:
             if (v->u.s.len == 0U) return 0;
             if (v->u.s.len == 1U && v->u.s.data[0] == '0') return 0;
@@ -276,7 +348,12 @@ int perlz_val_is_truthy(const perlz_val_t *v) {
             return (v->u.hash && v->u.hash->used > 0U) ? 1 : 0;
         case PERLZ_VAL_CHAN:
             return (v->u.chan != NULL) ? 1 : 0;
+        case PERLZ_VAL_OPAQUE:
+            return (v->u.opaque.ptr != NULL) ? 1 : 0;
+        case PERLZ_VAL_CLOSURE:
+            return (v->u.closure != NULL) ? 1 : 0;
         case PERLZ_VAL_FH:
+        case PERLZ_VAL_DIR:
             return 1;
         default: return 0;
     }
@@ -287,6 +364,8 @@ int perlz_val_to_num(const perlz_val_t *v, int *out_is_float, utility_i64_t *out
     switch ((perlz_val_tag_t)v->tag) {
         case PERLZ_VAL_INT:
             *out_is_float = 0; *out_i = v->u.i; *out_f = (double)v->u.i; return 0;
+        case PERLZ_VAL_UINT:
+            *out_is_float = 0; *out_i = (utility_i64_t)v->u.u64; *out_f = (double)v->u.u64; return 0;
         case PERLZ_VAL_BOOL:
             *out_is_float = 0; *out_i = v->u.i ? 1 : 0; *out_f = (double)(*out_i); return 0;
         case PERLZ_VAL_FLOAT:
@@ -341,6 +420,9 @@ int perlz_val_to_str_view(perlz_thr_t *thr, const perlz_val_t *v, char tmp_buf[6
         case PERLZ_VAL_INT:
             sprintf(tmp_buf, "%ld", (long)v->u.i);
             out_view->data = tmp_buf; out_view->len = strlen(tmp_buf); return 0;
+        case PERLZ_VAL_UINT:
+            sprintf(tmp_buf, "%lu", (unsigned long)v->u.u64);
+            out_view->data = tmp_buf; out_view->len = strlen(tmp_buf); return 0;
         case PERLZ_VAL_FLOAT:
             sprintf(tmp_buf, "%.15g", v->u.f);
             out_view->data = tmp_buf; out_view->len = strlen(tmp_buf); return 0;
@@ -353,6 +435,11 @@ int perlz_val_to_str_view(perlz_thr_t *thr, const perlz_val_t *v, char tmp_buf[6
         case PERLZ_VAL_HASH:
             sprintf(tmp_buf, "%lu", (unsigned long)(v->u.hash ? v->u.hash->used : 0U));
             out_view->data = tmp_buf; out_view->len = strlen(tmp_buf); return 0;
+        case PERLZ_VAL_OPAQUE:
+            sprintf(tmp_buf, "OPAQUE(0x%lx)", (unsigned long)v->u.opaque.type_tag);
+            out_view->data = tmp_buf; out_view->len = strlen(tmp_buf); return 0;
+        case PERLZ_VAL_CLOSURE:
+            out_view->data = "CODE"; out_view->len = 4U; return 0;
         case PERLZ_VAL_UNDEF:
         default:
             out_view->data = ""; out_view->len = 0U; return 0;
@@ -454,6 +541,34 @@ int perlz_arr_pop(perlz_thr_t *thr, perlz_arr_t *arr, perlz_val_t *out) {
         return 0;
     }
     *out = arr->items[--arr->len];
+    return 0;
+}
+
+int perlz_arr_shift(perlz_thr_t *thr, perlz_arr_t *arr, perlz_val_t *out) {
+    (void)thr;
+    if (!arr || arr->len == 0U) {
+        *out = perlz_val_undef();
+        return 0;
+    }
+    *out = arr->items[0];
+    if (arr->len > 1U) {
+        memmove(&arr->items[0], &arr->items[1], (size_t)(arr->len - 1U) * sizeof(perlz_val_t));
+    }
+    arr->len--;
+    return 0;
+}
+
+int perlz_arr_unshift(perlz_thr_t *thr, perlz_arr_t *arr, perlz_val_t val) {
+    if (!arr) { perlz_val_drop(thr, &val); return -1; }
+    if (pz_arr_ensure_cap(thr, arr, arr->len + 1U) != 0) {
+        perlz_val_drop(thr, &val);
+        return -1;
+    }
+    if (arr->len > 0U) {
+        memmove(&arr->items[1], &arr->items[0], (size_t)arr->len * sizeof(perlz_val_t));
+    }
+    arr->items[0] = val;
+    arr->len++;
     return 0;
 }
 

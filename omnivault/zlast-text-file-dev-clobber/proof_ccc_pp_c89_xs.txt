@@ -1,0 +1,33 @@
+PASS [PP-01] trigraphs + line-splice + exact __LINE__
+PASS [PP-02] comment-to-space + strict C89 // + unterminated /* error
+PASS [PP-03] Prosser self-recursion and mutual recursion terminate cleanly
+PASS [PP-04] blue-painting nested macro re-invocation in argument expansion
+PASS [PP-05] stringify # escaping + valid ## paste + invalid ## error
+PASS [PP-06] #if/#elif defined, char const, signed/unsigned promo, short-circuit div0
+PASS [PP-07] nested #include + computed macro include + cycle depth cap 64
+PASS [PP-08] #line remapping in __FILE__, __LINE__, and utility_diag
+PASS [PP-09] predefined macros + reject #undef __LINE__ / #define defined
+PASS [PP-10] exponential macro bomb halted cleanly by token budget cap
+PASS [C89-01] 32 keywords + escapes + string concat + strict pp-number
+PASS [C89-02] C89 typedef lexer hack & block-scope shadowing
+PASS [C89-03] spiral declarators + abstract declarators in casts/sizeof
+PASS [C89-04] strict C89 block rule rejects mixed declarations after statements
+PASS [C89-05] 15-level expression precedence, ternary, comma, ptr diff, casts
+PASS [C89-06] LP64 struct/union/bitfield sizeof & offsetof parity with host gcc
+PASS [C89-07] const write, incomplete type, duplicate case, invalid spec, undefined goto rejected
+PASS [C89-08] ICE constant folding for enum, array bounds, bitfields, switch cases
+PASS [C89-09] self-parse of 7 Layer 0 headers + utility_preproc_scanner.c via C89 shim
+PASS [XS-01] preamble typedef/enum/struct harvesting resolves custom types in ANSI + classic XS
+PASS [XS-02] const char *, u64, utility_slice_t, opaque struct * emit valid Tier 3 bindings
+PASS [XS-03] generated .c self-parses cleanly through ccc_pp + ccc_c (and gcc -std=c89 verified)
+PASS [XS-04] emitted perlz_xs_module_desc_v1 matches ABI magic, version, size, BOOT/FINI/CLEANUP
+PASS [XS-05] --static-symbol emits collision-free static archive descriptor
+PASS [NEG-01] rejects pTHX_/aTHX_/dTHX with file:line:col diagnostic
+PASS [NEG-02] rejects dSP/ST(n)/PPCODE/XSRETURN with file:line:col diagnostic
+PASS [NEG-03] rejects XSUB.h/SV*/SvPVX/croak() with file:line:col diagnostic
+PASS [NEG-04] rejects executable Perl .typemap ($arg/$var/INPUT) with diagnostic
+PASS [XS-06] all [NEG-01]..[NEG-04] Perl 5 XS guardrails fail fast
+PASS [SAFE-01] strict C89 zero-warning static build PASS (GCC_STATIC_FALLBACK; MUSL_PENDING_LOCAL)
+PASS [SAFE-02] -O3 + ASan + UBSan full ccc_pp + ccc_c + ccc_xs test suite zero leaks or UB
+PASS [SAFE-03] libarchutils.a/.so zero libdl, libarchutils.so zero pthread NEEDED, 9 new objects zero pthread/dl, utility_tls13 SHA-256 unchanged
+PASS [SAFE-04] Makefile.arch-utils audit-layer0 and audit-footprint 100% green

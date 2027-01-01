@@ -16,6 +16,7 @@
 #include <unistd.h>
 
 #include "perlz_api_abi.h"
+#include "perlz_internal.h"
 
 static int perlz_use_color(FILE *out) {
     const char *no_color = getenv("NO_COLOR");
@@ -98,7 +99,11 @@ static char *perlz_wrap_line_loop(const char *code, size_t code_len, int auto_pr
     return buf;
 }
 
-PERLZ_API int perlz_main(int argc, char **argv) {
+PERLZ_API int perlz_main_with_xs_init(
+    int argc,
+    char **argv,
+    perlz_stage_xs_init_fn xs_init_fn
+) {
     const char *inline_code = NULL;
     const char *script_path = NULL;
     char *file_buf = NULL;
@@ -250,6 +255,15 @@ PERLZ_API int perlz_main(int argc, char **argv) {
         return 1;
     }
 
+    if (xs_init_fn != NULL) {
+        perlz_status_t xrc = xs_init_fn(prog);
+        if (xrc != PERLZ_OK) {
+            fprintf(stderr, "perlz: XS stage init failed (code %d)\n", (int)xrc);
+            perlz_prog_destroy(prog);
+            return 1;
+        }
+    }
+
     if ((flag_n || flag_p) && first_file_arg < argc) {
         int exit_code = 0;
         for (i = first_file_arg; i < argc; i++) {
@@ -267,7 +281,7 @@ PERLZ_API int perlz_main(int argc, char **argv) {
                 }
                 close_in = 1;
             }
-            rc = perlz_run_with_stdin(prog, &cfg, in_fp, stdout, stderr, &res);
+            rc = perlz_vm_run_ex(prog, &cfg, in_fp, stdout, NULL, stderr, NULL, 0U, &res);
             if (close_in) fclose(in_fp);
             if (rc != PERLZ_OK) {
                 fprintf(stderr, "perlz: runtime fault (code %d, steps=%lu)\n",
@@ -281,17 +295,30 @@ PERLZ_API int perlz_main(int argc, char **argv) {
         return exit_code;
     }
 
-    rc = perlz_run_with_stdin(prog, &cfg, stdin, stdout, stderr, &res);
+    {
+        const char *const *s_argv = NULL;
+        utility_u32_t s_argc = 0U;
+        if (first_file_arg < argc) {
+            s_argv = (const char *const *)&argv[first_file_arg];
+            s_argc = (utility_u32_t)(argc - first_file_arg);
+        }
+        rc = perlz_vm_run_ex(prog, &cfg, stdin, stdout, NULL, stderr, s_argv, s_argc, &res);
+    }
     perlz_prog_destroy(prog);
     if (rc != PERLZ_OK) {
-        fprintf(stderr, "perlz: runtime fault (code %d, steps=%lu)\n",
-                (int)rc, (unsigned long)res.steps_executed);
+        fprintf(stderr, "perlz: runtime fault (code %d, steps=%lu)%s%s\n",
+                (int)rc, (unsigned long)res.steps_executed,
+                res.err_msg[0] ? ": " : "", res.err_msg);
         return 1;
     }
     return (int)res.exit_code;
 }
 
-#if !defined(OMNIVAULT_EMBED_PERLZ) && !defined(ARCH_UTILS_EMBED_PERLZ)
+PERLZ_API int perlz_main(int argc, char **argv) {
+    return perlz_main_with_xs_init(argc, argv, NULL);
+}
+
+#if !defined(OMNIVAULT_EMBED_PERLZ) && !defined(ARCH_UTILS_EMBED_PERLZ) && !defined(PERLZ_STAGE_EXTERNAL_MAIN)
 int main(int argc, char **argv) {
     return perlz_main(argc, argv);
 }

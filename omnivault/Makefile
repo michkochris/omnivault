@@ -210,7 +210,7 @@ C_SOURCES   = omnivault_core.c omnivault_cli.c omnivault_solaris.c omnivault_orb
               util_dvf_cli.c util_dvf_auto.c util_dvf_config.c util_dvf_db.c util_dvf_fsm.c util_dvf_rpm.c \
               omnivault_ipc.c omnivault_broker.c omnivault_spawn.c omnivault_event_loop.c omnivault_m4.c \
               arch_utils_main.c compiler_frontend.c compiler_ccc_xs.c \
-              perlz_channel.c perlz_file_io.c perlz_parser.c perlz_system.c perlz_value.c perlz_virtual_machine.c perlz_command.c \
+              perlz_channel.c perlz_file_io.c perlz_parser.c perlz_system.c perlz_value.c perlz_virtual_machine.c perlz_xs_registry.c perlz_core_builtins.c perlz_command.c \
               omnivault_beacon.c omnivault_http_fsm.c omnivault_stream.c \
               utility_config.c utility_state.c utility_stream.c utility_http_fsm.c utility_network.c utility_http_2.c utility_http_3.c utility_deflate.c utility_xz.c utility_zstd.c utility_cpio.c \
               utility_tri_pkg.c utility_tri_pkg_deb.c utility_tri_pkg_rpm.c utility_tri_pkg_alpm.c utility_resolver.c utility_security.c utility_slice.c utility_arena.c utility_interner.c utility_symbol_table.c utility_diagnostic.c utility_scanner.c utility_lexer.c utility_expression.c utility_regex.c utility_diff.c utility_keccak.c utility_mlkem768.c $(TLS_DRIVER_SRC)

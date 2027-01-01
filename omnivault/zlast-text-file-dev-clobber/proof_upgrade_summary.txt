@@ -1,0 +1,47 @@
+==============================================================================
+OMNIVAULT LAYER 0 (ccc_pp / ccc_c / ccc_xs) + PERLZ (STAGE 1 / 1.5 / 2)
+END-TO-END CLEAN-ROOM ANSI C89 UPGRADE VERIFICATION SUMMARY
+==============================================================================
+Date:       2026-12-31
+Toolchain:  GCC 12.2 (Debian 12 x86_64) | Strict -std=c89 -Wall -Wextra -Wpedantic -Werror -Wshadow -Wundef
+Static:     PASS (GCC_STATIC_FALLBACK; MUSL_PENDING_LOCAL) [musl-gcc unavailable in unprivileged container]
+TLS 1.3:    utility_tls13.c / utility_tls13.h SHA-256 UNCHANGED (verified)
+
+PART I — LAYER 0 COMPILER TOOLCHAIN (proof_ccc_pp_c89_xs.txt: 33/33 PASS)
+  Phase 1 (ccc_pp):   [PP-01]..[PP-10]   10/10 PASS (-O3, gcc -static fallback, ASan+UBSan)
+  Phase 2 (ccc_c):    [C89-01]..[C89-09]  9/9  PASS (-O3, gcc -static fallback, ASan+UBSan, C89 shim self-parse)
+  Phase 3 (ccc_xs):   [XS-01]..[XS-06]    6/6  PASS (-O3, gcc -static fallback, ASan+UBSan)
+  Guardrails:         [NEG-01]..[NEG-04]  4/4  PASS (Perl 5 XS pTHX/dSP/XSUB/typemap bans)
+  Layer 0 Safety:     [SAFE-01]..[SAFE-04] 4/4 PASS (audit-layer0, audit-footprint, zero libdl/pthread)
+
+PART II — UNIFIED PERLZ CORE & 3-STAGE XS (proof_perlz_miniperl_xs.txt: 24/24 PASS)
+  Phase 4 (Stage 1):   [MP-01]..[MP-07]     7/7 PASS (miniperl + pure-Perl stdlib + ConfigGen)
+  Phase 5 (Stage 1.5): [XS15-01]..[XS15-04] 4/4 PASS (perlz-static-xs + FastMath/SliceCodec + 2-thread TSan)
+  Phase 6 (Stage 2):   [DL-01]..[DL-04]     4/4 PASS (DynaLoader RTLD_NOW|RTLD_LOCAL + -Wl,--export-dynamic)
+  Stage-2 TSan:        [THR-01]             1/1 PASS (100 runs, 0 races over dlopen .so)
+  Negative Gates:      [NEG-05]..[NEG-09]   5/5 PASS (zero libdl/pthread leaks, ABI/NUL/opaque/race checks)
+  Ecosystem & ABI:     [SAFE-01]..[SAFE-03] 3/3 PASS (arch-utils, libperlz 68/68 + ABI, omnivault 53v53, C++20 guard)
+
+LOCKED ARTIFACT SIZES & ISOLATION AUDIT
+  _install/lib/libarchutils.a       1.5M  | libdl=0 | perlz_*=0
+  _install/lib/libarchutils.so      944K  | libdl=0 | perlz_*=0 | pthread NEEDED=0
+  _install/lib/libperlz.a           1.8M  | libdl=0
+  _install/lib/libperlz.so          1.2M  | libdl=0 | hidden-visibility PERLZ_API only
+  _install/bin/arch-utils           980K  | libdl=0 | embedded perlz data=192B bss=40B
+  _install/bin/omnivault            1.4M  | libdl=0 | 53 vs 53 symmetrical columns
+  _build_verify/miniperl            523K  | libdl=0 | static=1.5M (GCC_STATIC_FALLBACK; MUSL_PENDING_LOCAL)
+  _build_verify/perlz-static-xs     528K  | libdl=0 | static=1.5M (GCC_STATIC_FALLBACK; MUSL_PENDING_LOCAL)
+  _build_verify/perlz               544K  | libdl=YES (RTLD_NOW|RTLD_LOCAL ONLY) | -Wl,--export-dynamic
+
+NEW CLEAN-ROOM MODULES (MEDIUM-LENGTH NAMING LAW, ZERO PARALLEL VMS)
+  Layer 0 ccc_pp:  utility_preproc_scanner.{h,c}, utility_preproc_macros.{h,c}, utility_preproc_engine.{h,c}
+  Layer 0 ccc_c:   utility_c89_tokens.{h,c}, utility_c89_types.{h,c}, utility_c89_parser.{h,c}
+  Layer 0 ccc_xs:  utility_xs_typemap.{h,c}, utility_xs_parser.{h,c}, utility_xs_emitter.{h,c}
+  Tier 3 XS ABI:   perlz_xs_interface.h (C++20 static_assert locked in omnivault_guard.h)
+  Unified perlz:   perlz_xs_registry.{h,c}, perlz_core_builtins.{h,c}, perlz_dynaloader_posix.{h,c}
+  Stage Entries:   perlz_entry_miniperl.c, perlz_entry_staticxs.c, perlz_entry_fullperl.c
+  Pure-Perl Lib:   lib/perlz/{strict,warnings,Exporter,Carp,DynaLoader}.pm,
+                   lib/perlz/Text/ParseWords.pm, lib/perlz/Getopt/Long.pm, lib/perlz/File/Find.pm
+
+TOTAL GATES: 57/57 PASS (33 Part I + 24 Part II)
+OVERALL: PASS

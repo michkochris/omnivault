@@ -13,6 +13,7 @@
  ******************************************************************************/
 
 #include "perlz_internal.h"
+#include "perlz_core_builtins.h"
 
 static int pz_vm_push(perlz_thr_t *thr, perlz_val_t v) {
     if (thr->sp >= thr->stack_cap) {
@@ -111,7 +112,7 @@ static void *pz_worker_entry(void *arg) {
     thr->stack = (perlz_val_t *)calloc(thr->stack_cap, sizeof(perlz_val_t));
     thr->locals = (perlz_val_t *)calloc(thr->locals_cap, sizeof(perlz_val_t));
     thr->ours = (perlz_val_t *)calloc(thr->ours_cap, sizeof(perlz_val_t));
-    thr->frames = (perlz_frame_t *)calloc(thr->frames_cap, sizeof(perlz_frame_t));
+    thr->frames = (perlz_vm_frame_t *)calloc(thr->frames_cap, sizeof(perlz_vm_frame_t));
     if (!thr->stack || !thr->locals || !thr->ours || !thr->frames ||
         perlz_arena_init_heap_safe(&thr->scratch_arena, 8192U, 4U * 1024U * 1024U) != UTILITY_SUCCESS) {
         perlz_run_signal_abort(pkt->run_ctx, UTILITY_ERROR_MEMORY_ALLOCATION);
@@ -158,8 +159,17 @@ static void *pz_worker_entry(void *arg) {
     for (i = 0U; i < thr->ours_cap; i++) {
         perlz_val_drop(thr, &thr->ours[i]);
     }
+    for (i = 0U; i < thr->local_sp; i++) {
+        perlz_val_drop(thr, &thr->local_stack[i].old_val);
+    }
     perlz_io_close_all(thr);
+    perlz_dir_close_all(thr);
     perlz_re_clear_captures(thr);
+    if (thr->dyn_xs_reg != NULL) {
+        perlz_xs_reg_destroy(thr->dyn_xs_reg);
+        free(thr->dyn_xs_reg);
+        thr->dyn_xs_reg = NULL;
+    }
 
     utility_arena_destroy(&thr->scratch_arena);
     free(thr->stack);
@@ -318,11 +328,56 @@ static int pz_vm_run_regex_subst(perlz_thr_t *thr, const perlz_regex_entry_t *en
     return (thr->fault == UTILITY_SUCCESS) ? 0 : -1;
 }
 
+/* Zero-longjmp exception unwind into enclosing eval { ... } try_stack frame */
+static int pz_vm_unwind_try(
+    perlz_thr_t *thr,
+    const char *msg,
+    utility_u32_t *pc_io,
+    utility_u32_t *base_slot_io
+) {
+    perlz_try_frame_t tf;
+    utility_u32_t k;
+    if (!thr || thr->try_sp == 0U) return 0;
+    tf = thr->try_stack[--thr->try_sp];
+    while (thr->local_sp > tf.saved_local_sp) {
+        perlz_local_save_t ls = thr->local_stack[--thr->local_sp];
+        if (ls.our_slot < thr->ours_cap) {
+            perlz_val_drop(thr, &thr->ours[ls.our_slot]);
+            thr->ours[ls.our_slot] = ls.old_val;
+        } else {
+            perlz_val_drop(thr, &ls.old_val);
+        }
+    }
+    while (thr->fp > tf.saved_fp) {
+        utility_u32_t cur_cnt;
+        thr->fp--;
+        cur_cnt = thr->frames[thr->fp].local_count;
+        for (k = 0U; k < cur_cnt; k++) {
+            if (*base_slot_io + k < thr->locals_cap) {
+                perlz_val_drop(thr, &thr->locals[*base_slot_io + k]);
+            }
+        }
+        *base_slot_io = thr->frames[thr->fp].base_slot;
+    }
+    while (thr->sp > tf.saved_sp) {
+        perlz_val_t dv;
+        (void)pz_vm_pop(thr, &dv);
+        perlz_val_drop(thr, &dv);
+    }
+    *base_slot_io = tf.saved_base_slot;
+    *pc_io = tf.catch_pc;
+    (void)snprintf(thr->eval_err, sizeof(thr->eval_err), "%s", msg ? msg : "died");
+    thr->fault = UTILITY_SUCCESS;
+    thr->abi_fault_override = PERLZ_OK;
+    (void)pz_vm_push(thr, perlz_val_undef());
+    return 1;
+}
+
 static void pz_vm_exec(perlz_thr_t *thr, const perlz_prog_t *prog, utility_u32_t start_pc) {
     utility_u32_t pc = start_pc;
     utility_u32_t base_slot = 0U;
 
-    while (pc < prog->code_len && thr->fault == UTILITY_SUCCESS) {
+    while (pc < prog->code_len && thr->fault == UTILITY_SUCCESS && !thr->halted) {
         utility_u32_t ins;
         perlz_op_t op;
         utility_u32_t arg;
@@ -628,6 +683,7 @@ static void pz_vm_exec(perlz_thr_t *thr, const perlz_prog_t *prog, utility_u32_t
                 thr->frames[thr->fp].base_slot = base_slot;
                 thr->frames[thr->fp].local_count = sub->local_count;
                 thr->frames[thr->fp].stack_base = thr->sp;
+                thr->frames[thr->fp].sub_idx = arg;
                 thr->fp++;
                 base_slot = new_base;
                 pc = sub->entry_pc;
@@ -1195,55 +1251,121 @@ static void pz_vm_exec(perlz_thr_t *thr, const perlz_prog_t *prog, utility_u32_t
                 perlz_run_join_all(thr->run_ctx, 0);
                 break;
 
-            /* --- Tier 3 ABI: Registered Host C/C++ Callback --- */
+            /* --- Tier 3 ABI: Registered Host C/C++ Callback or Unified XS Registry --- */
             case PERLZ_OP_CALL_HOST: {
                 utility_u32_t argc, k;
                 perlz_val_t stack_args[16];
                 perlz_val_t *args = stack_args;
-                perlz_call_t call;
-                utility_i32_t hrc;
+                const perlz_xs_fn_t *xsfn = NULL;
 
                 if (pc >= prog->code_len || arg >= prog->host_len) {
                     thr->fault = UTILITY_ERROR_INVALID_INPUT; break;
                 }
                 argc = prog->code[pc++];
                 if (thr->sp < argc) { thr->fault = UTILITY_ERROR_INVALID_INPUT; break; }
-                if (!prog->hosts[arg].fn) {
-                    thr->fault = UTILITY_ERROR_INVALID_INPUT; break;
-                }
-                if (argc > 16U) {
-                    args = (perlz_val_t *)calloc(argc, sizeof(perlz_val_t));
-                    if (!args) { thr->fault = UTILITY_ERROR_MEMORY_ALLOCATION; break; }
-                }
-                for (k = argc; k > 0U; k--) {
-                    (void)pz_vm_pop(thr, &args[k - 1U]);
+
+                if (prog->hosts[arg].fn != NULL) {
+                    perlz_call_t call;
+                    utility_i32_t hrc;
+                    if (argc > 16U) {
+                        args = (perlz_val_t *)calloc(argc, sizeof(perlz_val_t));
+                        if (!args) { thr->fault = UTILITY_ERROR_MEMORY_ALLOCATION; break; }
+                    }
+                    for (k = argc; k > 0U; k--) {
+                        (void)pz_vm_pop(thr, &args[k - 1U]);
+                    }
+                    memset(&call, 0, sizeof(call));
+                    call.thr = thr;
+                    call.args = args;
+                    call.argc = argc;
+                    call.ret = perlz_val_undef();
+                    call.has_ret = 0;
+
+                    hrc = prog->hosts[arg].fn(&call, prog->hosts[arg].userdata);
+
+                    for (k = 0U; k < argc; k++) {
+                        perlz_val_drop(thr, &args[k]);
+                    }
+                    if (args != stack_args) free(args);
+
+                    if (hrc != PERLZ_OK) {
+                        perlz_val_drop(thr, &call.ret);
+                        if (pz_vm_unwind_try(thr, perlz_xs_status_name(hrc), &pc, &base_slot)) {
+                            break;
+                        }
+                        if (thr->fault == UTILITY_SUCCESS) {
+                            thr->fault = (hrc == PERLZ_ERR_LIMIT)
+                                             ? UTILITY_ERR_SEC_BOMB_CAP
+                                             : UTILITY_ERROR_INVALID_INPUT;
+                        }
+                        break;
+                    }
+                    (void)pz_vm_push(thr, call.has_ret ? call.ret : perlz_val_undef());
+                    break;
                 }
 
-                memset(&call, 0, sizeof(call));
-                call.thr = thr;
-                call.args = args;
-                call.argc = argc;
-                call.ret = perlz_val_undef();
-                call.has_ret = 0;
-
-                hrc = prog->hosts[arg].fn(&call, prog->hosts[arg].userdata);
-
-                for (k = 0U; k < argc; k++) {
-                    perlz_val_drop(thr, &args[k]);
+                /* Unified Tier 3 XS Registry lookup: static/prog table first, then Stage-2 dynamic */
+                xsfn = perlz_xs_reg_lookup(&prog->xs_reg, prog->hosts[arg].name, prog->hosts[arg].name_len);
+                if (!xsfn && thr->dyn_xs_reg != NULL) {
+                    xsfn = perlz_xs_reg_lookup(thr->dyn_xs_reg, prog->hosts[arg].name, prog->hosts[arg].name_len);
                 }
-                if (args != stack_args) free(args);
+                if (!xsfn || !xsfn->fn) {
+                    char emsg[160];
+                    for (k = 0U; k < argc; k++) {
+                        perlz_val_t dv;
+                        if (pz_vm_pop(thr, &dv) == 0) perlz_val_drop(thr, &dv);
+                    }
+                    (void)snprintf(emsg, sizeof(emsg), "undefined XS/host function '%s'",
+                                   prog->hosts[arg].name ? prog->hosts[arg].name : "");
+                    if (pz_vm_unwind_try(thr, emsg, &pc, &base_slot)) break;
+                    (void)snprintf(thr->eval_err, sizeof(thr->eval_err), "%s", emsg);
+                    thr->fault = UTILITY_ERROR_INVALID_INPUT;
+                    break;
+                }
 
-                if (hrc != PERLZ_OK) {
-                    perlz_val_drop(thr, &call.ret);
-                    if (thr->fault == UTILITY_SUCCESS) {
+                {
+                    perlz_frame_t frame;
+                    utility_arena_mark_t mk;
+                    perlz_status_t hrc;
+                    if (argc > 16U) {
+                        args = (perlz_val_t *)calloc(argc, sizeof(perlz_val_t));
+                        if (!args) { thr->fault = UTILITY_ERROR_MEMORY_ALLOCATION; break; }
+                    }
+                    for (k = argc; k > 0U; k--) {
+                        (void)pz_vm_pop(thr, &args[k - 1U]);
+                    }
+                    memset(&frame, 0, sizeof(frame));
+                    frame.thr = thr;
+                    frame.args = args;
+                    frame.argc = argc;
+                    frame.ret = perlz_val_undef();
+                    frame.has_ret = 0;
+
+                    mk = utility_arena_mark(&thr->scratch_arena);
+                    hrc = xsfn->fn(thr, &frame);
+                    (void)utility_arena_reset_to(&thr->scratch_arena, mk);
+
+                    for (k = 0U; k < argc; k++) {
+                        perlz_val_drop(thr, &args[k]);
+                    }
+                    if (args != stack_args) free(args);
+
+                    if (hrc != PERLZ_OK) {
+                        const char *emsg = frame.err_msg[0] ? frame.err_msg : perlz_xs_status_name(hrc);
+                        perlz_val_drop(thr, &frame.ret);
+                        if (pz_vm_unwind_try(thr, emsg, &pc, &base_slot)) {
+                            break;
+                        }
+                        (void)snprintf(thr->eval_err, sizeof(thr->eval_err), "%s", emsg);
+                        thr->abi_fault_override = hrc;
                         thr->fault = (hrc == PERLZ_ERR_LIMIT)
                                          ? UTILITY_ERR_SEC_BOMB_CAP
                                          : UTILITY_ERROR_INVALID_INPUT;
+                        break;
                     }
+                    (void)pz_vm_push(thr, frame.has_ret ? frame.ret : perlz_val_undef());
                     break;
                 }
-                (void)pz_vm_push(thr, call.has_ret ? call.ret : perlz_val_undef());
-                break;
             }
 
             /* --- Phase 4a: Bounded Binary-Safe Thread-Local I/O & chomp --- */
@@ -1479,6 +1601,7 @@ static void pz_vm_exec(perlz_thr_t *thr, const perlz_prog_t *prog, utility_u32_t
                 thr->frames[thr->fp].base_slot = base_slot;
                 thr->frames[thr->fp].local_count = sub->local_count;
                 thr->frames[thr->fp].stack_base = thr->sp;
+                thr->frames[thr->fp].sub_idx = sub_idx;
                 thr->fp++;
                 base_slot = new_base;
                 pc = sub->entry_pc;
@@ -1504,6 +1627,731 @@ static void pz_vm_exec(perlz_thr_t *thr, const perlz_prog_t *prog, utility_u32_t
                 break;
             }
 
+            /* --- Stage-1 Full miniperl Opcodes --- */
+            case PERLZ_OP_BUILTIN: {
+                perlz_builtin_id_t bid = (perlz_builtin_id_t)((arg >> 8) & 0xFFFFU);
+                utility_u32_t argc = (arg & 0xFFU);
+                utility_u32_t k;
+                perlz_val_t stack_args[16];
+                perlz_val_t *args = stack_args;
+                perlz_val_t retv = perlz_val_undef();
+                int brc;
+
+                if (thr->sp < argc) { thr->fault = UTILITY_ERROR_INVALID_INPUT; break; }
+                if (argc > 16U) {
+                    args = (perlz_val_t *)calloc(argc, sizeof(perlz_val_t));
+                    if (!args) { thr->fault = UTILITY_ERROR_MEMORY_ALLOCATION; break; }
+                }
+                for (k = argc; k > 0U; k--) {
+                    (void)pz_vm_pop(thr, &args[k - 1U]);
+                }
+                brc = perlz_builtin_invoke(thr, bid, args, argc, &retv);
+                for (k = 0U; k < argc; k++) {
+                    perlz_val_drop(thr, &args[k]);
+                }
+                if (args != stack_args) free(args);
+                if (brc != 0) {
+                    perlz_val_drop(thr, &retv);
+                    if (thr->try_sp > 0U) {
+                        const char *em = thr->eval_err[0] ? thr->eval_err : "builtin error";
+                        (void)pz_vm_unwind_try(thr, em, &pc, &base_slot);
+                    } else if (thr->fault == UTILITY_SUCCESS) {
+                        thr->fault = UTILITY_ERROR_INVALID_INPUT;
+                    }
+                    break;
+                }
+                (void)pz_vm_push(thr, retv);
+                break;
+            }
+
+            case PERLZ_OP_TRY_BEGIN: {
+                if (thr->try_sp >= PERLZ_MAX_TRY_DEPTH) {
+                    thr->fault = UTILITY_ERR_SEC_BOMB_CAP; break;
+                }
+                thr->try_stack[thr->try_sp].catch_pc = arg;
+                thr->try_stack[thr->try_sp].saved_fp = thr->fp;
+                thr->try_stack[thr->try_sp].saved_sp = thr->sp;
+                thr->try_stack[thr->try_sp].saved_base_slot = base_slot;
+                thr->try_stack[thr->try_sp].saved_local_sp = thr->local_sp;
+                thr->try_sp++;
+                thr->eval_err[0] = '\0';
+                break;
+            }
+
+            case PERLZ_OP_TRY_END: {
+                if (thr->try_sp > 0U) thr->try_sp--;
+                thr->eval_err[0] = '\0';
+                break;
+            }
+
+            case PERLZ_OP_DIE: {
+                perlz_val_t mv;
+                char tm[64];
+                char msg[256];
+                utility_slice_t sm;
+                size_t clen;
+                if (pz_vm_pop(thr, &mv) != 0) break;
+                (void)perlz_val_to_str_view(thr, &mv, tm, &sm);
+                clen = (sm.len < sizeof(msg) - 1U) ? sm.len : (sizeof(msg) - 1U);
+                if (clen > 0U) memcpy(msg, sm.data, clen);
+                msg[clen] = '\0';
+                perlz_val_drop(thr, &mv);
+                if (msg[0] == '\0') (void)snprintf(msg, sizeof(msg), "Died");
+                if (pz_vm_unwind_try(thr, msg, &pc, &base_slot)) break;
+                (void)snprintf(thr->eval_err, sizeof(thr->eval_err), "%s", msg);
+                thr->fault = UTILITY_ERROR_INVALID_INPUT;
+                break;
+            }
+
+            case PERLZ_OP_LOAD_EVAL_ERR: {
+                perlz_val_t ev;
+                if (perlz_val_str_owned(thr, thr->eval_err, strlen(thr->eval_err), &ev) == 0) {
+                    (void)pz_vm_push(thr, ev);
+                }
+                break;
+            }
+
+            case PERLZ_OP_EVAL_STR: {
+                perlz_val_t cv;
+                char tc[64];
+                utility_slice_t sc;
+                perlz_prog_t *sub_prog = NULL;
+                perlz_result_t sub_res;
+                utility_i32_t erc;
+                if (pz_vm_pop(thr, &cv) != 0) break;
+                (void)perlz_val_to_str_view(thr, &cv, tc, &sc);
+                memset(&sub_res, 0, sizeof(sub_res));
+                erc = perlz_compile(&thr->cfg, sc.data ? sc.data : "", sc.len, &sub_prog, &sub_res);
+                perlz_val_drop(thr, &cv);
+                if (erc != PERLZ_OK || !sub_prog) {
+                    (void)snprintf(thr->eval_err, sizeof(thr->eval_err), "%s",
+                                   sub_res.err_msg[0] ? sub_res.err_msg : "eval compile error");
+                    (void)pz_vm_push(thr, perlz_val_undef());
+                    break;
+                }
+                erc = perlz_vm_run_ex(sub_prog, &thr->cfg, thr->in_fp, thr->out_fp,
+                                      thr->out_mem, thr->err_fp,
+                                      thr->script_argv, thr->script_argc, &sub_res);
+                perlz_prog_destroy(sub_prog);
+                if (erc != PERLZ_OK) {
+                    (void)snprintf(thr->eval_err, sizeof(thr->eval_err), "%s",
+                                   sub_res.err_msg[0] ? sub_res.err_msg : "eval runtime error");
+                    (void)pz_vm_push(thr, perlz_val_undef());
+                } else {
+                    thr->eval_err[0] = '\0';
+                    (void)pz_vm_push(thr, perlz_val_int(1));
+                }
+                break;
+            }
+
+            case PERLZ_OP_LOCAL_OUR_SAVE: {
+                if (arg >= thr->ours_cap || thr->local_sp >= PERLZ_MAX_LOCAL_SAVES) {
+                    thr->fault = UTILITY_ERR_SEC_BOMB_CAP; break;
+                }
+                thr->local_stack[thr->local_sp].our_slot = arg;
+                thr->local_stack[thr->local_sp].old_val = thr->ours[arg];
+                thr->ours[arg] = perlz_val_undef();
+                thr->local_sp++;
+                break;
+            }
+
+            case PERLZ_OP_LOCAL_OUR_POP: {
+                perlz_local_save_t ls;
+                if (thr->local_sp == 0U) { thr->fault = UTILITY_ERROR_INVALID_INPUT; break; }
+                ls = thr->local_stack[--thr->local_sp];
+                if (ls.our_slot < thr->ours_cap) {
+                    perlz_val_drop(thr, &thr->ours[ls.our_slot]);
+                    thr->ours[ls.our_slot] = ls.old_val;
+                } else {
+                    perlz_val_drop(thr, &ls.old_val);
+                }
+                break;
+            }
+
+            case PERLZ_OP_SUPER_CALL: {
+                utility_u32_t argc, cur_cid, pid, sub_idx, new_base, k;
+                const perlz_sub_t *sub;
+                if (pc + 1U >= prog->code_len) { thr->fault = UTILITY_ERROR_INVALID_INPUT; break; }
+                argc = prog->code[pc++];
+                cur_cid = prog->code[pc++];
+                if (argc == 0U || thr->sp < argc || arg >= prog->method_len ||
+                    !prog->vtable || cur_cid >= prog->class_len) {
+                    thr->fault = UTILITY_ERROR_INVALID_INPUT; break;
+                }
+                pid = prog->classes[cur_cid].parent_class_id;
+                if (pid == 0U || pid >= prog->class_len) {
+                    thr->fault = UTILITY_ERROR_INVALID_INPUT; break;
+                }
+                sub_idx = prog->vtable[pid * prog->method_len + arg];
+                if (sub_idx == PERLZ_NO_METHOD || sub_idx >= prog->sub_len) {
+                    thr->fault = UTILITY_ERROR_INVALID_INPUT; break;
+                }
+                if (thr->fp >= thr->cfg.max_call_depth) {
+                    thr->fault = UTILITY_ERR_SEC_BOMB_CAP; break;
+                }
+                sub = &prog->subs[sub_idx];
+                new_base = base_slot + ((thr->fp == 0U) ? prog->main_locals
+                                                        : thr->frames[thr->fp - 1U].local_count);
+                if (new_base + sub->local_count > thr->locals_cap) {
+                    thr->fault = UTILITY_ERR_SEC_BOMB_CAP; break;
+                }
+                for (k = 0U; k < sub->local_count; k++) {
+                    thr->locals[new_base + k] = perlz_val_undef();
+                }
+                for (k = argc; k > 0U; k--) {
+                    perlz_val_t av;
+                    (void)pz_vm_pop(thr, &av);
+                    if (k - 1U < sub->param_count) thr->locals[new_base + (k - 1U)] = av;
+                    else perlz_val_drop(thr, &av);
+                }
+                thr->frames[thr->fp].return_pc = pc;
+                thr->frames[thr->fp].base_slot = base_slot;
+                thr->frames[thr->fp].local_count = sub->local_count;
+                thr->frames[thr->fp].stack_base = thr->sp;
+                thr->frames[thr->fp].sub_idx = sub_idx;
+                thr->fp++;
+                base_slot = new_base;
+                pc = sub->entry_pc;
+                break;
+            }
+
+            case PERLZ_OP_ARR_GET_TOP: {
+                perlz_val_t iv, av, outv;
+                int fl = 0; utility_i64_t idx = 0; double df = 0.0;
+                if (pz_vm_pop(thr, &iv) != 0 || pz_vm_pop(thr, &av) != 0) break;
+                if (av.tag != (utility_u32_t)PERLZ_VAL_ARR || !av.u.arr ||
+                    perlz_val_to_num(&iv, &fl, &idx, &df) != 0) {
+                    perlz_val_drop(thr, &iv);
+                    perlz_val_drop(thr, &av);
+                    thr->fault = UTILITY_ERROR_INVALID_INPUT; break;
+                }
+                if (idx < 0) idx = (utility_i64_t)av.u.arr->len + idx;
+                if (perlz_arr_get(thr, av.u.arr, idx, &outv) == 0) {
+                    (void)pz_vm_push(thr, outv);
+                }
+                perlz_val_drop(thr, &iv);
+                perlz_val_drop(thr, &av);
+                break;
+            }
+
+            case PERLZ_OP_ARR_SHIFT: {
+                utility_u32_t slot = base_slot + arg;
+                perlz_val_t out;
+                if (slot >= thr->locals_cap ||
+                    thr->locals[slot].tag != (utility_u32_t)PERLZ_VAL_ARR) {
+                    thr->fault = UTILITY_ERROR_INVALID_INPUT; break;
+                }
+                (void)perlz_arr_shift(thr, thr->locals[slot].u.arr, &out);
+                (void)pz_vm_push(thr, out);
+                break;
+            }
+
+            case PERLZ_OP_ARR_UNSHIFT: {
+                utility_u32_t slot = base_slot + arg;
+                perlz_val_t val;
+                if (pz_vm_pop(thr, &val) != 0) break;
+                if (slot >= thr->locals_cap ||
+                    thr->locals[slot].tag != (utility_u32_t)PERLZ_VAL_ARR) {
+                    perlz_val_drop(thr, &val);
+                    thr->fault = UTILITY_ERROR_INVALID_INPUT; break;
+                }
+                (void)perlz_arr_unshift(thr, thr->locals[slot].u.arr, val);
+                break;
+            }
+
+            case PERLZ_OP_MAKE_CLOSURE: {
+                utility_u32_t cap_cnt, k;
+                perlz_val_t caps[32];
+                perlz_val_t clv;
+                if (pc >= prog->code_len) { thr->fault = UTILITY_ERROR_INVALID_INPUT; break; }
+                cap_cnt = prog->code[pc++];
+                if (cap_cnt > 32U || thr->sp < cap_cnt) {
+                    thr->fault = UTILITY_ERROR_INVALID_INPUT; break;
+                }
+                for (k = cap_cnt; k > 0U; k--) {
+                    (void)pz_vm_pop(thr, &caps[k - 1U]);
+                }
+                if (perlz_val_closure_new(thr, arg, caps, cap_cnt, &clv) == 0) {
+                    (void)pz_vm_push(thr, clv);
+                }
+                for (k = 0U; k < cap_cnt; k++) {
+                    perlz_val_drop(thr, &caps[k]);
+                }
+                break;
+            }
+
+            case PERLZ_OP_CALL_CLOSURE: {
+                utility_u32_t argc = arg;
+                utility_u32_t k, new_base, sub_idx, cap_cnt;
+                perlz_val_t clv;
+                const perlz_sub_t *sub;
+                perlz_val_t stack_args[16];
+                if (argc > 16U || thr->sp < argc + 1U) {
+                    thr->fault = UTILITY_ERROR_INVALID_INPUT; break;
+                }
+                for (k = argc; k > 0U; k--) {
+                    (void)pz_vm_pop(thr, &stack_args[k - 1U]);
+                }
+                (void)pz_vm_pop(thr, &clv);
+                if (clv.tag != (utility_u32_t)PERLZ_VAL_CLOSURE || !clv.u.closure) {
+                    for (k = 0U; k < argc; k++) perlz_val_drop(thr, &stack_args[k]);
+                    perlz_val_drop(thr, &clv);
+                    thr->fault = UTILITY_ERROR_INVALID_INPUT; break;
+                }
+                sub_idx = clv.u.closure->sub_idx;
+                cap_cnt = clv.u.closure->cap_count;
+                if (sub_idx >= prog->sub_len || thr->fp >= thr->cfg.max_call_depth) {
+                    for (k = 0U; k < argc; k++) perlz_val_drop(thr, &stack_args[k]);
+                    perlz_val_drop(thr, &clv);
+                    thr->fault = UTILITY_ERR_SEC_BOMB_CAP; break;
+                }
+                sub = &prog->subs[sub_idx];
+                new_base = base_slot + ((thr->fp == 0U) ? prog->main_locals
+                                                        : thr->frames[thr->fp - 1U].local_count);
+                if (new_base + sub->local_count > thr->locals_cap) {
+                    for (k = 0U; k < argc; k++) perlz_val_drop(thr, &stack_args[k]);
+                    perlz_val_drop(thr, &clv);
+                    thr->fault = UTILITY_ERR_SEC_BOMB_CAP; break;
+                }
+                for (k = 0U; k < sub->local_count; k++) {
+                    thr->locals[new_base + k] = perlz_val_undef();
+                }
+                for (k = 0U; k < cap_cnt && k < sub->local_count; k++) {
+                    (void)perlz_val_clone(thr, &clv.u.closure->caps[k], &thr->locals[new_base + k]);
+                }
+                for (k = 0U; k < argc; k++) {
+                    if (cap_cnt + k < sub->param_count) {
+                        thr->locals[new_base + cap_cnt + k] = stack_args[k];
+                    } else {
+                        perlz_val_drop(thr, &stack_args[k]);
+                    }
+                }
+                perlz_val_drop(thr, &clv);
+                thr->frames[thr->fp].return_pc = pc;
+                thr->frames[thr->fp].base_slot = base_slot;
+                thr->frames[thr->fp].local_count = sub->local_count;
+                thr->frames[thr->fp].stack_base = thr->sp;
+                thr->frames[thr->fp].sub_idx = sub_idx;
+                thr->fp++;
+                base_slot = new_base;
+                pc = sub->entry_pc;
+                break;
+            }
+
+            case PERLZ_OP_HASH_SET_PATH: {
+                utility_u32_t slot = base_slot + arg;
+                utility_u32_t depth, k;
+                perlz_val_t val;
+                perlz_val_t keys[16];
+                perlz_hash_t *cur_h;
+                if (pc >= prog->code_len) { thr->fault = UTILITY_ERROR_INVALID_INPUT; break; }
+                depth = prog->code[pc++];
+                if (depth == 0U || depth > 16U || thr->sp < depth + 1U || slot >= thr->locals_cap) {
+                    thr->fault = UTILITY_ERROR_INVALID_INPUT; break;
+                }
+                (void)pz_vm_pop(thr, &val);
+                for (k = depth; k > 0U; k--) {
+                    (void)pz_vm_pop(thr, &keys[k - 1U]);
+                }
+                if (thr->locals[slot].tag == (utility_u32_t)PERLZ_VAL_UNDEF) {
+                    perlz_val_t nh;
+                    if (perlz_hash_create(thr, 8U, &nh) != 0) {
+                        perlz_val_drop(thr, &val);
+                        for (k = 0U; k < depth; k++) perlz_val_drop(thr, &keys[k]);
+                        break;
+                    }
+                    thr->locals[slot] = nh;
+                }
+                if (thr->locals[slot].tag != (utility_u32_t)PERLZ_VAL_HASH || !thr->locals[slot].u.hash) {
+                    perlz_val_drop(thr, &val);
+                    for (k = 0U; k < depth; k++) perlz_val_drop(thr, &keys[k]);
+                    thr->fault = UTILITY_ERROR_INVALID_INPUT; break;
+                }
+                cur_h = thr->locals[slot].u.hash;
+                for (k = 0U; k + 1U < depth; k++) {
+                    char tk[64];
+                    utility_slice_t sk;
+                    perlz_val_t nextv;
+                    utility_u32_t si;
+                    perlz_hash_t *child_h = NULL;
+                    (void)perlz_val_to_str_view(thr, &keys[k], tk, &sk);
+                    if (!perlz_hash_exists(cur_h, sk.data, sk.len)) {
+                        if (perlz_hash_create(thr, 8U, &nextv) != 0 ||
+                            perlz_hash_set(thr, cur_h, sk.data, sk.len, nextv) != 0) {
+                            cur_h = NULL;
+                            break;
+                        }
+                    }
+                    for (si = 0U; si < cur_h->cap; si++) {
+                        if (cur_h->slots[si].state == (utility_u32_t)PZ_HSLOT_USED &&
+                            cur_h->slots[si].key_len == sk.len &&
+                            (sk.len == 0U || memcmp(cur_h->slots[si].key, sk.data, sk.len) == 0)) {
+                            if (cur_h->slots[si].val.tag != (utility_u32_t)PERLZ_VAL_HASH) {
+                                perlz_val_t nh2;
+                                if (perlz_hash_create(thr, 8U, &nh2) == 0) {
+                                    perlz_val_drop(thr, &cur_h->slots[si].val);
+                                    cur_h->slots[si].val = nh2;
+                                }
+                            }
+                            if (cur_h->slots[si].val.tag == (utility_u32_t)PERLZ_VAL_HASH) {
+                                child_h = cur_h->slots[si].val.u.hash;
+                            }
+                            break;
+                        }
+                    }
+                    cur_h = child_h;
+                    if (!cur_h) break;
+                }
+                if (cur_h) {
+                    char tk[64];
+                    utility_slice_t sk;
+                    (void)perlz_val_to_str_view(thr, &keys[depth - 1U], tk, &sk);
+                    (void)perlz_hash_set(thr, cur_h, sk.data, sk.len, val);
+                } else {
+                    perlz_val_drop(thr, &val);
+                    if (thr->fault == UTILITY_SUCCESS) thr->fault = UTILITY_ERROR_INVALID_INPUT;
+                }
+                for (k = 0U; k < depth; k++) perlz_val_drop(thr, &keys[k]);
+                break;
+            }
+
+            case PERLZ_OP_LE_STR:
+            case PERLZ_OP_GE_STR:
+            case PERLZ_OP_CMP_STR: {
+                perlz_val_t b, a;
+                char ta[64], tb[64];
+                utility_slice_t sa, sb;
+                size_t mlen;
+                int cmp;
+                if (pz_vm_pop(thr, &b) != 0 || pz_vm_pop(thr, &a) != 0) break;
+                (void)perlz_val_to_str_view(thr, &a, ta, &sa);
+                (void)perlz_val_to_str_view(thr, &b, tb, &sb);
+                mlen = (sa.len < sb.len) ? sa.len : sb.len;
+                cmp = (mlen > 0U) ? memcmp(sa.data, sb.data, mlen) : 0;
+                if (cmp == 0) {
+                    if (sa.len < sb.len) cmp = -1;
+                    else if (sa.len > sb.len) cmp = 1;
+                }
+                perlz_val_drop(thr, &a);
+                perlz_val_drop(thr, &b);
+                if (op == PERLZ_OP_CMP_STR) {
+                    (void)pz_vm_push(thr, perlz_val_int(cmp < 0 ? -1 : (cmp > 0 ? 1 : 0)));
+                } else if (op == PERLZ_OP_LE_STR) {
+                    (void)pz_vm_push(thr, perlz_val_bool(cmp <= 0));
+                } else {
+                    (void)pz_vm_push(thr, perlz_val_bool(cmp >= 0));
+                }
+                break;
+            }
+
+            case PERLZ_OP_CMP_NUM: {
+                perlz_val_t b, a;
+                int af = 0, bf = 0, r = 0;
+                utility_i64_t ai = 0, bi = 0;
+                double ad = 0.0, bd = 0.0;
+                if (pz_vm_pop(thr, &b) != 0 || pz_vm_pop(thr, &a) != 0) break;
+                if (perlz_val_to_num(&a, &af, &ai, &ad) != 0 ||
+                    perlz_val_to_num(&b, &bf, &bi, &bd) != 0) {
+                    perlz_val_drop(thr, &a); perlz_val_drop(thr, &b);
+                    thr->fault = UTILITY_ERROR_INVALID_INPUT; break;
+                }
+                perlz_val_drop(thr, &a); perlz_val_drop(thr, &b);
+                if (af || bf) r = (ad < bd) ? -1 : ((ad > bd) ? 1 : 0);
+                else r = (ai < bi) ? -1 : ((ai > bi) ? 1 : 0);
+                (void)pz_vm_push(thr, perlz_val_int(r));
+                break;
+            }
+
+            case PERLZ_OP_STR_REP: {
+                perlz_val_t nv, sv, outv;
+                int fl = 0; utility_i64_t cnt = 0; double df = 0.0;
+                char ts[64];
+                utility_slice_t ss;
+                perlz_strbuf_t rb;
+                utility_i64_t k;
+                if (pz_vm_pop(thr, &nv) != 0 || pz_vm_pop(thr, &sv) != 0) break;
+                if (perlz_val_to_num(&nv, &fl, &cnt, &df) != 0) cnt = 0;
+                (void)perlz_val_to_str_view(thr, &sv, ts, &ss);
+                perlz_strbuf_init(&rb);
+                if (cnt > 0 && ss.len > 0U) {
+                    for (k = 0; k < cnt; k++) {
+                        if (perlz_strbuf_append(&rb, ss.data, ss.len, (size_t)thr->cfg.max_thr_mem) != 0) {
+                            thr->fault = UTILITY_ERR_SEC_BOMB_CAP; break;
+                        }
+                    }
+                }
+                perlz_val_drop(thr, &nv); perlz_val_drop(thr, &sv);
+                if (thr->fault == UTILITY_SUCCESS &&
+                    perlz_val_str_owned(thr, rb.data ? rb.data : "", rb.len, &outv) == 0) {
+                    (void)pz_vm_push(thr, outv);
+                }
+                perlz_strbuf_free(&rb);
+                break;
+            }
+
+            case PERLZ_OP_BIT_AND:
+            case PERLZ_OP_BIT_OR:
+            case PERLZ_OP_BIT_XOR:
+            case PERLZ_OP_SHL:
+            case PERLZ_OP_SHR: {
+                perlz_val_t b, a;
+                int af = 0, bf = 0;
+                utility_i64_t ai = 0, bi = 0;
+                double ad = 0.0, bd = 0.0;
+                utility_u64_t ua, ub, ur = 0U;
+                if (pz_vm_pop(thr, &b) != 0 || pz_vm_pop(thr, &a) != 0) break;
+                if (perlz_val_to_num(&a, &af, &ai, &ad) != 0 ||
+                    perlz_val_to_num(&b, &bf, &bi, &bd) != 0) {
+                    perlz_val_drop(thr, &a); perlz_val_drop(thr, &b);
+                    thr->fault = UTILITY_ERROR_INVALID_INPUT; break;
+                }
+                perlz_val_drop(thr, &a); perlz_val_drop(thr, &b);
+                ua = (utility_u64_t)ai;
+                ub = (utility_u64_t)bi;
+                if (op == PERLZ_OP_BIT_AND) ur = ua & ub;
+                else if (op == PERLZ_OP_BIT_OR) ur = ua | ub;
+                else if (op == PERLZ_OP_BIT_XOR) ur = ua ^ ub;
+                else if (op == PERLZ_OP_SHL) ur = (ub < 64U) ? (ua << ub) : 0U;
+                else ur = (ub < 64U) ? (ua >> ub) : 0U;
+                (void)pz_vm_push(thr, perlz_val_int((utility_i64_t)ur));
+                break;
+            }
+
+            case PERLZ_OP_BIT_NOT: {
+                perlz_val_t a;
+                int af = 0; utility_i64_t ai = 0; double ad = 0.0;
+                if (pz_vm_pop(thr, &a) != 0) break;
+                if (perlz_val_to_num(&a, &af, &ai, &ad) != 0) {
+                    perlz_val_drop(thr, &a);
+                    thr->fault = UTILITY_ERROR_INVALID_INPUT; break;
+                }
+                perlz_val_drop(thr, &a);
+                (void)pz_vm_push(thr, perlz_val_int((utility_i64_t)(~(utility_u64_t)ai)));
+                break;
+            }
+
+            case PERLZ_OP_JMP_DEFINED: {
+                perlz_val_t v;
+                int def;
+                if (pz_vm_pop(thr, &v) != 0) break;
+                def = (v.tag != (utility_u32_t)PERLZ_VAL_UNDEF);
+                perlz_val_drop(thr, &v);
+                if (def) pc = arg;
+                break;
+            }
+
+            case PERLZ_OP_LOAD_INC: {
+                perlz_val_t av;
+                utility_u32_t k, cnt = thr->cfg.inc_dir_count;
+                if (cnt > 16U) cnt = 16U;
+                if (perlz_arr_create(thr, cnt > 0U ? cnt : 4U, &av) != 0) break;
+                for (k = 0U; k < cnt && thr->cfg.inc_dirs != NULL; k++) {
+                    const char *d = thr->cfg.inc_dirs[k];
+                    perlz_val_t sv;
+                    if (!d) continue;
+                    if (perlz_val_str_owned(thr, d, strlen(d), &sv) != 0 ||
+                        perlz_arr_push(thr, av.u.arr, sv) != 0) break;
+                }
+                if (thr->fault == UTILITY_SUCCESS) (void)pz_vm_push(thr, av);
+                else perlz_val_drop(thr, &av);
+                break;
+            }
+
+            case PERLZ_OP_LOAD_ARGV: {
+                perlz_val_t av;
+                utility_u32_t k;
+                if (perlz_arr_create(thr, thr->script_argc > 0U ? thr->script_argc : 4U, &av) != 0) break;
+                for (k = 0U; k < thr->script_argc && thr->script_argv != NULL; k++) {
+                    const char *s = thr->script_argv[k];
+                    perlz_val_t sv;
+                    if (!s) continue;
+                    if (perlz_val_str_owned(thr, s, strlen(s), &sv) != 0 ||
+                        perlz_arr_push(thr, av.u.arr, sv) != 0) break;
+                }
+                if (thr->fault == UTILITY_SUCCESS) (void)pz_vm_push(thr, av);
+                else perlz_val_drop(thr, &av);
+                break;
+            }
+
+            case PERLZ_OP_EXIT: {
+                perlz_val_t ev;
+                int fl = 0; utility_i64_t code = 0; double df = 0.0;
+                if (pz_vm_pop(thr, &ev) != 0) break;
+                if (perlz_val_to_num(&ev, &fl, &code, &df) != 0) code = 0;
+                perlz_val_drop(thr, &ev);
+                thr->exit_code = (int)code;
+                thr->halted = 1;
+                return;
+            }
+
+            case PERLZ_OP_ARR_SLICE: {
+                utility_u32_t slot = base_slot + arg;
+                utility_u32_t cnt, k;
+                perlz_val_t av;
+                if (pc >= prog->code_len) { thr->fault = UTILITY_ERROR_INVALID_INPUT; break; }
+                cnt = prog->code[pc++];
+                if (thr->sp < cnt || slot >= thr->locals_cap ||
+                    thr->locals[slot].tag != (utility_u32_t)PERLZ_VAL_ARR) {
+                    thr->fault = UTILITY_ERROR_INVALID_INPUT; break;
+                }
+                if (perlz_arr_create(thr, cnt > 0U ? cnt : 4U, &av) != 0) break;
+                for (k = 0U; k < cnt; k++) {
+                    perlz_val_t *iv = &thr->stack[thr->sp - cnt + k];
+                    int fl = 0; utility_i64_t idx = 0; double df = 0.0;
+                    perlz_val_t ev;
+                    if (perlz_val_to_num(iv, &fl, &idx, &df) != 0) idx = 0;
+                    if (idx < 0) idx = (utility_i64_t)thr->locals[slot].u.arr->len + idx;
+                    if (perlz_arr_get(thr, thr->locals[slot].u.arr, idx, &ev) == 0) {
+                        (void)perlz_arr_push(thr, av.u.arr, ev);
+                    }
+                }
+                for (k = 0U; k < cnt; k++) {
+                    perlz_val_t dv;
+                    (void)pz_vm_pop(thr, &dv);
+                    perlz_val_drop(thr, &dv);
+                }
+                (void)pz_vm_push(thr, av);
+                break;
+            }
+
+            case PERLZ_OP_HASH_SLICE: {
+                utility_u32_t slot = base_slot + arg;
+                utility_u32_t cnt, k;
+                perlz_val_t av;
+                if (pc >= prog->code_len) { thr->fault = UTILITY_ERROR_INVALID_INPUT; break; }
+                cnt = prog->code[pc++];
+                if (thr->sp < cnt || slot >= thr->locals_cap ||
+                    thr->locals[slot].tag != (utility_u32_t)PERLZ_VAL_HASH) {
+                    thr->fault = UTILITY_ERROR_INVALID_INPUT; break;
+                }
+                if (perlz_arr_create(thr, cnt > 0U ? cnt : 4U, &av) != 0) break;
+                for (k = 0U; k < cnt; k++) {
+                    char tk[64];
+                    utility_slice_t sk;
+                    perlz_val_t ev;
+                    (void)perlz_val_to_str_view(thr, &thr->stack[thr->sp - cnt + k], tk, &sk);
+                    if (perlz_hash_get(thr, thr->locals[slot].u.hash, sk.data, sk.len, &ev) == 0) {
+                        (void)perlz_arr_push(thr, av.u.arr, ev);
+                    }
+                }
+                for (k = 0U; k < cnt; k++) {
+                    perlz_val_t dv;
+                    (void)pz_vm_pop(thr, &dv);
+                    perlz_val_drop(thr, &dv);
+                }
+                (void)pz_vm_push(thr, av);
+                break;
+            }
+
+            case PERLZ_OP_REQUIRE_RT: {
+                perlz_val_t pv;
+                char tp[64];
+                char path_buf[512];
+                utility_slice_t sp;
+                utility_u32_t k;
+                int already = 0;
+                FILE *fp = NULL;
+                long fsz;
+                char *fbuf = NULL;
+                size_t got;
+                perlz_prog_t *sub_prog = NULL;
+                perlz_result_t sub_res;
+                utility_i32_t erc;
+
+                if (pz_vm_pop(thr, &pv) != 0) break;
+                (void)perlz_val_to_str_view(thr, &pv, tp, &sp);
+                if (sp.len == 0U || sp.len >= 250U) {
+                    perlz_val_drop(thr, &pv);
+                    if (pz_vm_unwind_try(thr, "invalid require path", &pc, &base_slot)) break;
+                    thr->fault = UTILITY_ERROR_INVALID_INPUT; break;
+                }
+                for (k = 0U; k < thr->rt_inc_count; k++) {
+                    if (strlen(thr->rt_inc_keys[k]) == sp.len &&
+                        memcmp(thr->rt_inc_keys[k], sp.data, sp.len) == 0) {
+                        already = 1;
+                        break;
+                    }
+                }
+                if (already) {
+                    perlz_val_drop(thr, &pv);
+                    (void)pz_vm_push(thr, perlz_val_int(1));
+                    break;
+                }
+                if ((thr->cfg.flags & PERLZ_CFG_FLAG_ALLOW_IO) == 0U) {
+                    perlz_val_drop(thr, &pv);
+                    thr->abi_fault_override = PERLZ_ERR_PERM;
+                    thr->fault = UTILITY_ERROR_INVALID_INPUT; break;
+                }
+                /* Reject '..' traversal in relative require paths */
+                if (strstr(sp.data, "..") != NULL) {
+                    perlz_val_drop(thr, &pv);
+                    if (pz_vm_unwind_try(thr, "require path traversal rejected", &pc, &base_slot)) break;
+                    thr->fault = UTILITY_ERROR_INVALID_INPUT; break;
+                }
+                if (sp.data[0] == '/') {
+                    (void)snprintf(path_buf, sizeof(path_buf), "%.*s", (int)sp.len, sp.data);
+                    fp = fopen(path_buf, "rb");
+                } else if (thr->cfg.inc_dirs && thr->cfg.inc_dir_count > 0U) {
+                    utility_u32_t dcnt = (thr->cfg.inc_dir_count > 16U) ? 16U : thr->cfg.inc_dir_count;
+                    for (k = 0U; k < dcnt; k++) {
+                        if (!thr->cfg.inc_dirs[k] || thr->cfg.inc_dirs[k][0] == '\0') continue;
+                        (void)snprintf(path_buf, sizeof(path_buf), "%s/%.*s",
+                                       thr->cfg.inc_dirs[k], (int)sp.len, sp.data);
+                        fp = fopen(path_buf, "rb");
+                        if (fp) break;
+                    }
+                }
+                if (!fp) {
+                    perlz_val_drop(thr, &pv);
+                    if (pz_vm_unwind_try(thr, "cannot locate required file in @INC", &pc, &base_slot)) break;
+                    thr->fault = UTILITY_ERROR_INVALID_INPUT; break;
+                }
+                if (fseek(fp, 0L, SEEK_END) != 0) {
+                    fclose(fp); perlz_val_drop(thr, &pv);
+                    thr->fault = UTILITY_ERROR_INVALID_INPUT; break;
+                }
+                fsz = ftell(fp);
+                if (fsz < 0L || (size_t)fsz > (size_t)(1024U * 1024U)) {
+                    fclose(fp); perlz_val_drop(thr, &pv);
+                    thr->fault = UTILITY_ERR_SEC_BOMB_CAP; break;
+                }
+                rewind(fp);
+                fbuf = (char *)malloc((size_t)fsz + 1U);
+                if (!fbuf) {
+                    fclose(fp); perlz_val_drop(thr, &pv);
+                    thr->fault = UTILITY_ERROR_MEMORY_ALLOCATION; break;
+                }
+                got = (fsz > 0L) ? fread(fbuf, 1U, (size_t)fsz, fp) : 0U;
+                fbuf[got] = '\0';
+                fclose(fp);
+
+                memset(&sub_res, 0, sizeof(sub_res));
+                erc = perlz_compile(&thr->cfg, fbuf, got, &sub_prog, &sub_res);
+                free(fbuf);
+                if (erc != PERLZ_OK || !sub_prog) {
+                    perlz_val_drop(thr, &pv);
+                    if (pz_vm_unwind_try(thr, sub_res.err_msg[0] ? sub_res.err_msg : "require compile error",
+                                         &pc, &base_slot)) break;
+                    thr->fault = UTILITY_ERROR_INVALID_INPUT; break;
+                }
+                erc = perlz_vm_run_ex(sub_prog, &thr->cfg, thr->in_fp, thr->out_fp,
+                                      thr->out_mem, thr->err_fp,
+                                      thr->script_argv, thr->script_argc, &sub_res);
+                perlz_prog_destroy(sub_prog);
+                if (erc != PERLZ_OK) {
+                    perlz_val_drop(thr, &pv);
+                    if (pz_vm_unwind_try(thr, sub_res.err_msg[0] ? sub_res.err_msg : "require runtime error",
+                                         &pc, &base_slot)) break;
+                    thr->fault = UTILITY_ERROR_INVALID_INPUT; break;
+                }
+                if (thr->rt_inc_count < 32U) {
+                    (void)snprintf(thr->rt_inc_keys[thr->rt_inc_count++], 128U, "%.*s", (int)sp.len, sp.data);
+                }
+                perlz_val_drop(thr, &pv);
+                (void)pz_vm_push(thr, perlz_val_int(1));
+                break;
+            }
+
             default:
                 thr->fault = UTILITY_ERROR_INVALID_INPUT;
                 break;
@@ -1511,13 +2359,15 @@ static void pz_vm_exec(perlz_thr_t *thr, const perlz_prog_t *prog, utility_u32_t
     }
 }
 
-utility_i32_t perlz_vm_run(
+utility_i32_t perlz_vm_run_ex(
     const perlz_prog_t *prog,
     const perlz_cfg_t *cfg,
     FILE *in_fp,
     FILE *out_fp,
     perlz_strbuf_t *out_mem,
     FILE *err_fp,
+    const char *const *script_argv,
+    utility_u32_t script_argc,
     perlz_result_t *out_res
 ) {
     perlz_thr_t *thr;
@@ -1557,6 +2407,8 @@ utility_i32_t perlz_vm_run(
     thr->out_fp = out_fp;
     thr->out_mem = out_mem;
     thr->err_fp = err_fp;
+    thr->script_argv = script_argv;
+    thr->script_argc = script_argc;
     thr->run_ctx = &run_ctx;
     thr->fault = UTILITY_SUCCESS;
 
@@ -1568,7 +2420,7 @@ utility_i32_t perlz_vm_run(
     thr->stack = (perlz_val_t *)calloc(thr->stack_cap, sizeof(perlz_val_t));
     thr->locals = (perlz_val_t *)calloc(thr->locals_cap, sizeof(perlz_val_t));
     thr->ours = (perlz_val_t *)calloc(thr->ours_cap, sizeof(perlz_val_t));
-    thr->frames = (perlz_frame_t *)calloc(thr->frames_cap, sizeof(perlz_frame_t));
+    thr->frames = (perlz_vm_frame_t *)calloc(thr->frames_cap, sizeof(perlz_vm_frame_t));
     if (!thr->stack || !thr->locals || !thr->ours || !thr->frames ||
         perlz_arena_init_heap_safe(&thr->scratch_arena, 8192U, 4U * 1024U * 1024U) != UTILITY_SUCCESS) {
         free(thr->stack);
@@ -1582,13 +2434,13 @@ utility_i32_t perlz_vm_run(
     }
 
     /* Run per-module init thunks into main thread's isolated `our` slots */
-    for (i = 0U; i < prog->mod_init_count && thr->fault == UTILITY_SUCCESS; i++) {
+    for (i = 0U; i < prog->mod_init_count && thr->fault == UTILITY_SUCCESS && !thr->halted; i++) {
         utility_u32_t msub = prog->mod_init_subs[i];
         if (msub < prog->sub_len) {
             pz_vm_exec(thr, prog, prog->subs[msub].entry_pc);
         }
     }
-    if (thr->fault == UTILITY_SUCCESS) {
+    if (thr->fault == UTILITY_SUCCESS && !thr->halted) {
         pz_vm_exec(thr, prog, 0U);
     }
 
@@ -1597,6 +2449,9 @@ utility_i32_t perlz_vm_run(
     }
     perlz_run_join_all(&run_ctx, (thr->fault != UTILITY_SUCCESS) ? 1 : 0);
 
+    for (i = 0U; i < thr->local_sp; i++) {
+        perlz_val_drop(thr, &thr->local_stack[i].old_val);
+    }
     for (i = 0U; i < thr->sp; i++) {
         perlz_val_drop(thr, &thr->stack[i]);
     }
@@ -1607,7 +2462,13 @@ utility_i32_t perlz_vm_run(
         perlz_val_drop(thr, &thr->ours[i]);
     }
     perlz_io_close_all(thr);
+    perlz_dir_close_all(thr);
     perlz_re_clear_captures(thr);
+    if (thr->dyn_xs_reg != NULL) {
+        perlz_xs_reg_destroy(thr->dyn_xs_reg);
+        free(thr->dyn_xs_reg);
+        thr->dyn_xs_reg = NULL;
+    }
 
     rc = thr->fault;
     if (rc == UTILITY_SUCCESS && run_ctx.worker_fault != UTILITY_SUCCESS) {
@@ -1620,14 +2481,19 @@ utility_i32_t perlz_vm_run(
         out_res->steps_executed = thr->steps;
         out_res->peak_mem_bytes = thr->mem_peak;
         if (abi_rc != PERLZ_OK) {
-            (void)snprintf(out_res->err_msg, sizeof(out_res->err_msg),
-                           (abi_rc == PERLZ_ERR_PERM)  ? "permission denied (ALLOW_IO/ALLOW_NET disabled)" :
-                           (abi_rc == PERLZ_ERR_LIMIT) ? "runtime safety limit exceeded" : "runtime error");
+            if (thr->eval_err[0] != '\0') {
+                (void)snprintf(out_res->err_msg, sizeof(out_res->err_msg), "%s", thr->eval_err);
+            } else {
+                (void)snprintf(out_res->err_msg, sizeof(out_res->err_msg),
+                               (abi_rc == PERLZ_ERR_PERM)  ? "permission denied (ALLOW_IO/ALLOW_NET disabled)" :
+                               (abi_rc == PERLZ_ERR_LIMIT) ? "runtime safety limit exceeded" : "runtime error");
+            }
         }
     }
     if (abi_rc != PERLZ_OK && thr->cfg.error_fn) {
-        const char *emsg = (abi_rc == PERLZ_ERR_PERM)  ? "permission denied (ALLOW_IO/ALLOW_NET disabled)" :
-                           (abi_rc == PERLZ_ERR_LIMIT) ? "runtime safety limit exceeded" : "runtime error";
+        const char *emsg = thr->eval_err[0] ? thr->eval_err :
+                           ((abi_rc == PERLZ_ERR_PERM)  ? "permission denied (ALLOW_IO/ALLOW_NET disabled)" :
+                            (abi_rc == PERLZ_ERR_LIMIT) ? "runtime safety limit exceeded" : "runtime error");
         thr->cfg.error_fn(thr->cfg.userdata, emsg, strlen(emsg));
     }
 
@@ -1639,6 +2505,18 @@ utility_i32_t perlz_vm_run(
     free(thr->frames);
     free(thr);
     return abi_rc;
+}
+
+utility_i32_t perlz_vm_run(
+    const perlz_prog_t *prog,
+    const perlz_cfg_t *cfg,
+    FILE *in_fp,
+    FILE *out_fp,
+    perlz_strbuf_t *out_mem,
+    FILE *err_fp,
+    perlz_result_t *out_res
+) {
+    return perlz_vm_run_ex(prog, cfg, in_fp, out_fp, out_mem, err_fp, NULL, 0U, out_res);
 }
 
 /* --- Tier 1 & Tier 2 Public ABI Entry Points --- */

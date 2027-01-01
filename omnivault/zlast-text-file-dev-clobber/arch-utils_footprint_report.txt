@@ -3,40 +3,42 @@ ARCH-UTILS FOOTPRINT & LEAKAGE REPORT
 ================================================================
 
 [1] Binary File Size & ELF Sections (_install/bin/arch-utils):
--rwxr-xr-x 1 michko michko 1010K Dec 31 05:07 _install/bin/arch-utils
+-rwxr-xr-x 1 appuser appuser 980K Jan  1 00:19 _install/bin/arch-utils
    text	   data	    bss	    dec	    hex	filename
- 957034	  15312	   3848	 976194	  ee542	_install/bin/arch-utils
+ 926096	  15168	   3848	 945112	  e6bd8	_install/bin/arch-utils
 
 [2] Per-Unit perlz Object Breakdown (perlz_*.aupz.o):
    text	   data	    bss	    dec	    hex	filename
-  17219	      0	      0	  17219	   4343	perlz_value.aupz.o
-  81186	    192	      0	  81378	  13de2	perlz_parser.aupz.o
-  30471	      0	      0	  30471	   7707	perlz_virtual_machine.aupz.o
-   6426	      0	     40	   6466	   1942	perlz_channel.aupz.o
-   2322	      0	      0	   2322	    912	perlz_file_io.aupz.o
-   6816	      0	      0	   6816	   1aa0	perlz_system.aupz.o
-   4589	      0	      0	   4589	   11ed	perlz_command.aupz.o
+  16969	      0	      0	  16969	   4249	perlz_value.aupz.o
+  85682	    192	      0	  85874	  14f72	perlz_parser.aupz.o
+  50524	      0	      0	  50524	   c55c	perlz_virtual_machine.aupz.o
+   5701	      0	     40	   5741	   166d	perlz_channel.aupz.o
+   2191	      0	      0	   2191	    88f	perlz_file_io.aupz.o
+   6041	      0	      0	   6041	   1799	perlz_system.aupz.o
+   5026	      0	      0	   5026	   13a2	perlz_xs_registry.aupz.o
+  18241	      0	      0	  18241	   4741	perlz_core_builtins.aupz.o
+   4849	      0	      0	   4849	   12f1	perlz_command.aupz.o
 
 [3] Top 15 Largest Writable Data/BSS Symbols (perlz_*.aupz.o):
 0000000000000192 d vmods.0
 0000000000000040 b s_arena_init_mtx
 
 [4] Top 15 Largest Code/Rodata Symbols (perlz_*.aupz.o):
-0000000000001811 T perlz_val_to_num
-0000000000001182 T perlz_val_drop
-0000000000000988 T perlz_hash_set
-0000000000000956 T perlz_hash_get
-0000000000000943 T perlz_val_str_cat
-0000000000000833 T perlz_val_clone
-0000000000000716 T perlz_hash_keys
-0000000000000621 t pz_val_cmp_lex
-0000000000000569 T perlz_arr_push
-0000000000000524 T perlz_re_pin_match
-0000000000000522 T perlz_arr_create
-0000000000000497 t pz_hash_rehash
-0000000000000475 t pz_arr_ensure_cap
-0000000000000440 T perlz_hash_values
-0000000000000393 t pz_hash_find_slot
+0000000000001150 T perlz_val_drop
+0000000000001043 T perlz_val_str_cat
+0000000000000881 T perlz_hash_set
+0000000000000794 T perlz_hash_get
+0000000000000742 T perlz_val_clone
+0000000000000722 t pz_val_cmp_lex
+0000000000000676 T perlz_val_to_num
+0000000000000612 T perlz_val_closure_new
+0000000000000534 T perlz_arr_unshift
+0000000000000523 T perlz_arr_push
+0000000000000518 T perlz_hash_keys
+0000000000000496 T perlz_re_pin_match
+0000000000000439 T perlz_arr_create
+0000000000000407 t pz_hash_rehash
+0000000000000391 t pz_arr_ensure_cap
 
 [5] Duplicate Static Data/Rodata Symbol Check (>=256B across perlz):
   PASS: zero duplicated tables (>=256B)

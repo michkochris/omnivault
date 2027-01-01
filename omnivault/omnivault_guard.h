@@ -28,6 +28,7 @@
 #include "utility_config.h"
 #include "omnivault_echelon_shm.h"
 #include "perlz_api_abi.h"
+#include "perlz_xs_interface.h"
 
 #ifdef __cplusplus
 #include <cstddef>
@@ -53,6 +54,27 @@ static_assert(offsetof(perlz_result_t, err_msg) == 32U, "perlz_result_t.err_msg 
 static_assert(sizeof(perlz_result_t) == 160U, "perlz_result_t ABI size mismatch");
 #if defined(__LP64__) || defined(_LP64)
 static_assert(sizeof(perlz_cfg_t) == 72U, "perlz_cfg_t LP64 ABI size mismatch");
+#endif
+
+/* perlz Tier 3 XS ABI Locks (perlz_xs_interface.h) */
+static_assert(PERLZ_XS_ABI_MAGIC == 0x505A5853UL, "PERLZ_XS_ABI_MAGIC ABI mismatch");
+static_assert(PERLZ_XS_ABI_VERSION_1 == 1UL, "PERLZ_XS_ABI_VERSION_1 ABI mismatch");
+static_assert(offsetof(perlz_xs_fn_t, name) == 0U, "perlz_xs_fn_t.name offset mismatch");
+static_assert(sizeof(perlz_xs_fn_t) == 2U * sizeof(void *) + 8U, "perlz_xs_fn_t portable ABI size mismatch");
+static_assert(offsetof(perlz_xs_module_desc_t, abi_magic) == 0U, "perlz_xs_module_desc_t.abi_magic offset mismatch");
+static_assert(offsetof(perlz_xs_module_desc_t, abi_version) == 4U, "perlz_xs_module_desc_t.abi_version offset mismatch");
+static_assert(offsetof(perlz_xs_module_desc_t, struct_size) == 8U, "perlz_xs_module_desc_t.struct_size offset mismatch");
+#if defined(__LP64__) || defined(_LP64)
+static_assert(sizeof(perlz_xs_fn_t) == 24U, "perlz_xs_fn_t LP64 ABI size mismatch");
+static_assert(offsetof(perlz_xs_fn_t, fn) == 8U, "perlz_xs_fn_t.fn LP64 offset mismatch");
+static_assert(offsetof(perlz_xs_fn_t, min_args) == 16U, "perlz_xs_fn_t.min_args LP64 offset mismatch");
+static_assert(offsetof(perlz_xs_fn_t, max_args) == 20U, "perlz_xs_fn_t.max_args LP64 offset mismatch");
+static_assert(sizeof(perlz_xs_module_desc_t) == 56U, "perlz_xs_module_desc_t LP64 ABI size mismatch");
+static_assert(offsetof(perlz_xs_module_desc_t, module_name) == 16U, "perlz_xs_module_desc_t.module_name LP64 offset mismatch");
+static_assert(offsetof(perlz_xs_module_desc_t, functions) == 24U, "perlz_xs_module_desc_t.functions LP64 offset mismatch");
+static_assert(offsetof(perlz_xs_module_desc_t, function_count) == 32U, "perlz_xs_module_desc_t.function_count LP64 offset mismatch");
+static_assert(offsetof(perlz_xs_module_desc_t, boot_fn) == 40U, "perlz_xs_module_desc_t.boot_fn LP64 offset mismatch");
+static_assert(offsetof(perlz_xs_module_desc_t, fini_fn) == 48U, "perlz_xs_module_desc_t.fini_fn LP64 offset mismatch");
 #endif
 
 static_assert(sizeof(echelon_fd_msg_t) == 24U, "echelon_fd_msg_t ABI size mismatch");

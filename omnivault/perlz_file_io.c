@@ -20,13 +20,19 @@
 
 #include "perlz_internal.h"
 
-static int pz_io_mode_allowed(const char *mode, size_t len) {
+static int pz_io_mode_normalize(const char *mode, size_t len, char out_buf[4]) {
     if (!mode || len == 0U || len > 2U) return 0;
     if (len == 1U) {
-        return (mode[0] == 'r' || mode[0] == 'w' || mode[0] == 'a') ? 1 : 0;
+        if (mode[0] == 'r' || mode[0] == '<') { out_buf[0] = 'r'; out_buf[1] = 'b'; out_buf[2] = '\0'; return 1; }
+        if (mode[0] == 'w' || mode[0] == '>') { out_buf[0] = 'w'; out_buf[1] = 'b'; out_buf[2] = '\0'; return 1; }
+        if (mode[0] == 'a')                   { out_buf[0] = 'a'; out_buf[1] = 'b'; out_buf[2] = '\0'; return 1; }
+        return 0;
     }
-    if (len == 2U && mode[1] == 'b') {
-        return (mode[0] == 'r' || mode[0] == 'w' || mode[0] == 'a') ? 1 : 0;
+    if (len == 2U && mode[0] == '>' && mode[1] == '>') {
+        out_buf[0] = 'a'; out_buf[1] = 'b'; out_buf[2] = '\0'; return 1;
+    }
+    if (len == 2U && mode[1] == 'b' && (mode[0] == 'r' || mode[0] == 'w' || mode[0] == 'a')) {
+        out_buf[0] = mode[0]; out_buf[1] = 'b'; out_buf[2] = '\0'; return 1;
     }
     return 0;
 }
@@ -60,7 +66,7 @@ int perlz_io_open(
         thr->abi_fault_override = PERLZ_ERR_PERM;
         return -1;
     }
-    if (!pz_io_mode_allowed(mode, mode_len)) {
+    if (!pz_io_mode_normalize(mode, mode_len, mode_buf)) {
         thr->fault = UTILITY_ERROR_INVALID_INPUT;
         return -1;
     }
@@ -78,9 +84,6 @@ int perlz_io_open(
         thr->fault = UTILITY_ERR_SEC_BOMB_CAP;
         return -1;
     }
-
-    memcpy(mode_buf, mode, mode_len);
-    mode_buf[mode_len] = '\0';
 
     path_copy = (char *)perlz_thr_alloc(thr, path_len + 1U);
     if (!path_copy) return -1;

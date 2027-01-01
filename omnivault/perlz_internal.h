@@ -18,8 +18,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <pthread.h>
+#include <dirent.h>
 
 #include "perlz_api_abi.h"
+#include "perlz_xs_interface.h"
+#include "perlz_xs_registry.h"
 #include "utility_slice.h"
 #include "utility_arena.h"
 #include "utility_lexer.h"
@@ -28,15 +31,19 @@
 
 /* --- Value Tags (Never Mutated on Read!) --- */
 typedef enum {
-    PERLZ_VAL_UNDEF = 0,
-    PERLZ_VAL_BOOL  = 1,
-    PERLZ_VAL_INT   = 2,
-    PERLZ_VAL_FLOAT = 3,
-    PERLZ_VAL_STR   = 4,
-    PERLZ_VAL_ARR   = 5,
-    PERLZ_VAL_HASH  = 6,
-    PERLZ_VAL_CHAN  = 7,
-    PERLZ_VAL_FH    = 8  /* Strictly thread-local FILE* handle (blocked from channels) */
+    PERLZ_VAL_UNDEF   = 0,
+    PERLZ_VAL_BOOL    = 1,
+    PERLZ_VAL_INT     = 2,
+    PERLZ_VAL_FLOAT   = 3,
+    PERLZ_VAL_STR     = 4,
+    PERLZ_VAL_ARR     = 5,
+    PERLZ_VAL_HASH    = 6,
+    PERLZ_VAL_CHAN    = 7,
+    PERLZ_VAL_FH      = 8,  /* Strictly thread-local FILE* handle (blocked from channels) */
+    PERLZ_VAL_UINT    = 9,  /* Unsigned 64-bit integer */
+    PERLZ_VAL_OPAQUE  = 10, /* Type-tagged opaque XS pointer { tag, ptr } */
+    PERLZ_VAL_CLOSURE = 11, /* Anonymous sub / closure handle */
+    PERLZ_VAL_DIR     = 12  /* Strictly thread-local DIR* handle */
 } perlz_val_tag_t;
 
 #define PERLZ_VFLAG_NONE     ((utility_u32_t)0U)
@@ -47,10 +54,14 @@ typedef enum {
 #define PERLZ_CHAN_MAX_CAP   65536U
 #define PERLZ_CHAN_MAX_DEPTH 16U
 #define PERLZ_MAX_OPEN_FILES 16U
+#define PERLZ_MAX_OPEN_DIRS  16U
+#define PERLZ_MAX_TRY_DEPTH  32U
+#define PERLZ_MAX_LOCAL_SAVES 64U
 
 typedef struct perlz_arr     perlz_arr_t;
 typedef struct perlz_hash    perlz_hash_t;
 typedef struct perlz_chan    perlz_chan_t;
+typedef struct perlz_closure perlz_closure_t;
 typedef struct perlz_run_ctx perlz_run_ctx_t;
 
 /* Private flat tagged value (24 bytes on LP64, 16 bytes on ILP32) */
@@ -59,13 +70,25 @@ typedef struct {
     utility_u32_t flags;
     union {
         utility_i64_t   i;
+        utility_u64_t   u64;
         double          f;
         utility_slice_t s;
         perlz_arr_t    *arr;
         perlz_hash_t   *hash;
         perlz_chan_t   *chan;
+        perlz_closure_t *closure;
+        struct {
+            utility_u64_t type_tag;
+            void         *ptr;
+        } opaque;
     } u;
 } perlz_val_t;
+
+struct perlz_closure {
+    utility_u32_t sub_idx;
+    utility_u32_t cap_count;
+    perlz_val_t  *caps;
+};
 
 /* Value-owned dynamic array (@arr) */
 struct perlz_arr {
@@ -187,7 +210,41 @@ typedef enum {
     PERLZ_OP_STORE_OUR,      /* arg: our_slot; pops val -> stores into thr->ours[slot] */
     PERLZ_OP_BLESS,          /* pops class_name_str, hash -> sets class_id, pushes blessed hash */
     PERLZ_OP_CALL_METHOD,    /* arg: method_sym_id (followed by argc word); pops args + obj */
-    PERLZ_OP_HASH_GET_TOP    /* pops key, hash_val -> pushes hash[key] (for $self->{k}) */
+    PERLZ_OP_HASH_GET_TOP,   /* pops key, hash_val -> pushes hash[key] (for $self->{k}) */
+    /* Stage-1 Full miniperl + Tier 3 XS Runtime Opcodes */
+    PERLZ_OP_BUILTIN,        /* arg: (builtin_id << 8) | argc */
+    PERLZ_OP_TRY_BEGIN,      /* arg: catch_pc (pushes zero-longjmp eval handler) */
+    PERLZ_OP_TRY_END,        /* pops eval handler cleanly and clears $@ */
+    PERLZ_OP_DIE,            /* pops msg -> unwinds to try handler or faults */
+    PERLZ_OP_LOAD_EVAL_ERR,  /* pushes thread-local $@ */
+    PERLZ_OP_EVAL_STR,       /* pops code string -> compiles + runs, traps into $@ */
+    PERLZ_OP_LOCAL_OUR_SAVE, /* arg: our_slot -> pushes old value onto local_stack */
+    PERLZ_OP_LOCAL_OUR_POP,  /* restores top saved our_slot from local_stack */
+    PERLZ_OP_SUPER_CALL,     /* arg: method_sym_id; next: argc, next: cur_class_id */
+    PERLZ_OP_ARR_GET_TOP,    /* pops idx, arr -> pushes arr[idx] */
+    PERLZ_OP_ARR_SHIFT,      /* arg: local slot -> pops front element */
+    PERLZ_OP_ARR_UNSHIFT,    /* arg: local slot; pops val -> prepends element */
+    PERLZ_OP_MAKE_CLOSURE,   /* arg: sub_idx; next: cap_count; pops caps -> closure */
+    PERLZ_OP_CALL_CLOSURE,   /* arg: argc; pops args + closure */
+    PERLZ_OP_HASH_SET_PATH,  /* arg: local slot; next: depth; auto-vivifies $h->{k1}{k2}=v */
+    PERLZ_OP_LE_STR,
+    PERLZ_OP_GE_STR,
+    PERLZ_OP_CMP_NUM,
+    PERLZ_OP_CMP_STR,
+    PERLZ_OP_STR_REP,
+    PERLZ_OP_BIT_AND,
+    PERLZ_OP_BIT_OR,
+    PERLZ_OP_BIT_XOR,
+    PERLZ_OP_SHL,
+    PERLZ_OP_SHR,
+    PERLZ_OP_BIT_NOT,
+    PERLZ_OP_JMP_DEFINED,    /* pops val: if defined jumps to arg, else falls through */
+    PERLZ_OP_LOAD_INC,       /* pushes @INC array copy */
+    PERLZ_OP_LOAD_ARGV,      /* pushes @ARGV array copy */
+    PERLZ_OP_EXIT,           /* pops exit code and halts cleanly */
+    PERLZ_OP_ARR_SLICE,      /* arg: local slot; next: count; pops indices -> new arr */
+    PERLZ_OP_HASH_SLICE,     /* arg: local slot; next: count; pops keys -> new arr */
+    PERLZ_OP_REQUIRE_RT      /* pops path/module string -> runtime require + %INC */
 } perlz_op_t;
 
 #define PERLZ_ENC_OP(op, arg) \
@@ -277,6 +334,9 @@ struct perlz_prog {
     utility_u32_t        regex_cap;
 
     utility_u32_t        main_locals;
+
+    /* Unified Tier 3 XS module registry (frozen before multi-threaded runs) */
+    perlz_xs_reg_t       xs_reg;
 };
 
 /* --- Thread-Local Output Buffer --- */
@@ -286,19 +346,45 @@ typedef struct {
     size_t cap;
 } perlz_strbuf_t;
 
-/* --- Iterative Call Frame --- */
+/* --- Iterative Call Frame (Internal VM Call Stack) --- */
 typedef struct {
     utility_u32_t return_pc;
     utility_u32_t base_slot;
     utility_u32_t local_count;
     utility_u32_t stack_base;
-} perlz_frame_t;
+    utility_u32_t sub_idx;
+} perlz_vm_frame_t;
+
+/* --- Zero-longjmp eval { ... } Exception Frame --- */
+typedef struct {
+    utility_u32_t catch_pc;
+    utility_u32_t saved_fp;
+    utility_u32_t saved_sp;
+    utility_u32_t saved_base_slot;
+    utility_u32_t saved_local_sp;
+} perlz_try_frame_t;
+
+/* --- Thread-Local `local $our` Save Record --- */
+typedef struct {
+    utility_u32_t our_slot;
+    perlz_val_t   old_val;
+} perlz_local_save_t;
+
+/* --- Tier 3 XS Call Frame (Opaque to XS via perlz_xs_interface.h) --- */
+struct perlz_frame_s {
+    perlz_thr_t       *thr;
+    const perlz_val_t *args;
+    utility_u32_t      argc;
+    perlz_val_t        ret;
+    int                has_ret;
+    char               err_msg[128];
+};
 
 /* --- Isolated Thread-Local VM Context (Zero GIL, Zero Shared Mutable State) --- */
 #define PERLZ_STACK_MAX  4096U
 #define PERLZ_LOCALS_MAX 4096U
 
-typedef struct {
+struct perlz_thr_s {
     const perlz_prog_t *prog;
     perlz_cfg_t         cfg;
 
@@ -318,9 +404,16 @@ typedef struct {
     perlz_val_t        *ours;          /* Thread-local `our` package variables (zero races!) */
     utility_u32_t       ours_cap;
 
-    perlz_frame_t      *frames;
+    perlz_vm_frame_t   *frames;
     utility_u32_t       fp;
     utility_u32_t       frames_cap;
+
+    /* Zero-longjmp eval { ... } + thread-local `local` unwind stacks */
+    perlz_try_frame_t   try_stack[PERLZ_MAX_TRY_DEPTH];
+    utility_u32_t       try_sp;
+    perlz_local_save_t  local_stack[PERLZ_MAX_LOCAL_SAVES];
+    utility_u32_t       local_sp;
+    char                eval_err[256]; /* Thread-local $@ */
 
     /* Pinned subject & $0..$15 capture offsets (ASan-safe after variable overwrite) */
     char               *re_subject;
@@ -336,13 +429,26 @@ typedef struct {
     FILE               *err_fp;
     perlz_run_ctx_t    *run_ctx; /* Per-run thread table, abort flag & output mutex */
 
-    /* Strictly thread-local open FILE* table (auto-closed on teardown, never sent over channels) */
+    /* Strictly thread-local open FILE* & DIR* tables (auto-closed on teardown) */
     FILE               *open_files[PERLZ_MAX_OPEN_FILES];
+    DIR                *open_dirs[PERLZ_MAX_OPEN_DIRS];
+
+    /* Optional per-run Stage-2 dynamic XS registry (allocated only on DynaLoader use) */
+    perlz_xs_reg_t     *dyn_xs_reg;
+
+    /* Runtime %INC dedup table for dynamic require */
+    char                rt_inc_keys[32][128];
+    utility_u32_t       rt_inc_count;
+
+    /* Per-run @ARGV slice (zero mutable globals, zero perlz_cfg_t ABI change) */
+    const char *const  *script_argv;
+    utility_u32_t       script_argc;
 
     utility_error_t     fault;
     utility_i32_t       abi_fault_override; /* Optional explicit PERLZ_ERR_* (e.g. PERLZ_ERR_PERM) */
     int                 exit_code;
-} perlz_thr_t;
+    int                 halted;
+};
 
 /* --- Channel-Owned Deep-Copied Message (Zero Cross-Thread Allocator Pointers) --- */
 typedef struct perlz_chan_msg perlz_chan_msg_t;
@@ -407,9 +513,14 @@ void  perlz_thr_free(perlz_thr_t *thr, void *ptr, size_t nbytes);
 perlz_val_t perlz_val_undef(void);
 perlz_val_t perlz_val_bool(int b);
 perlz_val_t perlz_val_int(utility_i64_t i);
+perlz_val_t perlz_val_uint(utility_u64_t u);
 perlz_val_t perlz_val_float(double f);
+perlz_val_t perlz_val_opaque(utility_u64_t tag, void *ptr);
 perlz_val_t perlz_val_str_borrowed(const char *s, size_t len);
 int         perlz_val_str_owned(perlz_thr_t *thr, const char *s, size_t len, perlz_val_t *out);
+int         perlz_val_closure_new(perlz_thr_t *thr, utility_u32_t sub_idx,
+                                  const perlz_val_t *caps, utility_u32_t cap_count,
+                                  perlz_val_t *out);
 
 void perlz_val_drop(perlz_thr_t *thr, perlz_val_t *v);
 int  perlz_val_clone(perlz_thr_t *thr, const perlz_val_t *src, perlz_val_t *dst);
@@ -422,6 +533,8 @@ int  perlz_val_str_cat(perlz_thr_t *thr, const perlz_val_t *a, const perlz_val_t
 int  perlz_arr_create(perlz_thr_t *thr, utility_u32_t init_cap, perlz_val_t *out);
 int  perlz_arr_push(perlz_thr_t *thr, perlz_arr_t *arr, perlz_val_t val);
 int  perlz_arr_pop(perlz_thr_t *thr, perlz_arr_t *arr, perlz_val_t *out);
+int  perlz_arr_shift(perlz_thr_t *thr, perlz_arr_t *arr, perlz_val_t *out);
+int  perlz_arr_unshift(perlz_thr_t *thr, perlz_arr_t *arr, perlz_val_t val);
 int  perlz_arr_set(perlz_thr_t *thr, perlz_arr_t *arr, utility_i64_t idx, perlz_val_t val);
 int  perlz_arr_get(perlz_thr_t *thr, const perlz_arr_t *arr, utility_i64_t idx, perlz_val_t *out);
 int  perlz_arr_sort_lex(perlz_thr_t *thr, perlz_arr_t *arr);
@@ -490,6 +603,26 @@ utility_i32_t perlz_vm_run(
     perlz_strbuf_t *out_mem,
     FILE *err_fp,
     perlz_result_t *out_res
+);
+
+utility_i32_t perlz_vm_run_ex(
+    const perlz_prog_t *prog,
+    const perlz_cfg_t *cfg,
+    FILE *in_fp,
+    FILE *out_fp,
+    perlz_strbuf_t *out_mem,
+    FILE *err_fp,
+    const char *const *script_argv,
+    utility_u32_t script_argc,
+    perlz_result_t *out_res
+);
+
+/* CLI @ARGV / stage XS init hooks for entry points (zero mutable libperlz globals!) */
+typedef perlz_status_t (*perlz_stage_xs_init_fn)(perlz_prog_t *prog);
+PERLZ_API int perlz_main_with_xs_init(
+    int argc,
+    char **argv,
+    perlz_stage_xs_init_fn xs_init_fn
 );
 
 #endif /* PERLZ_INTERNAL_H */

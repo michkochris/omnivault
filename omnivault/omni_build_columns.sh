@@ -78,6 +78,7 @@ left_sources=(
     "perlz_value.c:0"
     "perlz_parser.c:0"
     "perlz_virtual_machine.c:0"
+    "perlz_xs_registry.c:0"
 )
 
 right_sources=(
@@ -122,6 +123,7 @@ right_sources=(
     "perlz_channel.c:0"
     "perlz_file_io.c:0"
     "perlz_system.c:0"
+    "perlz_core_builtins.c:0"
     "perlz_command.c:0"
     "omnivault_nebula.cc:1"
     "omnivault_pulsar.cc:1"

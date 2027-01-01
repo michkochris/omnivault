@@ -96,7 +96,8 @@ PIC_OBJS  = $(C_SOURCES:.c=.l0pic.o)
 
 # Embedded perlz runtime objects (linked ONLY into $(TARGET_BIN), NEVER into libarchutils.a/.so)
 PERLZ_EMBED_SRCS = perlz_value.c perlz_parser.c perlz_virtual_machine.c perlz_channel.c \
-                   perlz_file_io.c perlz_system.c perlz_command.c
+                   perlz_file_io.c perlz_system.c perlz_xs_registry.c perlz_core_builtins.c \
+                   perlz_command.c
 PERLZ_EMBED_OBJS = $(PERLZ_EMBED_SRCS:.c=.aupz.o)
 
 TARGET_BIN = $(BIN_DIR)/arch-utils

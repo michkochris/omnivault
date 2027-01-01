@@ -1,0 +1,256 @@
+==============================================================================
+OMNIVAULT / ARCH-UTILS / CCC_PP / CCC_C / CCC_XS / PERLZ
+END-TO-END ARCHITECTURE & IMPLEMENTATION WALKTHROUGH
+==============================================================================
+Author / Owner: Christopher Michko <michkochris@gmail.com>
+License:        GNU GPLv3 (100% Clean-Room ANSI C89 + C++20 FFI)
+Date:           2026-12-31
+Master Tree:    ~/omnivault/omnivault/
+Proof Status:   57/57 GATES PASS (OVERALL: PASS)
+                - proof_ccc_pp_c89_xs.txt     (33/33 PASS)
+                - proof_perlz_miniperl_xs.txt (24/24 PASS)
+                - proof_upgrade_summary.txt   (57/57 PASS)
+
+==============================================================================
+1. EXECUTIVE OVERVIEW
+==============================================================================
+This sprint upgraded the flat Omnivault master source tree (`omnivault/`) in
+two tightly integrated parts while enforcing strict ANSI C89 compilation
+(`-std=c89 -D_POSIX_C_SOURCE=200809L -D_XOPEN_SOURCE=700 -Wall -Wextra
+-Wpedantic -Werror -Wshadow -Wundef`), zero external libraries, zero `libdl`
+in Layer 0/Stage-1/Stage-1.5/omnivault, and zero modifications to
+`utility_tls13.{c,h}` (SHA-256 verified unchanged):
+
+  PART I — Layer 0 Clean-Room ANSI C89 Compiler Toolchain (`arch-utils`)
+    1. `ccc_pp` : Full ANSI C89 preprocessor (trigraphs, splices, Prosser
+                  blue-painting macro expansion, `#`/`##`, `#if` expressions,
+                  `#include` cycle cap 64, `#line`, macro-bomb token cap).
+    2. `ccc_c`  : Strict ANSI C89 lexer, type/layout engine, and parser
+                  (typedef lexer hack, spiral/abstract declarators, strict C89
+                  block declaration ordering, LP64 `sizeof`/`offsetof` parity,
+                  ICE folding, semantic checks, and C89 self-parse verification).
+    3. `ccc_xs` : C89-backed clean-room XS translator replacing Perl 5's
+                  `xsubpp` (`utility_xs_*`), harvesting C preamble declarations
+                  via `ccc_pp` + `ccc_c`, supporting declarative typemaps,
+                  `--static-symbol`, `BOOT:`/`FINI:`/`PREINIT:`/`CLEANUP:`,
+                  and hard-rejecting Perl 5 XS macros (`pTHX_`, `dSP`, `ST()`,
+                  `XSUB.h`, `SV*`, `croak()`, executable Perl typemaps).
+
+  PART II — Single Unified `perlz` Core & Three-Stage XS Ladder
+    - Rather than duplicating a second parallel Perl VM, the existing verified
+      `perlz` v1.0.0 runtime was evolved into ONE canonical core that powers:
+        * Stage 1   (`miniperl`)        : Zero `libdl`, full language/CLI/stdlib
+                                          parity (`strict`, `warnings`, `Exporter`,
+                                          `Carp`, `Text::ParseWords`, `Getopt::Long`,
+                                          `File::Find`), `ConfigGen` build script.
+        * Stage 1.5 (`perlz-static-xs`) : Zero `libdl`, links `ccc_xs` static
+                                          extensions (`FastMath.xs`, `SliceCodec.xs`)
+                                          via `--static-symbol`, 2-thread TSan safe.
+        * Stage 2   (`perlz`)           : ONLY binary linking `-ldl` and
+                                          `-Wl,--export-dynamic`; loads `.so`
+                                          extensions strictly with
+                                          `dlopen(..., RTLD_NOW | RTLD_LOCAL)`,
+                                          validates `perlz_xs_module_desc_v1`,
+                                          isolates colliding symbols, and runs
+                                          `fini_fn` in reverse load order BEFORE
+                                          `dlclose()`.
+
+==============================================================================
+2. COMPLETE FILE MAP (NEW & UPDATED MODULES IN `omnivault/`)
+==============================================================================
+
+[A] Layer 0 Preprocessor (`ccc_pp`) — compiled into `libarchutils.{a,so}`
+  - utility_preproc_scanner.h / .c : Translation phases 1-3 (trigraphs, line
+                                     splices, comment-to-space, strict C89 `//`
+                                     rejection, pp-token scanning, `#line` map).
+  - utility_preproc_macros.h / .c  : Object & function-like macro table,
+                                     Prosser hide-set / blue-painting, `#`
+                                     stringify escaping, `##` token pasting,
+                                     predefined macros, token-budget bomb cap.
+  - utility_preproc_engine.h / .c  : Directive driver (`#define`, `#undef`,
+                                     `#include` with depth cap 64, `#if`/`#elif`
+                                     expression evaluator, `#ifdef`/`#ifndef`,
+                                     `#line`, `#error`, `#pragma`).
+
+[B] Layer 0 ANSI C89 Frontend (`ccc_c`) — compiled into `libarchutils.{a,so}`
+  - utility_c89_tokens.h / .c      : Phase 4-7 C89 token bridge over `ccc_pp`
+                                     (32 keywords, escapes, adjacent string
+                                     concatenation, strict pp-number parsing).
+  - utility_c89_types.h / .c       : C89 type arena, qualifiers (`const`,
+                                     `volatile`), struct/union/enum/bitfield
+                                     LP64 layout (`sizeof`/`offsetof` parity
+                                     with host GCC), typedef/tag/label scopes.
+  - utility_c89_parser.h / .c      : Recursive-descent C89 parser with typedef
+                                     lexer hack, spiral & abstract declarators,
+                                     15-level expression precedence, ICE
+                                     constant folding, strict C89 block rule,
+                                     and semantic error checks.
+
+[C] Layer 0 C89-Backed XS Translator (`ccc_xs`) — compiled into `libarchutils.{a,so}`
+  - utility_xs_typemap.h / .c      : Declarative clean-room typemap registry
+                                     (scalar i64/u64/f64, narrow checked ints,
+                                     binary-safe `utility_slice_t`, NUL-checked
+                                     `const char *`, tagged opaque pointers);
+                                     rejects executable Perl 5 `.typemap` rules.
+  - utility_xs_parser.h / .c       : `.xs` preamble splitter + `ccc_pp`/`ccc_c`
+                                     typedef/enum/struct harvester + ANSI and
+                                     classic XS signature parser + `[NEG-01]`..
+                                     `[NEG-04]` Perl 5 XS ban scanner.
+  - utility_xs_emitter.h / .c      : Strict C89 code emitter targeting
+                                     `perlz_xs_interface.h`, hoisting `PREINIT:`
+                                     to block top so `CLEANUP:` runs safely in
+                                     C89 on both success and error paths, plus
+                                     `--static-symbol` and `BOOT:`/`FINI:`.
+
+[D] Public Tier 3 XS ABI Contract & C++20 Guard Lock
+  - perlz_xs_interface.h           : Public C89 ABI shared across `ccc_xs`,
+                                     Stage-1.5 static XS, Stage-2 `.so` modules,
+                                     and `omnivault_guard.h`. Zero raw VM
+                                     pointers, zero `setjmp`/`longjmp`,
+                                     `PERLZ_XS_ABI_MAGIC` (`0x505A5853`),
+                                     `PERLZ_XS_ABI_VERSION_1` (`1`),
+                                     `perlz_xs_fn_t` (24B LP64),
+                                     `perlz_xs_module_desc_t` (56B LP64), and
+                                     bounds-checked `perlz_frame_*` API.
+  - omnivault_guard.h              : Updated with `#include "perlz_xs_interface.h"`
+                                     and C++20 `static_assert` layout/offset
+                                     locks for `perlz_xs_fn_t` &
+                                     `perlz_xs_module_desc_t`.
+
+[E] Unified `perlz` Core, Builtins, XS Registry & Stage Entrypoints
+  - perlz_xs_registry.h / .c       : Unified XS registry & `perlz_frame_*`
+                                     runtime (zero `libdl`). Lock-free read-only
+                                     lookup during multi-threaded execution;
+                                     deterministic reverse-order teardown
+                                     (Step 1: all `fini_fn` hooks BEFORE Step 2:
+                                     all `dlclose()` callbacks).
+  - perlz_core_builtins.h / .c     : Stage-1 `miniperl` built-in operations
+                                     (string/math/list/hash/pack/unpack/tr/
+                                     filesystem/stat/readdir/file tests).
+  - perlz_parser.c / perlz_virtual_machine.c / perlz_value.c / perlz_file_io.c /
+    perlz_command.c / perlz_internal.h:
+                                     Upgraded single canonical VM adding
+                                     closures (up to 32 captured outer `$`
+                                     locals), zero-`longjmp` `eval {}` + gated
+                                     string `eval`, `$@`, `%ENV`, `@INC`/`@ARGV`,
+                                     slices (`@a[i,j]`, `@h{k,l}`), anonymous
+                                     array/hash refs, labeled loops/`until`/`redo`,
+                                     `local $our`, safe `"<"`/`">"`/`">>"` open
+                                     modes, CLI `-a/-F/-i/-c/-w/-M`, and XS
+                                     dispatch while keeping 68/68 v1.0.0 tests
+                                     and C89/C++20 ABI litmus tests green.
+  - perlz_dynaloader_posix.h / .c  : Stage-2 ONLY POSIX loader (`dlopen` with
+                                     `RTLD_NOW | RTLD_LOCAL` strictly enforced,
+                                     rejects `..` path traversal, validates all
+                                     descriptor invariants, immediate `dlclose`
+                                     on any error). Excluded from `libarchutils`,
+                                     `libperlz`, `miniperl`, `perlz-static-xs`,
+                                     and `omnivault`.
+  - perlz_entry_miniperl.c         : Stage-1 `miniperl` entrypoint (zero `libdl`).
+  - perlz_entry_staticxs.c         : Stage-1.5 `perlz-static-xs` entrypoint
+                                     registering static XS descriptors (zero `libdl`).
+  - perlz_entry_fullperl.c         : Stage-2 full `perlz` entrypoint registering
+                                     `DynaLoader` (`-ldl -Wl,--export-dynamic`).
+
+[F] Pure-Perl Clean-Room Standard Library (`omnivault/lib/perlz/`)
+  - lib/perlz/strict.pm
+  - lib/perlz/warnings.pm
+  - lib/perlz/Exporter.pm
+  - lib/perlz/Carp.pm
+  - lib/perlz/Text/ParseWords.pm
+  - lib/perlz/Getopt/Long.pm
+  - lib/perlz/File/Find.pm
+  - lib/perlz/DynaLoader.pm        (Stage-2 dynamic module bootstrapper)
+
+[G] Build System Updates
+  - Makefile.arch-utils / Makefile.perlz / Makefile / omni_build_columns.sh:
+      * Filtered `perlz_entry_*.c` and `perlz_dynaloader_posix.c` out of
+        wildcard library discovery so `libarchutils.{a,so}` and `libperlz.{a,so}`
+        never pull in `main()` or `libdl`.
+      * Updated `omni_build_columns.sh` symmetrically (53 left vs 53 right
+        modules) to include `perlz_xs_registry.c` and `perlz_core_builtins.c`.
+
+==============================================================================
+3. KEY ENGINEERING LOCKS & BUGS CAUGHT DURING VERIFICATION
+==============================================================================
+1. Stage-2 DynaLoader Back-Symbols (Lock 1):
+   Stage-2 `perlz` compiles `perlz_xs_registry.c` into a non-GC'd object and
+   links with `-Wl,--export-dynamic -ldl`, so `.so` extensions loaded under
+   strict `RTLD_NOW | RTLD_LOCAL` immediately resolve `perlz_frame_*` symbols
+   without relaxing `RTLD_LOCAL` or leaking `libdl` anywhere else.
+2. Strict C89 Self-Parse Header Isolation (Lock 2):
+   `_build_verify/ccc_c89_sysinc/` provides minimal pure ANSI C89 shim headers
+   (`stddef.h`, `stdint.h`, `limits.h`, `stdarg.h`, `stdio.h`) for `[C89-09]`
+   and `[XS-03]` self-parse gates so glibc GNU extensions in `/usr/include` do
+   not interfere with strict C89 frontend validation; all GCC builds continue
+   using real host system headers.
+3. Reverse-Order Teardown Fix (Caught by ASan in Phase 6):
+   `perlz_xs_reg_destroy()` initially called `dlclose()` before scanning static
+   `modules[]`, causing a use-after-unmap read on dynamically loaded descriptors.
+   Fixed permanently by running Step 1 (all `fini_fn` hooks in reverse order)
+   BEFORE Step 2 (all `dlclose()` calls in reverse order).
+4. Double-`BOOT` Prevention (Caught by `[DL-04]` in Phase 6):
+   Removed duplicate `desc->boot_fn` invocation from `perlz_dynaloader_posix.c`
+   so `perlz_xs_register_module()` owns single-shot `BOOT:` invocation (with
+   rollback on failure) for both static and dynamic XS modules.
+5. `PREINIT:` C89 Scoping in `ccc_xs` (Caught in Phase 5):
+   Hoisted `PREINIT:` declarations to the top of emitted XSUB functions in
+   `utility_xs_emitter.c` so `CLEANUP:` blocks can safely release resources in
+   strict ANSI C89 on both normal and error-return paths (verified leak-free
+   under ASan `detect_leaks=1`).
+6. Honest Static Toolchain Status (Lock 4):
+   Because `musl-gcc` is absent in this unprivileged cloud container, static
+   builds ran with `gcc -static` and are explicitly marked
+   `PASS (GCC_STATIC_FALLBACK; MUSL_PENDING_LOCAL)` in all proof reports.
+
+==============================================================================
+4. VERIFIED BUILD, AUDIT & TEST COMMANDS (RUN FROM `omnivault/`)
+==============================================================================
+
+  # Layer 0 & arch-utils (build + symbol/bloat audits + embedded perlz proof)
+  make -f Makefile.arch-utils all audit-layer0 audit-footprint test-arch-utils-perlz
+
+  # Unified perlz library, standalone CLI, 68/68 test suite, & C89/C++20 ABI litmus
+  make -f Makefile.perlz all test-perlz-release test-perlz-abi
+
+  # Master omnivault multi-call binary (53 vs 53 symmetrical columns)
+  make all
+  ./_install/bin/omnivault perlz -e 'print "OMNI_OK\n";'
+
+  # C++20 ABI Layout Lock & noexcept FFI Guard (note: no -fno-exceptions)
+  g++ -std=c++20 -Wall -Wextra -Werror -O2 -I. \
+      ztestsuite/test_omni_ffi_guard.cc omnivault_guard.cc omnivault_security.cc \
+      _install/lib/libarchutils.a -o _build_verify/test_omni_ffi_guard
+  ./_build_verify/test_omni_ffi_guard
+
+  # TLS 1.3 untouched baseline check
+  sha256sum -c _build_verify/tls13_baseline.sha256
+
+  # Stage-1, Stage-1.5, Stage-2 verification scripts (inside _build_verify/)
+  sh _build_verify/test_stage1_miniperl.sh ./_build_verify/miniperl
+  sh _build_verify/test_stage15_staticxs.sh ./_build_verify/perlz-static-xs
+  ./_build_verify/test_stage15_tsan
+  sh _build_verify/test_stage2_dynaloader.sh ./_build_verify/perlz
+  ./_build_verify/test_stage2_tsan
+
+  # Local Debian/Kali Host Finalization (when musl-tools & sibling repos exist)
+  make -f Makefile.arch-utils musl-all
+  make -f Makefile.perlz musl-all test-perlz-musl
+  ./sync_and_build_all.sh
+
+==============================================================================
+5. LOCKED ARTIFACT SIZES & ISOLATION SUMMARY
+==============================================================================
+  _install/lib/libarchutils.a   1.5M  | libdl=0 | perlz_*=0
+  _install/lib/libarchutils.so  944K  | libdl=0 | perlz_*=0 | pthread NEEDED=0
+  _install/lib/libperlz.a       1.8M  | libdl=0
+  _install/lib/libperlz.so      1.2M  | libdl=0 | PERLZ_API visibility only
+  _install/bin/arch-utils       980K  | libdl=0 | embedded perlz: 192B data, 40B bss
+  _install/bin/omnivault        1.4M  | libdl=0 | 53 vs 53 symmetrical columns
+  _build_verify/miniperl        523K  | libdl=0 | static fallback: 1.5M
+  _build_verify/perlz-static-xs 528K  | libdl=0 | static fallback: 1.5M
+  _build_verify/perlz           544K  | libdl=YES (RTLD_NOW|RTLD_LOCAL ONLY)
+
+==============================================================================
+END OF WALKTHROUGH
+==============================================================================

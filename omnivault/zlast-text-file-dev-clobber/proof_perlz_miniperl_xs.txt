@@ -1,0 +1,24 @@
+PASS [MP-01] Stage-1 miniperl static+O3+ASan zero-libdl build PASS (GCC_STATIC_FALLBACK; MUSL_PENDING_LOCAL) (miniperl=523K, miniperl_static=1.5M)
+PASS [MP-02] Stage-1 core language parity (scalars/arrays/hashes/refs/slices/closures/eval/file-tests/loops) on -O3, gcc -static, ASan+UBSan
+PASS [MP-03] Stage-1 regex Pike VM + binary NUL preservation + s///g/e + tr/// + split/join/pack/unpack on -O3, gcc -static, ASan+UBSan
+PASS [MP-04] Stage-1 CLI parity (-e/-n/-p/-a/-F/-i/-I/-c/-w/-M/--no-env, @ARGV, %ENV) on -O3, gcc -static, ASan+UBSan
+PASS [MP-05] Stage-1 clean-room stdlib (strict, warnings, Exporter, Carp, Text::ParseWords, Getopt::Long, File::Find) on -O3, gcc -static, ASan+UBSan
+PASS [MP-06] Stage-1 end-to-end ConfigGen build-script parity test on -O3, gcc -static, ASan+UBSan
+PASS [MP-07] Stage-1 module @INC security (explicit -I & PERLZ_PATH only, --no-env enforced, zero implicit '.') on -O3, gcc -static, ASan+UBSan
+PASS [XS15-01] Stage-1.5 perlz-static-xs static+O3+ASan zero-libdl build PASS (GCC_STATIC_FALLBACK; MUSL_PENDING_LOCAL) (perlz-static-xs=528K, static=1.5M)
+PASS [XS15-02] Stage-1.5 FastMath.xs + SliceCodec.xs via ccc_xs --static-symbol (i64/u64/f64/slice/NUL/opaque/BOOT/CLEANUP) on -O3, gcc -static, ASan+UBSan
+PASS [XS15-03] Stage-1.5 negative error paths (overflow/arity/embedded-NUL/bad-opaque-tag -> CLEANUP + zero leaks under ASan)
+PASS [XS15-04] Stage-1.5 2-thread TSan concurrency over static XS extensions (100 runs, 0 races)
+PASS [DL-01] Stage-2 DynaLoader FastMath.so + SliceCodec.so via RTLD_NOW | RTLD_LOCAL (-Wl,--export-dynamic back-symbols) on -O3 & ASan+UBSan
+PASS [DL-02] Stage-2 DynaLoader ABI & path guardrails (reject bad magic, bad version, bad struct_size, missing symbol, '..' traversal) on -O3 & ASan+UBSan
+PASS [DL-03] Stage-2 RTLD_LOCAL symbol collision isolation (ModA::get_id=111 vs ModB::get_id=222) on -O3 & ASan+UBSan
+PASS [DL-04] Stage-2 deterministic lifecycle BOOT -> PING -> FINI + reverse-order dlclose teardown on -O3 & ASan+UBSan
+PASS [THR-01] Stage-2 2-thread TSan concurrency over dlopen(.so) extensions (100 runs, 0 races)
+PASS [NEG-05] Zero libdl symbols (dlopen/dlsym/dlclose/dlerror) & DT_NEEDED in libarchutils.{a,so}, libperlz.{a,so}, arch-utils, omnivault, miniperl, perlz-static-xs
+PASS [NEG-06] Zero libpthread DT_NEEDED in libarchutils.so & zero perlz_* symbols in libarchutils.{a,so}
+PASS [NEG-07] Stage-2 DynaLoader rejects bad ABI magic/version/size/missing-sym/path-traversal with immediate dlclose
+PASS [NEG-08] Stage-1.5 & Stage-2 Tier 3 XS rejects embedded NUL in const char *, integer range overflow, and mismatched opaque tags without longjmp
+PASS [NEG-09] Stage-2 2-thread TSan confirms zero data races across concurrent perlz_thr_t instances calling shared .so extensions
+PASS [SAFE-01] Makefile.arch-utils all + audit-layer0 + audit-footprint (data=192B, bss=40B, 0 dup tables >=256B) + test-arch-utils-perlz
+PASS [SAFE-02] Makefile.perlz all + test-perlz-release (68/68) + test-perlz-abi (libperlz.so visibility + C89/C++20 litmus on -O2/ASan/TSan)
+PASS [SAFE-03] Master omnivault build (53 vs 53 symmetrical columns, 1.4M) + C++20 omnivault_guard.h static_assert ABI locks (perlz_xs_fn_t=24B, perlz_xs_module_desc_t=56B) + utility_tls13.{c,h} SHA-256 unchanged
