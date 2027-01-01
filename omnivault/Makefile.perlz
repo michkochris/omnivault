@@ -196,14 +196,14 @@ $(TARGET_PERLZ_SO): $(PERLZ_C_PIC_OBJS) $(L0_PIC_OBJS)
 
 libperlz: $(TARGET_PERLZ_A) $(TARGET_PERLZ_SO)
 
-perlz: $(TARGET_L0_A) $(PERLZ_C_OBJS) $(PERLZ_CXX_OBJS)
+perlz: $(TARGET_L0_A) $(TARGET_PERLZ_A) $(PERLZ_CXX_OBJS)
 	@if [ -f perlz_command.c ]; then \
 		mkdir -p $(BIN_DIR); \
 		printf "$(C_CYAN)$(C_BOLD)==> [LINK-PERLZ] Linking Standalone perlz Runtime ($(TARGET_PERLZ))...$(C_RESET)\n"; \
 		if [ -n "$(PERLZ_CXX_OBJS)" ]; then \
-			$(CXX) $(CXXFLAGS) perlz_command.c $(PERLZ_C_OBJS) $(PERLZ_CXX_OBJS) $(TARGET_L0_A) $(LIBS) -o $(TARGET_PERLZ); \
+			$(CXX) $(CXXFLAGS) perlz_command.c $(TARGET_PERLZ_A) $(PERLZ_CXX_OBJS) $(TARGET_L0_A) $(LIBS) -o $(TARGET_PERLZ); \
 		else \
-			$(CC) $(CFLAGS) perlz_command.c $(PERLZ_C_OBJS) $(TARGET_L0_A) $(LIBS) -o $(TARGET_PERLZ); \
+			$(CC) $(CFLAGS) perlz_command.c $(TARGET_PERLZ_A) $(TARGET_L0_A) $(LIBS) -o $(TARGET_PERLZ); \
 		fi; \
 		chmod 755 $(TARGET_PERLZ); \
 	else \
