@@ -103,7 +103,7 @@ int ccc_parse_subcmd(const char *tok, ccc_lang_t *out_lang) {
     if (!tok || !out_lang) {
         return 0;
     }
-    if (strcmp(tok, "ccc_c") == 0) {
+    if (strcmp(tok, "ccc_c") == 0 || strcmp(tok, "c89") == 0) {
         *out_lang = CCC_LANG_C89;
         return 1;
     }

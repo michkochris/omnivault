@@ -35,6 +35,9 @@
 #include "luaz_stack_interface.h"
 #include "utility_aderegt_color.h"
 #include "utility_aderegt_lens.h"
+#include "a-de-regt_color.h"
+#include "a-de-regt_diag.h"
+#include "a-de-regt_precise_lens.h"
 
 #ifdef __cplusplus
 #include <cstddef>
@@ -173,6 +176,19 @@ static_assert(offsetof(ade_lens_scan_report_t, lines) == 0U, "ade_lens_scan_repo
 static_assert(offsetof(ade_lens_scan_report_t, first_anomaly) == 24U, "ade_lens_scan_report_t.first_anomaly offset mismatch");
 static_assert(offsetof(ade_lens_scan_report_t, balanced) == 120U, "ade_lens_scan_report_t.balanced offset mismatch");
 static_assert(sizeof(ade_lens_scan_report_t) == 128U, "ade_lens_scan_report_t ABI size mismatch");
+
+/* Co-Equal Layer 0 a-de-regt Dual-Engine Split ABI Locks */
+static_assert(offsetof(adr_palette_t, white) == 0U, "adr_palette_t.white offset mismatch");
+static_assert(offsetof(adr_palette_t, green) == 5U * sizeof(const char *), "adr_palette_t.green offset mismatch");
+static_assert(sizeof(adr_palette_t) == 7U * sizeof(const char *), "adr_palette_t ABI size mismatch");
+static_assert(offsetof(adr_diag_entry_t, severity) == 0U, "adr_diag_entry_t.severity offset mismatch");
+static_assert(offsetof(adr_diag_entry_t, file) == 32U, "adr_diag_entry_t.file offset mismatch");
+static_assert(offsetof(adr_diag_entry_t, message) == 96U, "adr_diag_entry_t.message offset mismatch");
+static_assert(sizeof(adr_diag_entry_t) == 192U, "adr_diag_entry_t ABI size mismatch");
+static_assert(offsetof(adr_precise_result_t, matched) == 0U, "adr_precise_result_t.matched offset mismatch");
+static_assert(offsetof(adr_precise_result_t, frontier_offset) == 144U, "adr_precise_result_t.frontier_offset offset mismatch");
+static_assert(offsetof(adr_precise_result_t, reason) == 168U, "adr_precise_result_t.reason offset mismatch");
+static_assert(sizeof(adr_precise_result_t) == 248U, "adr_precise_result_t ABI size mismatch");
 static_assert(UTILITY_RESOLVER_HARD_MAX_DEPTH == 32U, "UTILITY_RESOLVER_HARD_MAX_DEPTH ABI mismatch");
 static_assert(sizeof(utility_resolver_opts_t) == 24U, "utility_resolver_opts_t fixed-width ABI size mismatch");
 static_assert(offsetof(utility_resolver_opts_t, mode) == 0U, "utility_resolver_opts_t.mode offset mismatch");

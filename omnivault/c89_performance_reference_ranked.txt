@@ -1,0 +1,759 @@
+================================================================================
+FILE:     c89_performance_reference_ranked.txt
+STANDARD: ANSI X3.159-1989 / ISO/IEC 9899:1990 (Strict C89/C90)
+TARGETS:  LP64 (Linux/BSD/macOS x86_64, AArch64), LLP64 (Win64), ILP32 (32-bit)
+PURPOSE:  Master Ranked Reference for Deterministic Speed, Register Efficiency,
+          Cache Locality, Data Structures, Functions, Hashing, & Systems C89
+================================================================================
+
+TABLE OF CONTENTS
+ 1. HARDWARE REALITY & THE STRICT C89 EXECUTION MODEL
+ 2. PRIMITIVE DATA TYPES (RANKED BY ALU SPEED & CACHE DENSITY)
+ 3. STRUCTS, UNIONS, BITFIELDS, & MEMORY LAYOUT (RANKED)
+ 4. FUNCTIONS, CALLING CONVENTIONS, & DISPATCH (RANKED)
+ 5. MEMORY ALLOCATION ARCHITECTURES (RANKED)
+ 6. DATA STRUCTURES & CONTAINER TOPOLOGIES (RANKED)
+ 7. HASHING ALGORITHMS & TABLE PROBING STRATEGIES (RANKED)
+ 8. SORTING & SEARCHING IN PURE C89 (RANKED)
+ 9. STRINGS, PARSING, & BYTE-STREAM SOLVERS (RANKED)
+10. CONTROL FLOW, BRANCH PREDICTION, & STATE MACHINES (RANKED)
+11. ANSI C89 STANDARD LIBRARY & I/O THROUGHPUT (RANKED)
+12. STRICT C89 COMPILER OPTIMIZATION PATTERNS
+13. MASTER PROBLEM-TO-SOLVER DECISION MATRIX
+
+
+================================================================================
+1. HARDWARE REALITY & THE STRICT C89 EXECUTION MODEL
+================================================================================
+Strict ANSI C89 lacks modern keywords and headers (`inline`, `restrict`,
+`_Alignas`, `long long`, `<stdint.h>`, `<stdbool.h>`, variadic macros, flexible
+array members, and `//` comments). Despite this, C89 maps almost 1:1 to bare-
+metal assembly when written around CPU microarchitecture and memory hierarchy.
+
+TYPICAL LATENCY HIERARCHY (MODERN x86_64 / AArch64 @ ~3.5 GHz):
+  - CPU General-Purpose Register (GPR) op : 0.25 - 1 cycle    (~0.3 ns)
+  - L1 Data Cache hit (32KB - 64KB/core)  : 3 - 4 cycles      (~1.0 ns)
+  - L2 Cache hit (256KB - 2MB/core)       : 10 - 14 cycles    (~3.5 ns)
+  - Branch Misprediction Penalty          : 12 - 20 cycles    (~5.0 ns)
+  - L3 Shared Cache hit (8MB - 64MB)      : 40 - 75 cycles    (~18 ns)
+  - TLB Miss (Page Table Walk)            : 20 - 100+ cycles  (~30 ns)
+  - Main System RAM (DRAM) access         : 180 - 300+ cycles (~60-100 ns)
+  - Kernel Syscall (`brk`/`mmap`/`read`)  : 1,000 - 10,000+ cycles
+
+CORE ENGINEERING PRINCIPLES:
+  1. A single DRAM cache miss costs 150-300 register instructions.
+  2. Pack hot data contiguously into 64-byte cache lines.
+  3. Eliminate pointer chasing across scattered heap blocks.
+  4. Favor predictable or branchless control flow in inner loops.
+  5. Perform zero dynamic allocations inside hot loops.
+
+STRICT C89 PORTABLE FIXED-WIDTH GUARD (NO <stdint.h>):
+  C89 guarantees only minimum widths: char >= 8, short >= 16, int >= 16,
+  long >= 32. Enforce exact assumptions at compile time using a C89 static
+  assert idiom:
+
+    #define C89_STATIC_ASSERT(cond, name) \
+        typedef char static_assert_##name[(cond) ? 1 : -1]
+
+    typedef unsigned char  u8;
+    typedef unsigned short u16;
+    typedef unsigned int   u32;   /* Use unsigned long on 16-bit int targets */
+
+    C89_STATIC_ASSERT(sizeof(u8)  == 1, u8_must_be_1_byte);
+    C89_STATIC_ASSERT(sizeof(u16) == 2, u16_must_be_2_bytes);
+    C89_STATIC_ASSERT(sizeof(u32) == 4, u32_must_be_4_bytes);
+
+
+================================================================================
+2. PRIMITIVE DATA TYPES (RANKED BY ALU SPEED & CACHE DENSITY)
+================================================================================
+
+2.1 EXECUTION SPEED & ALU EFFICIENCY RANKING (FASTEST TO SLOWEST)
+--------------------------------------------------------------------------------
+
+RANK 1: signed int / unsigned int (Native Word / Fast ALU Path)
+  - Typical Size: 4 bytes (32 bits) on LP64, LLP64, and ILP32.
+  - Speed Profile: Maximum execution speed for loop counters, small indices,
+      bitmasks, and local state flags.
+  - Why: C89 defines `int` as the natural word size of the target machine.
+      On x86_64, 32-bit operations implicitly zero-extend the upper 32 bits of
+      64-bit registers without needing REX.W prefixes, yielding smaller machine
+      code and higher L1 Instruction Cache (I-Cache) density.
+  - Signed vs. Unsigned Trade-off:
+      * `signed int`: Overflow is Undefined Behavior (UB), letting compilers
+        prove loop bounds (e.g., assuming `i + 1 > i`) and eliminate checks.
+      * `unsigned int`: Modulo 2^N wrap-around is strictly defined. Division
+        and modulo by powers of two compile to single-cycle shifts (`shr`) and
+        masks (`and`), whereas signed division needs sign-fixup instructions.
+
+RANK 2: void * / Typed Pointers (T *) & size_t / ptrdiff_t (Native Address Width)
+  - Typical Size: 8 bytes on LP64/LLP64; 4 bytes on ILP32.
+  - Speed Profile: Single-cycle register moves and base+index addressing.
+  - Why: Matches CPU Address Generation Unit (AGU) width exactly. Using
+      `size_t` or `ptrdiff_t` (from C89 `<stddef.h>`) for buffer lengths and
+      large array indices avoids 2GB overflow limits and eliminates 32-to-64-bit
+      sign-extension (`movsxd`) overhead inside tight pointer loops.
+
+RANK 3: signed long / unsigned long (Native 64-bit GPR on LP64 Unix/Linux)
+  - Typical Size: 8 bytes on LP64 (Linux/BSD/macOS); 4 bytes on LLP64 (Win64)
+      and ILP32.
+  - Speed Profile: Single-cycle 64-bit ALU on LP64; slower than `int` only in
+      x86_64 instruction encoding density (REX.W prefix) and on 32-bit CPUs
+      where 64-bit arithmetic requires multi-instruction register pairs.
+
+RANK 4: signed short / unsigned short (16-bit Sub-Word)
+  - Typical Size: 2 bytes (16 bits).
+  - Speed Profile: Fast in dense arrays, slower in register arithmetic.
+  - Why: C89 Integer Promotion promotes every operand narrower than `int` to
+      `signed int` (or `unsigned int`) before arithmetic, adding extension/
+      truncation ops (`movzx`, `movsx`, `uxth`, `sxtb`). On x86_64, 16-bit
+      ops emit 0x66 prefixes and risk partial-register stalls on older cores.
+
+RANK 5: char / signed char / unsigned char (8-bit Byte)
+  - Typical Size: 1 byte (8 bits).
+  - Speed Profile: Optimal for byte streams and strings; suboptimal for math.
+  - Why: Subject to C89 integer promotion on every ALU op. Plain `char` signed-
+      ness is implementation-defined in C89; always use `unsigned char` for raw
+      memory, hashing, and lookup table indexing to prevent negative indices
+      (`0x80` sign-extending to `0xFFFFFF80`).
+
+RANK 6: double (64-bit IEEE 754 Double-Precision Floating Point)
+  - Typical Size: 8 bytes (64 bits).
+  - Speed Profile: Pipelined hardware FPU/SSE throughput, higher latency
+      (3-5 cycles add/mul; 10-20 cycles div/sqrt) than integer ALU (1 cycle).
+  - Why: C89 defaults unsuffixed float literals (`1.0`, `0.5`) to `double` and
+      promotes `float` arguments to `double` in variadic/unprototyped calls.
+
+RANK 7: float (32-bit IEEE 754 Single-Precision Floating Point)
+  - Typical Size: 4 bytes (32 bits).
+  - Speed Profile: Faster than `double` ONLY when memory-bandwidth bound or
+      auto-vectorized (2x elements per SIMD register). Slower in scalar C89 if
+      mixed with `double` literals (`x * 0.5` instead of `x * 0.5f`) due to
+      `cvtss2sd` / `cvtsd2ss` conversion penalties.
+
+RANK 8: long double (80-bit x87 Extended or 128-bit IEEE Quad)
+  - Typical Size: 12 or 16 bytes (x86_64 SysV), 8 bytes (MSVC), 16 bytes (ARM64).
+  - Speed Profile: Slowest primitive type.
+  - Why: Bypasses SSE/AVX on x86_64 for legacy x87 stack instructions; triggers
+      slow software emulation (`__addtf3`, `__multf3`) on architectures without
+      128-bit hardware FPUs (costing dozens to hundreds of cycles).
+
+2.2 MEMORY & CACHE DENSITY RANKING (COMPACTNESS FOR LARGE ARRAYS)
+--------------------------------------------------------------------------------
+When iterating over millions of elements, RAM bandwidth beats ALU promotion:
+
+  1. unsigned char / signed char   (1 byte)  -> 64 elements / 64B cache line
+  2. unsigned short / signed short (2 bytes) -> 32 elements / 64B cache line
+  3. unsigned int / int / float    (4 bytes) -> 16 elements / 64B cache line
+  4. unsigned long / double / ptr  (8 bytes) ->  8 elements / 64B cache line
+  5. long double                   (16 bytes)->  4 elements / 64B cache line
+
+2.3 PRIMITIVE TYPE SELECTION MATRIX
+--------------------------------------------------------------------------------
+  Use Case                         Optimal Strict C89 Type
+  -------------------------------  ---------------------------------------------
+  Loop counters / small indices    int or unsigned int
+  Array sizes / byte offsets       size_t (<stddef.h>)
+  Pointer deltas / signed offsets  ptrdiff_t (<stddef.h>)
+  Bitmasks / hashes / rings        unsigned int or unsigned long
+  Boolean flags (register/stack)   int (avoids sub-word promotion)
+  Boolean flags (large arrays)     unsigned char (or unsigned long bit-array)
+  Raw memory / binary buffers      unsigned char *
+  General floating-point math      double (or float with explicit `f` suffix)
+
+
+================================================================================
+3. STRUCTS, UNIONS, BITFIELDS, & MEMORY LAYOUT (RANKED FASTEST TO SLOWEST)
+================================================================================
+
+RANK 1: Structure of Arrays (SoA)
+  - Layout: Separate contiguous arrays for each field rather than an array of
+      composite structs.
+  - Why: Scanning 1 field (e.g., `flags` or `keys`) fills 100% of every 64-byte
+      cache line with useful data instead of dragging unused sibling fields
+      through L1/L2. Yields 3x-12x speedups on batch filters and simulations.
+
+RANK 2: Hot / Cold Split Structs
+  - Layout: Keep frequently accessed fields (ID, flags, key, hash, hot metrics)
+      in a compact <= 64-byte "hot" struct; move rarely touched fields (error
+      strings, debug names, audit timestamps) into a separate parallel array or
+      cold struct indexed by the same ID.
+  - Why: Prevents cold metadata from evicting hot working state from L1 cache.
+
+RANK 3: Naturally Aligned, Descending-Order AoS (Zero Internal Padding)
+  - Rule: Sort members strictly from largest alignment to smallest so the C89
+      compiler inserts zero hidden internal padding bytes:
+
+        struct fast_record {
+            void *ptr;              /* 8 bytes (offset  0) */
+            unsigned long id;       /* 8 bytes (offset  8) */
+            unsigned int flags;     /* 4 bytes (offset 16) */
+            unsigned short code;    /* 2 bytes (offset 20) */
+            unsigned char state;    /* 1 byte  (offset 22) */
+            unsigned char pad;      /* 1 byte  (offset 23) explicit tail pad */
+        };                          /* Total: 24 bytes (exact multiple of 8) */
+
+  - Target Size: Aim for powers of two (16, 32, 64 bytes) or clean divisors of
+      64 bytes so elements never straddle two cache lines (split-line loads).
+
+RANK 4: C89 "Struct Hack" (Variable-Length Trailing Payload)
+  - Problem: C89 lacks C99 Flexible Array Members (`char data[];`), and a
+      separate `char *data` pointer causes a second heap allocation + cache miss.
+  - C89 Pattern: Declare a 1-element trailing array and overallocate with
+      `offsetof(struct packet, data) + payload_len`:
+
+        struct packet {
+            unsigned int len;
+            unsigned int type;
+            unsigned char data[1];  /* Overallocated inline payload */
+        };
+
+  - Benefit: Header and variable payload live in one contiguous cache block.
+
+RANK 5: Tagged Unions (Discriminated Sum Types)
+  - Layout: Pair a small `unsigned char` / `int` tag with a `union` of variant
+      payloads.
+  - Speed Rule: Keep variant sizes balanced. One 256-byte outlier variant
+      bloats every instance of the union to 256+ bytes; store oversized rare
+      variants out-of-line via an index or arena pointer.
+
+RANK 6: Explicit Bit-Arrays (`unsigned long` Masks)
+  - Use For: Dense boolean flags across thousands/millions of items.
+  - C89 Macros (portable across 32-bit and 64-bit `unsigned long`):
+
+        #define BIT_WORD_BITS (sizeof(unsigned long) * CHAR_BIT)
+        #define BIT_SET(arr, i) \
+            ((arr)[(i) / BIT_WORD_BITS] |=  (1UL << ((i) % BIT_WORD_BITS)))
+        #define BIT_GET(arr, i) \
+            (((arr)[(i) / BIT_WORD_BITS] >> ((i) % BIT_WORD_BITS)) & 1UL)
+
+  - Benefit: 8x denser than `unsigned char` flags; enables scanning 64 flags at
+      once by testing `if (arr[w] != 0)`.
+
+RANK 7: C89 Bitfields (`unsigned int active : 1;`)
+  - Cost: Every write requires a load-mask-shift-or-store sequence; cannot take
+      their address (`&`); bit layout order and sign of plain `int` bitfields
+      are implementation-defined in ANSI C89.
+  - Rule: Acceptable for cold configuration structs where memory is tight;
+      avoid inside hot loops (prefer explicit masks on `unsigned int`).
+
+RANK 8: Packed / Unaligned Structs (Compiler Extensions like `#pragma pack(1)`)
+  - Cost: Non-standard in C89; forces split unaligned loads/stores on x86_64
+      (crossing cache-line boundaries costs heavy penalties) and triggers
+      hardware alignment faults (`SIGBUS`) or slow byte-assembly on strict RISC
+      targets. Use strictly for wire-format deserialization via `memcpy`.
+
+
+================================================================================
+4. FUNCTIONS, CALLING CONVENTIONS, & DISPATCH (RANKED FASTEST TO SLOWEST)
+================================================================================
+
+4.1 CALL MECHANISM RANKING (FASTEST TO SLOWEST)
+--------------------------------------------------------------------------------
+
+RANK 1: Preprocessor Macros (Pure Expression / Single-Evaluation Guarded)
+  - Cost: 0 cycles call overhead; guaranteed inline expansion in strict C89
+      (which lacks the `inline` keyword).
+  - Risk: Double-evaluation bugs (`MAX(i++, j++)`) and code-size bloat hurting
+      I-Cache. Keep macros strictly to tiny 1-3 op expressions or wrap multi-
+      statement macros in `do { ... } while (0)`.
+
+RANK 2: `static` File-Local Functions (Internal Linkage)
+  - Cost: Often 0 cycles under `-O2`/`-O3`.
+  - Why: Declaring helper functions `static` proves to the C89 compiler that no
+      external translation unit can call them. The compiler can freely inline
+      them, clone them for constant arguments, or invent custom register-only
+      calling conventions bypassing the standard ABI.
+  - Unity-Build Synergy: Combining hot `.c` modules into one translation unit
+      with `static` functions achieves C89 whole-program inlining without LTO.
+
+RANK 3: Direct External Function Calls (Cross-Translation-Unit)
+  - Cost: ~2-5 cycles (`call` + `ret` + caller-saved register spills), plus
+      optimization barrier: compiler assumes all reachable non-`const` globals
+      and aliased pointers may be modified across the call.
+
+RANK 4: Indirect Function Pointer Calls (`fn_ptr(ctx, arg)`)
+  - Cost: ~5-20+ cycles if branch target predictor misses; blocks inlining and
+      interprocedural constant propagation across the call boundary.
+  - Rule: Fine for coarse plugin hooks, drivers, or per-block dispatch; avoid
+      calling a function pointer per element inside tight loops (e.g., `qsort`).
+
+RANK 5: Variadic Functions (`...` via `<stdarg.h>`)
+  - Cost: High. Forces floating-point/integer register save areas onto the
+      stack (SysV x86_64 ABI spills SSE registers), disables type checks, and
+      prevents inlining. Never place `printf`/`snprintf`/custom variadics in
+      hot execution paths.
+
+RANK 6: General Recursion (Non-Tail-Recursive)
+  - Cost: Stack frame setup/teardown per depth level, stack cache footprint
+      growth, and stack-overflow risk on deep inputs.
+  - C89 Fix: Convert hot tree/graph traversals to an explicit small stack array
+      (`struct node *stack[64]; int sp = 0;`) inside an iterative `while` loop.
+
+4.2 PARAMETER PASSING & RETURN EFFICIENCY RULES (ABI REALITY)
+--------------------------------------------------------------------------------
+  1. Keep hot function arguments <= 4 (universal Win64 + SysV + ARM64 register
+     sweet spot; SysV x86_64 allows 6 integer args in registers, AArch64 allows
+     8). Extra arguments spill to the stack.
+  2. Pass structs <= 16 bytes (e.g., `struct str_slice { const char *p; size_t
+     len; }`) by VALUE on 64-bit SysV/AArch64—they pass directly in 2 registers
+     with zero pointer aliasing!
+  3. Pass structs > 16 bytes by `const struct T *` pointer to avoid hidden stack
+     copies (`memcpy` on every call).
+  4. Avoid returning large structs (> 16 bytes) by value in hot loops; pass an
+     output pointer (`struct T *out`) so the caller controls destination memory.
+  5. Always declare full ANSI C89 prototypes (`int foo(int a, double b);`, and
+     `int bar(void);` for zero args)—never K&R empty `()` declarations, which
+     trigger default argument promotions (`float` -> `double`) and disable ABI
+     optimization.
+
+
+================================================================================
+5. MEMORY ALLOCATION ARCHITECTURES (RANKED FASTEST TO SLOWEST)
+================================================================================
+
+RANK 1: Static / Stack Fixed-Capacity Buffers (`unsigned char buf[65536];`)
+  - Alloc Cost: 0 cycles (`.bss`) or 1 cycle (`sub rsp, N`). Free Cost: 0.
+  - Cache Locality: Maximum; stack top is nearly permanently hot in L1.
+  - Limit: Keep stack buffers <= 64KB-128KB to avoid stack overflow on small
+      thread stacks or embedded targets.
+
+RANK 2: Linear Arena / Bump Allocator
+  - Mechanics: Acquire one large contiguous backing block; allocate by aligning
+      and incrementing an offset. Reset the entire arena in O(1).
+  - Strict C89 Overflow-Safe Implementation:
+
+        struct c89_arena {
+            unsigned char *base;   /* Must be maximally aligned (e.g. malloc) */
+            size_t capacity;
+            size_t offset;
+        };
+
+        void *arena_alloc(struct c89_arena *a, size_t size, size_t align) {
+            size_t mask;
+            size_t aligned;
+            /* Precondition: align is a non-zero power of two */
+            mask = align - 1;
+            if (a->offset > a->capacity - mask && (a->offset & mask) != 0) {
+                return NULL;
+            }
+            aligned = (a->offset + mask) & ~mask;
+            if (aligned > a->capacity || size > a->capacity - aligned) {
+                return NULL;
+            }
+            a->offset = aligned + size;
+            return a->base + aligned;
+        }
+
+  - Cost: ~4-6 CPU instructions, zero locks, zero syscalls, O(1) bulk free
+      (`a->offset = 0;`).
+  - Best For: Parsers, ASTs, compilers, per-request / per-frame lifetimes.
+
+RANK 3: Fixed-Size Slab / Object Pool (Intrusive Free List)
+  - Mechanics: Pre-allocate `N` equal-sized slots (`sizeof(T) >= sizeof(void *)`).
+      Free slots store the `next` free pointer directly inside their unused bytes.
+  - Cost: ~3-5 instructions per alloc/free; zero external fragmentation; high
+      spatial locality inside each slab.
+  - Best For: Fixed-size nodes, packets, sessions, timers, IPC frames.
+
+RANK 4: Small-Buffer Optimization (SBO) + Heap Fallback
+  - Mechanics: Embed a small inline array (e.g., `char inline_buf[64];`) inside
+      the struct; call `malloc()` only when length exceeds the inline buffer.
+  - Benefit: Eliminates 95%+ of heap calls for short strings, paths, and keys.
+
+RANK 5: Standard Library `malloc()` / `realloc()` / `free()`
+  - Cost: 50 to 500+ cycles (bin search, metadata headers, thread locks in libc,
+      potential `brk`/`mmap` syscalls).
+  - Rule: Never call `malloc()` per small node in a hot loop. Use `malloc()`
+      only to acquire large backing chunks (1MB-16MB) for Arenas, Slabs, and
+      flat dynamic arrays.
+
+
+================================================================================
+6. DATA STRUCTURES & CONTAINER TOPOLOGIES (RANKED FASTEST TO SLOWEST)
+================================================================================
+
+RANK 1: Contiguous Flat Array (`T data[N]`) & Geometric Vector
+  - Complexity: O(1) index, O(1) amortized push (`cap = cap ? cap * 2 : 16`),
+      O(N) linear scan.
+  - Hardware Synergy: Hardware prefetchers detect linear strides in 2-3 misses
+      and stream upcoming 64-byte cache lines into L1 ahead of execution.
+
+RANK 2: Structure of Arrays (SoA) / Parallel Arrays
+  - Problem Solved: Eliminates cache-line waste when scanning/filtering a subset
+      of struct fields across large datasets.
+
+        struct pkg_soa {
+            unsigned int *flags;     /* 16 flags per 64B cache line */
+            unsigned long *sizes;
+            char (*names)[64];
+            size_t count;
+        };
+
+RANK 3: Power-of-Two Ring Buffer (Free-Running Unsigned Indices)
+  - Problem Solved: SPSC queues, I/O staging buffers, logging rings.
+  - Optimal C89 Pattern: Force `CAP` to a power of two (`1024`, `4096`, `65536`).
+      Keep `head` and `tail` as free-running `unsigned int` (or `size_t`)
+      counters—only mask when indexing the array. All `CAP` slots are usable:
+
+        #define RING_CAP   4096U
+        #define RING_MASK  (RING_CAP - 1U)
+        /* used  = head - tail;            (works cleanly across unsigned wrap) */
+        /* empty = (head == tail);                                              */
+        /* full  = ((head - tail) == RING_CAP);                                 */
+        /* push  = buf[head++ & RING_MASK] = val;                               */
+        /* pop   = val = buf[tail++ & RING_MASK];                               */
+
+RANK 4: Dense Index-Based Handle Table (Slot Map / Sparse-Set)
+  - Problem Solved: O(1) insert, O(1) delete, O(1) lookup, AND 100% dense
+      contiguous iteration with zero tombstones and zero dangling pointers.
+  - Mechanics: Replace 8-byte pointers with 32-bit indices (`u32 id`). On delete
+      of dense slot `i`, swap with `dense[count - 1]`, update the sparse
+      indirection map (`sparse[moved_id] = i`), and decrement `count`. Add a
+      generation counter per handle to detect stale IDs in O(1).
+
+RANK 5: Open-Addressed Flat Hash Table (Linear Probing / Robin Hood)
+  - Complexity: O(1) expected lookup/insert/delete.
+  - Hardware Synergy: Contiguous slot array means probing `idx + 1`, `idx + 2`
+      hits the same 64-byte L1 cache line.
+  - Invariant: Resize before load factor exceeds 0.70 (`count * 10 > cap * 7`).
+
+RANK 6: Intrusive Doubly Linked List (`list_head`)
+  - Mechanics: Embed `{ struct list_node *prev, *next; }` directly inside the
+      payload struct. Recover parent struct with `offsetof` (`<stddef.h>`):
+
+        #define CONTAINER_OF(ptr, type, member) \
+            ((type *)((char *)(ptr) - offsetof(type, member)))
+
+  - Benefit: Zero wrapper allocations; O(1) self-removal without searching.
+
+RANK 7: Radix Tree / Patricia Trie (Prefix Tree)
+  - Complexity: O(K) where K is key length (independent of total keys N).
+  - Best For: Filesystem paths, IP routing tables, prefix autocompletion, and
+      command dispatchers where lexicographic prefix queries matter.
+
+RANK 8: Flat Binary Heap (Array-Backed Priority Queue)
+  - Complexity: O(1) peek min/max, O(log N) push/pop.
+  - Layout: Zero pointers; `left = 2*i + 1`, `right = 2*i + 2`,
+      `parent = (i - 1) / 2`. (4-ary heaps further cut cache misses by ~20-30%.)
+
+RANK 9: Self-Balancing Binary Search Trees (Red-Black / AVL / B-Tree)
+  - Complexity: O(log N) guaranteed worst-case + ordered range scans.
+  - Speed Tip: For in-memory ordered data in C89, a flat **B-Tree** (e.g., 16-32
+      keys per node fitting 1-2 cache lines) outperforms Red-Black/AVL trees by
+      2x-5x due to drastically shallower depth and fewer pointer-chase misses.
+
+RANK 10: Separate-Chaining Hash Table & Non-Intrusive Linked List
+  - Lowest cache efficiency due to double indirection (`bucket -> node -> data`)
+      and per-node heap fragmentation. Avoid in latency-critical C89 paths.
+
+
+================================================================================
+7. HASHING ALGORITHMS & TABLE PROBING STRATEGIES (RANKED)
+================================================================================
+
+7.1 NON-CRYPTOGRAPHIC HASH FUNCTIONS IN STRICT C89 (FASTEST TO SLOWEST)
+--------------------------------------------------------------------------------
+
+RANK 1: Shift-Xor-Multiply Integer Mixer (`lowbias32` / SplitMix)
+  - Best For: 32-bit integer keys (PIDs, inodes, handle IDs, hashed pointers).
+  - Attribution: Chris Wellons' `lowbias32` (lower avalanche bias than Murmur3's
+      `fmix32`: ~0.174 vs ~0.264) in ~3-4 cycles:
+
+        u32 hash_u32(u32 x) {
+            x ^= x >> 16;
+            x *= 0x7feb352dUL;
+            x ^= x >> 15;
+            x *= 0x846ca68bUL;
+            x ^= x >> 16;
+            return x;
+        }
+
+RANK 2: Word-at-a-Time Block Hash (4-Byte / 8-Byte Chunking)
+  - Best For: Medium/long buffers (> 32-64 bytes).
+  - Mechanics: Load 4 bytes via `memcpy(&word, p, 4)` (strict-aliasing &
+      alignment safe; compilers optimize 4-byte `memcpy` to a single `mov` load)
+      and mix per word using multiply-rotate-xor. Runs 3x-4x faster than
+      byte-at-a-time hashes on long payloads.
+
+RANK 3: FNV-1a (Fowler-Noll-Vo 32-bit)
+  - Best For: Short strings (< 32 bytes: identifiers, symbols, CLI flags).
+  - Tiny footprint (zero lookup tables, strong distribution on short keys):
+
+        u32 hash_fnv1a(const void *data, size_t len) {
+            const unsigned char *p = (const unsigned char *)data;
+            u32 h = 2166136261UL;
+            size_t i;
+            for (i = 0; i < len; i++) {
+                h ^= (u32)p[i];
+                h *= 16777619UL;
+            }
+            return h;
+        }
+
+RANK 4: DJB2a (Bernstein XOR Hash)
+  - Formula: `h = ((h << 5) + h) ^ c;` (seed `5381UL`).
+  - Trade-off: Very fast on ASCII text, slightly weaker bit dispersion than
+      FNV-1a on structured binary keys.
+
+RANK 5: Table-Driven CRC32 (Slice-by-4 / Slice-by-8)
+  - Best For: Checksums and integrity verification where standard IEEE 802.3
+      polynomial compatibility is required.
+
+7.2 OPEN-ADDRESSING PROBING STRATEGIES (RANKED)
+--------------------------------------------------------------------------------
+  1. Linear Probing + Cached 32-Bit Hash Tag + Backward-Shift Deletion:
+       - Store `u32 hash` inside each bucket slot. Compare `slot->hash == h`
+         before dereferencing external key strings—eliminates >99.6% of
+         `memcmp`/`strcmp` calls and L1 misses on collisions.
+       - Use backward-shift deletion instead of tombstones so long-lived tables
+         never suffer probe-chain degradation.
+  2. Robin Hood Hashing:
+       - Swaps incoming entry with occupant if incoming probe distance >
+         occupant probe distance. Minimizes tail latency variance and enables
+         early miss termination when `dist > slot_dist`.
+  3. Quadratic Probing / Double Hashing:
+       - Reduces primary clustering at the expense of jumping across cache lines
+         sooner than linear probing.
+
+
+================================================================================
+8. SORTING & SEARCHING IN PURE C89 (RANKED FASTEST TO SLOWEST)
+================================================================================
+
+8.1 SORTING RANKING
+--------------------------------------------------------------------------------
+RANK 1: Insertion Sort (ONLY for Small Arrays: N <= 24 to 32)
+  - Zero recursion, minimal comparisons/moves, ideal base-case cutoff inside
+      hybrid sorts (Introsort / Timsort) and nearly-sorted data.
+
+RANK 2: LSD Radix Sort (Fixed-Width Integer / Byte-Comparable Keys, N >= 128)
+  - Complexity: O(N * K) linear time (e.g., 4 passes of 256-bucket histogram for
+      32-bit `u32` keys). Zero data-dependent branches; routinely beats
+      comparison sorts by 3x-8x on large integer arrays.
+
+RANK 3: Specialized Type-Specific Introsort (Quicksort + Heapsort + Insertion)
+  - Mechanics: Write/macro-generate the sort directly for `T` so element swaps
+      and `<` comparisons inline with zero indirect calls. Fall back to Heapsort
+      if recursion depth exceeds `2 * log2(N)` to guarantee O(N log N) worst case.
+
+RANK 4: Bottom-Up Iterative Mergesort (When Stability Is Required)
+  - Complexity: Guaranteed O(N log N), stable, sequential cache-friendly sweeps;
+      requires O(N) auxiliary scratch buffer (allocate once from an Arena).
+
+RANK 5: Standard Library `qsort()` (`<stdlib.h>`)
+  - Slowest general sort due to mandatory indirect function-pointer call
+      (`cmp(const void *, const void *)`) on every single comparison plus byte-
+      wise generic swaps. Typically 2x-5x slower than a specialized C89 sort.
+
+8.2 SEARCHING RANKING
+--------------------------------------------------------------------------------
+  1. Direct Indexing / Flat Hash Lookup : O(1) (for exact integer or key match).
+  2. Linear Scan (N <= 16-32 elements)  : Beats binary search on tiny arrays due
+       to hardware prefetching and zero branch mispredictions.
+  3. Branchless Binary Search (Sorted)  : O(log N); uses conditional-move
+       midpoint update (`base += (arr[base + half] < key) ? half : 0;`) to
+       eliminate the ~50% branch misprediction penalty of classic binary search.
+  4. Standard Library `bsearch()`       : Slowest O(log N) due to function-
+       pointer callback overhead per probe.
+
+
+================================================================================
+9. STRINGS, PARSING, & BYTE-STREAM SOLVERS (RANKED)
+================================================================================
+
+RANK 1: Length-Prefixed Slices (`struct str_slice`) Over NUL-Terminated `char *`
+  - Problem: `strlen()` is O(N); NUL-termination forces destructive buffer
+      mutation (`*p = '\0'`) when tokenizing.
+  - C89 Pattern:
+
+        struct str_slice {
+            const char *ptr;
+            size_t len;
+        };
+
+  - Benefit: O(1) length, zero-copy substring views, and fast equality
+      (`a.len == b.len && memcmp(a.ptr, b.ptr, a.len) == 0`).
+
+RANK 2: 256-Byte Lookup Tables (LUT) Over Branchy Character Classification
+  - Problem: Chains like `(c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')`
+      trigger pipeline stalls; `<ctype.h>` functions may incur locale lookups.
+  - C89 Pattern: Build a `static const unsigned char CHAR_CLASS[256]` bitflag
+      table (`IS_ALPHA = 1`, `IS_DIGIT = 2`, `IS_SPACE = 4`, `IS_IDENT = 8`):
+
+        if (CHAR_CLASS[(unsigned char)c] & (IS_ALPHA | IS_DIGIT)) { ... }
+
+  - Cost: Single 1-byte L1 hit (256B = 4 cache lines), zero branches.
+
+RANK 3: Portable C89 SWAR (SIMD Within A Register) Byte Scanning
+  - Problem: Scanning byte-by-byte wastes 75%-87.5% of register width.
+  - Strict C89 Word-Width Portable Formula (works on BOTH 32-bit and 64-bit
+      `unsigned long` automatically):
+
+        #define SWAR_ONES  (~0UL / 255UL)       /* 0x01010101...UL */
+        #define SWAR_HIGHS (SWAR_ONES * 128UL)  /* 0x80808080...UL */
+        #define HAS_ZERO_BYTE(v) (((v) - SWAR_ONES) & ~(v) & SWAR_HIGHS)
+
+  - Safety Rule: Advance byte-by-byte until aligned or load words via
+      `memcpy(&w, p, sizeof(w))` to stay 100% compliant with C89 strict aliasing
+      and alignment rules. XOR `w` with `SWAR_ONES * (unsigned char)delim` first
+      to scan for any delimiter (`'\n'`, `':'`, `'/'`) at 4x-8x speed.
+
+RANK 4: Known-Length Memory Primitives (`memchr`, `memcmp`, `memcpy`)
+  - Typically vectorized (SSE2/AVX2/NEON) inside libc/compiler builtins.
+
+RANK 5: NUL-Terminated Scan Functions (`strlen`, `strcmp`, `strcpy`)
+  - Avoid redundant `strlen()` calls inside loop headers (`for (i = 0; i <
+      strlen(s); i++)` is O(N^2)).
+
+RANK 6: Repeated `strcat()` Appends (Avoid — O(N^2) "Schlemiel" Trap)
+  - Track the current write cursor (`end`) and use `memcpy(end, src, n); end += n;`.
+
+
+================================================================================
+10. CONTROL FLOW, BRANCH PREDICTION, & STATE MACHINES (RANKED)
+================================================================================
+
+10.1 FINITE STATE MACHINES (FSM) RANKED BY DISPATCH SPEED
+--------------------------------------------------------------------------------
+RANK 1: Compressed 2D Transition Table (`state = trans[state][cls[byte]];`)
+  - O(1) deterministic execution, zero branch mispredictions.
+  - Compress 256 byte values into 8-16 equivalence classes via a 256-byte LUT
+      so the transition matrix stays < 1KB (resident inside L1 cache).
+
+RANK 2: Dense `switch (state)` Jump Table
+  - Contiguous enum states (`0, 1, 2, ..., N`) compile to a single indirect jump
+      (`jmp [rax*8 + table]`).
+  - Warning: Sparse case values (`case 1:`, `case 500:`, `case 9000:`) force a
+      binary decision tree of conditional branches.
+
+RANK 3: Function Pointer Dispatch Table (`handlers[state](&ctx, byte);`)
+  - Clean modularity for protocol handlers and VM opcodes, though indirect calls
+      limit cross-state register allocation.
+
+RANK 4: Chained `if / else if` Branches
+  - Fastest ONLY when 1-2 hot cases account for > 95% of traffic (place the most
+      likely case first so the branch predictor stays locked on the fallthrough).
+
+10.2 STRICT C89 BRANCHLESS IDIOMS (PORTABLE & UB-FREE)
+--------------------------------------------------------------------------------
+WARNING: Classic "bit-twiddling" hacks like `b + ((a - b) & ((a - b) >> 31))`
+are NON-PORTABLE in strict C89: `a - b` risks signed overflow (UB), and right-
+shifting a negative signed integer (`>> 31`) is implementation-defined in C89.
+
+Use these portable C89 branchless patterns instead:
+
+  - Branchless Min / Max (compiles to single-cycle `cmovl` / `csel` on GCC,
+      Clang, and MSVC with zero UB):
+        int min_val = (a < b) ? a : b;
+        int max_val = (a > b) ? a : b;
+
+  - Branchless Conditional Select (pure unsigned, `cond` strictly 0 or 1):
+        unsigned int mask = 0U - (unsigned int)(cond != 0);
+        unsigned int res  = (a & mask) | (b & ~mask);
+
+  - Branchless Clamp [0, max_val] (unsigned):
+        unsigned int clamped = (x > max_val) ? max_val : x;
+
+  - Branchless Counting / Filtering (avoid unpredictable `if` inside loops):
+        count += (unsigned int)(arr[i] > threshold);
+
+
+================================================================================
+11. ANSI C89 STANDARD LIBRARY & I/O THROUGHPUT (RANKED)
+================================================================================
+
+11.1 MEMORY OPERATIONS (FASTEST TO SLOWEST)
+--------------------------------------------------------------------------------
+  1. `memcpy()` / `memset()` (known size): Recognized as compiler builtins;
+       small fixed sizes become 1-2 register/SIMD moves; large blocks stream
+       via AVX2/ERMS/NEON.
+  2. `memmove()`: Slight overlap check + possible backward copy; use only when
+       source and destination ranges may overlap.
+  3. Manual Byte Copy Loops: Slower unless the compiler recognizes and replaces
+       the loop with `memcpy`/`memset`.
+
+11.2 FILE I/O THROUGHPUT (FASTEST TO SLOWEST IN PURE C89 `<stdio.h>`)
+--------------------------------------------------------------------------------
+  1. Bulk `fread()` / `fwrite()` + Large Custom Buffer (`setvbuf`):
+       Call `setvbuf(fp, io_buf, _IOFBF, 65536)` (64KB-256KB) once after `fopen`
+       and read/write in large chunks to minimize kernel syscalls.
+  2. `fgets()` / `fputs()` (Line-Oriented Buffered I/O):
+       Low syscall count; fast for line-based text protocols when buffer is sized
+       generously (e.g., 4KB-16KB).
+  3. `getc()` / `putc()` (Often Macros in C89) > `fgetc()` / `fputc()`:
+       Overhead per byte from stream locking on multi-threaded libc (POSIX).
+  4. `fprintf()` / `fscanf()` / `sscanf()` (Slowest):
+       Runtime format-string interpreter overhead on every call; 5x-30x slower
+       than custom integer-to-ASCII (`u32 -> decimal`) or LUT parsers.
+
+
+================================================================================
+12. STRICT C89 COMPILER OPTIMIZATION PATTERNS
+================================================================================
+
+12.1 ELIMINATING POINTER ALIASING STALLS WITHOUT `restrict`
+  Because C89 has no `restrict` keyword, the compiler must assume `int *acc` and
+  `const int *arr` could overlap, forcing a memory reload and store on every
+  iteration. Hoist accumulator state into a local scalar variable:
+
+    void sum_into(int *acc, const int *arr, size_t n) {
+        int local_sum = *acc;   /* Held in CPU GPR for entire loop */
+        size_t i;
+        for (i = 0; i < n; i++) {
+            local_sum += arr[i];
+        }
+        *acc = local_sum;       /* Single memory write on loop exit */
+    }
+
+12.2 STRICT-ALIASING SAFE TYPE PUNNING (C89 COMPLIANT)
+  Never cast `float *` to `u32 *` (`*(u32 *)&f` violates C89 strict aliasing
+  and breaks under `-O2`). Use `memcpy`; modern compilers eliminate the call and
+  emit a single register move (`movd`):
+
+    u32 float_to_bits(float f) {
+        u32 bits;
+        memcpy(&bits, &f, sizeof(bits));
+        return bits;
+    }
+
+12.3 LOOP & INSTRUCTION-CACHE HYGIENE
+  - Hoist loop-invariant loads (`size_t n = vec->count;`) into local variables.
+  - Replace runtime `/` and `%` by known power-of-two divisors with `>>` and `&`
+      on `unsigned` types.
+  - Keep hot inner loops small (< 64 bytes of machine code) to stay inside the
+      CPU micro-op (uOp) loop stream detector.
+  - Mark read-only lookup tables `static const` so they live in `.rodata` and
+      allow constant propagation across the translation unit.
+
+
+================================================================================
+13. MASTER PROBLEM-TO-SOLVER DECISION MATRIX
+================================================================================
+  PROBLEM DOMAIN                       OPTIMAL STRICT C89 SOLVER
+  -----------------------------------  -----------------------------------------
+  Phase-based dynamic memory           Linear Arena Allocator + O(1) offset reset
+  Frequent same-size alloc/free        Intrusive Slab / Object Pool
+  Short variable strings/paths         Small-Buffer Optimization (SBO) + fallback
+  Batch filtering 100k+ records        Structure of Arrays (SoA) flat layout
+  Compact composite struct             Hot/Cold Split + Descending-alignment AoS
+  Variable payload attached to header  C89 Struct Hack (`data[1]` + `offsetof`)
+  O(1) delete + dense iteration        Sparse-Set / Handle-to-Dense-Index Table
+  Producer-consumer byte stream        Power-of-two Ring Buffer (free-running u32)
+  Exact key-value lookup               Open-addressed hash + cached u32 hash tag
+  Fast 32-bit integer hash             `lowbias32` shift-xor-multiply mixer
+  Short string hash (< 32 bytes)       FNV-1a (zero tables, 5 lines of C89)
+  Sorting N <= 32 items                Insertion Sort
+  Sorting large integer arrays         256-bucket LSD Radix Sort
+  Sorting custom structs fast          Type-specialized Introsort (avoid `qsort`)
+  Ordered range queries                Flat cache-aligned B-Tree or Binary Heap
+  Prefix / path / command lookup       Radix Tree / Patricia Trie
+  High-throughput lexer / parser       256-byte LUT + 2D FSM transition matrix
+  Zero-copy string slicing             `struct str_slice { const char *p; size_t len; }`
+  Fast delimiter / NUL byte scan       Word-portable C89 SWAR (`~0UL / 255UL`)
+  Dense boolean flags (10k+ items)     `unsigned long` bit-array macros
+  Inlining without C99 `inline`        `static` internal functions / tiny macros
+  Eliminating alias reload stalls      Local scalar accumulator outside loops
+  Safe float/int bit reinterpretation  Fixed-size `memcpy` type punning
+  High-throughput file I/O             `setvbuf` (64KB+) + bulk `fread`/`fwrite`
+================================================================================

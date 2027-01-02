@@ -135,6 +135,8 @@ typedef struct {
     utility_u32_t    block_depth;
 
     int              in_sub;
+    pz_local_t       file_locals[PZ_MAX_LOCALS_PER_SCOPE];
+    utility_u32_t    file_local_count;
     utility_u32_t    parse_depth;
 
     int              had_err;
@@ -142,14 +144,27 @@ typedef struct {
     utility_u32_t    err_line;
     utility_u32_t    err_col;
     const char      *err_msg;
+    char             err_msg_buf[192];
 } pz_compiler_t;
 
-static void pz_error(pz_compiler_t *c, const char *msg) {
+static void pz_error_at(pz_compiler_t *c, utility_u32_t line, utility_u32_t col, const char *msg) {
     if (c->had_err) return;
     c->had_err = 1;
-    c->err_line = (utility_u32_t)c->cur.line;
-    c->err_col = (utility_u32_t)c->cur.col;
-    c->err_msg = msg;
+    c->err_line = line;
+    c->err_col = col;
+    if (msg != NULL) {
+        size_t n = strlen(msg);
+        if (n >= sizeof(c->err_msg_buf)) n = sizeof(c->err_msg_buf) - 1U;
+        memcpy(c->err_msg_buf, msg, n);
+        c->err_msg_buf[n] = '\0';
+        c->err_msg = c->err_msg_buf;
+    } else {
+        c->err_msg = "compile error";
+    }
+}
+
+static void pz_error(pz_compiler_t *c, const char *msg) {
+    pz_error_at(c, (utility_u32_t)c->cur.line, (utility_u32_t)c->cur.col, msg);
 }
 
 static void pz_advance(pz_compiler_t *c) {
@@ -293,6 +308,44 @@ static utility_u32_t pz_add_compiled_regex(
     }
     ent = &p->regexes[p->regex_len];
     memset(ent, 0, sizeof(*ent));
+    if (is_subst == 2) {
+        /* tr/from/to/ transliteration table with a-z range expansion */
+        unsigned char flist[256], tlist[256];
+        size_t flen = 0U, tlen = 0U, k;
+        for (k = 0U; k < pat_len && flen < 256U; k++) {
+            if (k + 2U < pat_len && pat[k + 1U] == '-') {
+                unsigned char a = (unsigned char)pat[k];
+                unsigned char b = (unsigned char)pat[k + 2U];
+                unsigned int ch;
+                if (a <= b) {
+                    for (ch = a; ch <= b && flen < 256U; ch++) flist[flen++] = (unsigned char)ch;
+                }
+                k += 2U;
+            } else {
+                flist[flen++] = (unsigned char)pat[k];
+            }
+        }
+        for (k = 0U; k < repl_len && tlen < 256U; k++) {
+            if (k + 2U < repl_len && repl[k + 1U] == '-') {
+                unsigned char a = (unsigned char)repl[k];
+                unsigned char b = (unsigned char)repl[k + 2U];
+                unsigned int ch;
+                if (a <= b) {
+                    for (ch = a; ch <= b && tlen < 256U; ch++) tlist[tlen++] = (unsigned char)ch;
+                }
+                k += 2U;
+            } else {
+                tlist[tlen++] = (unsigned char)repl[k];
+            }
+        }
+        for (k = 0U; k < flen; k++) {
+            unsigned char dst_ch = (tlen > 0U) ? tlist[(k < tlen) ? k : (tlen - 1U)] : flist[k];
+            ent->tr_map[flist[k]] = dst_ch;
+            ent->tr_has[flist[k]] = 1U;
+        }
+        ent->is_subst = 2U;
+        return p->regex_len++;
+    }
     psl.data = pat;
     psl.len = pat_len;
     rc = utility_regex_compile(&ent->re, psl, re_flags, &p->regex_arena, &diag);
@@ -347,12 +400,12 @@ static int pz_scan_regex_after_op(
         pz_error(c, qerr ? qerr : "invalid regex literal after =~ / !~");
         return -1;
     }
-    if (ql.kind != PERLZ_QL_MATCH && ql.kind != PERLZ_QL_SUBST) {
+    if (ql.kind != PERLZ_QL_MATCH && ql.kind != PERLZ_QL_SUBST && ql.kind != PERLZ_QL_TR) {
         perlz_ql_result_free(&ql);
-        pz_error(c, "expected /pat/, m{}, or s/// after =~ / !~");
+        pz_error(c, "expected /pat/, m{}, s///, or tr/// after =~ / !~");
         return -1;
     }
-    is_subst = (ql.kind == PERLZ_QL_SUBST) ? 1 : 0;
+    is_subst = (ql.kind == PERLZ_QL_SUBST) ? 1 : ((ql.kind == PERLZ_QL_TR) ? 2 : 0);
 
     pz_advance(c);
 
@@ -438,6 +491,7 @@ static utility_u32_t pz_add_sub(pz_compiler_t *c, const char *name, size_t len,
     if (!copy) { pz_error(c, "out of memory"); return 0U; }
     if (len > 0U) memcpy(copy, name, len);
     copy[len] = '\0';
+    memset(&p->subs[p->sub_len], 0, sizeof(perlz_sub_t));
     p->subs[p->sub_len].name = copy;
     p->subs[p->sub_len].name_len = len;
     p->subs[p->sub_len].entry_pc = entry_pc;
@@ -544,12 +598,32 @@ static void pz_emit_interpolated_string(pz_compiler_t *c, utility_slice_t raw) {
                 lit.len = 0U;
             }
             if (!pz_find_local(c, '$', raw.data + vstart, vend - vstart, &slot)) {
-                if (pz_find_our(c, c->cur_pkg, raw.data + vstart, vend - vstart, &slot)) {
-                    is_our = 1;
-                } else {
-                    perlz_strbuf_free(&lit);
-                    pz_error(c, "undeclared variable in interpolated string (strict mode)");
-                    return;
+                int found_file = 0;
+                if (c->in_sub) {
+                    utility_u32_t fi;
+                    for (fi = 0U; fi < c->file_local_count; fi++) {
+                        if (c->file_locals[fi].sigil == '$' &&
+                            c->file_locals[fi].name_len == (vend - vstart) &&
+                            memcmp(c->file_locals[fi].name, raw.data + vstart, vend - vstart) == 0) {
+                            slot = c->file_locals[fi].slot | 0x400000U;
+                            found_file = 1;
+                            break;
+                        }
+                    }
+                }
+                if (!found_file) {
+                    if (pz_find_our(c, c->cur_pkg, raw.data + vstart, vend - vstart, &slot)) {
+                        is_our = 1;
+                    } else {
+                        char eb[160];
+                        size_t vn = vend - vstart;
+                        perlz_strbuf_free(&lit);
+                        (void)snprintf(eb, sizeof(eb),
+                                       "undeclared variable '$%.*s' in interpolated string (strict mode)",
+                                       (int)(vn < 60U ? vn : 60U), raw.data + vstart);
+                        pz_error(c, eb);
+                        return;
+                    }
                 }
             }
             (void)pz_emit(c, PERLZ_ENC_OP(is_our ? PERLZ_OP_LOAD_OUR : PERLZ_OP_LOAD_LOCAL, slot));
@@ -1258,10 +1332,63 @@ static int pz_lookup_builtin(utility_slice_t name, perlz_builtin_id_t *out_id) {
     return 0;
 }
 
+static int pz_is_three_char_op(const pz_compiler_t *c, char a, char b, char d);
+static void pz_consume_chars(pz_compiler_t *c, size_t nbytes);
+static void pz_parse_atom(pz_compiler_t *c);
+
 static void pz_parse_primary(pz_compiler_t *c) {
     if (c->had_err) return;
     if (++c->parse_depth > PZ_MAX_PARSE_DEPTH) {
         pz_error(c, "maximum expression nesting depth exceeded");
+        return;
+    }
+
+    if (pz_is_two_char_op(c, '+', '+') || pz_is_two_char_op(c, '-', '-')) {
+        int is_inc = pz_is_two_char_op(c, '+', '+');
+        utility_slice_t vname;
+        utility_u32_t slot = 0U;
+        int is_our = 0;
+        utility_u32_t c1 = pz_add_const_int(c, 1);
+        pz_consume_chars(c, 2U);
+        if (!pz_parse_sigil_var(c, '$', &vname)) {
+            pz_error(c, "expected $scalar after ++/--");
+            c->parse_depth--; return;
+        }
+        if (!pz_find_local(c, '$', vname.data, vname.len, &slot)) {
+            int found_file = 0;
+            if (c->in_sub) {
+                utility_u32_t fi;
+                for (fi = 0U; fi < c->file_local_count; fi++) {
+                    if (c->file_locals[fi].sigil == '$' &&
+                        c->file_locals[fi].name_len == vname.len &&
+                        memcmp(c->file_locals[fi].name, vname.data, vname.len) == 0) {
+                        slot = c->file_locals[fi].slot | 0x400000U;
+                        found_file = 1;
+                        break;
+                    }
+                }
+            }
+            if (!found_file) {
+                if (pz_find_our(c, c->cur_pkg, vname.data, vname.len, &slot)) {
+                    is_our = 1;
+                } else {
+                    pz_error(c, "use of undeclared variable in ++/-- (strict mode)");
+                    c->parse_depth--; return;
+                }
+            }
+        }
+        (void)pz_emit(c, PERLZ_ENC_OP(is_our ? PERLZ_OP_LOAD_OUR : PERLZ_OP_LOAD_LOCAL, slot));
+        (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_PUSH_INT, c1));
+        (void)pz_emit(c, PERLZ_ENC_OP(is_inc ? PERLZ_OP_ADD : PERLZ_OP_SUB, 0U));
+        (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_DUP, 0U));
+        (void)pz_emit(c, PERLZ_ENC_OP(is_our ? PERLZ_OP_STORE_OUR : PERLZ_OP_STORE_LOCAL, slot));
+        c->parse_depth--;
+        return;
+    }
+
+    if (pz_match_punct(c, "+")) {
+        pz_parse_primary(c);
+        c->parse_depth--;
         return;
     }
 
@@ -1307,6 +1434,22 @@ static void pz_parse_primary(pz_compiler_t *c) {
         c->parse_depth--;
         return;
     }
+
+    pz_parse_atom(c);
+    if (!c->had_err && pz_is_two_char_op(c, '*', '*') && !pz_is_three_char_op(c, '*', '*', '=')) {
+        pz_consume_chars(c, 2U);
+        pz_parse_primary(c);
+        (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_POW, 0U));
+    }
+    c->parse_depth--;
+}
+
+static void pz_parse_atom(pz_compiler_t *c) {
+    if (c->had_err) return;
+    if (++c->parse_depth > PZ_MAX_PARSE_DEPTH) {
+        pz_error(c, "maximum expression nesting depth exceeded");
+        return;
+    }
     /* Hard fail-closed on symbolic references &{$name} */
     if (pz_is_punct(c, "&")) {
         pz_error(c, "symbolic references (&{...}) are unsupported in perlz");
@@ -1318,11 +1461,22 @@ static void pz_parse_primary(pz_compiler_t *c) {
         utility_u32_t cnt = 0U;
         pz_advance(c);
         if (c->cur.kind != UTILITY_TOK_RBRACKET) {
-            for (;;) {
-                pz_parse_expr(c, 0);
-                cnt++;
-                if (!pz_match_punct(c, ",")) break;
-                if (c->cur.kind == UTILITY_TOK_RBRACKET) break;
+            if (pz_is_kw(c, "qw")) {
+                char words[32][64];
+                utility_u32_t wcnt = 0U, k;
+                if (!pz_parse_qw_list(c, words, &wcnt)) { c->parse_depth--; return; }
+                for (k = 0U; k < wcnt; k++) {
+                    utility_u32_t ci = pz_add_const_str(c, words[k], strlen(words[k]));
+                    (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_PUSH_STR, ci));
+                }
+                cnt = wcnt;
+            } else {
+                for (;;) {
+                    pz_parse_expr(c, 0);
+                    cnt++;
+                    if (!pz_match_punct(c, ",")) break;
+                    if (c->cur.kind == UTILITY_TOK_RBRACKET) break;
+                }
             }
         }
         pz_expect_kind(c, UTILITY_TOK_RBRACKET, "expected ']' after anonymous array literal");
@@ -1360,11 +1514,90 @@ static void pz_parse_primary(pz_compiler_t *c) {
     }
     if (c->cur.kind == UTILITY_TOK_LPAREN) {
         pz_advance(c);
+        if (c->cur.kind == UTILITY_TOK_RPAREN) {
+            pz_advance(c);
+            (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_ARR_NEW, 0U));
+            c->parse_depth--;
+            return;
+        }
         pz_parse_expr(c, 0);
+        if (pz_match_punct(c, ",")) {
+            utility_u32_t lcnt = 1U;
+            while (!c->had_err && c->cur.kind != UTILITY_TOK_RPAREN && c->cur.kind != UTILITY_TOK_EOF) {
+                pz_parse_expr(c, 0);
+                lcnt++;
+                if (!pz_match_punct(c, ",")) break;
+            }
+            pz_expect_kind(c, UTILITY_TOK_RPAREN, "expected ')'");
+            (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_ARR_NEW, lcnt));
+            c->parse_depth--;
+            return;
+        }
         pz_expect_kind(c, UTILITY_TOK_RPAREN, "expected ')'");
         pz_parse_arrow_chain(c);
         c->parse_depth--;
         return;
+    }
+    /* Backslash reference: \@arr, \%hash, \$scalar */
+    if (pz_is_punct(c, "\\")) {
+        pz_advance(c);
+        if (pz_is_punct(c, "@")) {
+            utility_slice_t aname;
+            utility_u32_t slot = 0U;
+            if (!pz_parse_sigil_var(c, '@', &aname) ||
+                !pz_find_local(c, '@', aname.data, aname.len, &slot)) {
+                pz_error(c, "undeclared @array in \\@array reference");
+                c->parse_depth--; return;
+            }
+            (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_LOAD_LOCAL, slot));
+            c->parse_depth--; return;
+        }
+        if (pz_is_punct(c, "%")) {
+            utility_slice_t hname;
+            utility_u32_t slot = 0U;
+            if (!pz_parse_sigil_var(c, '%', &hname) ||
+                !pz_find_local(c, '%', hname.data, hname.len, &slot)) {
+                pz_error(c, "undeclared %hash in \\%hash reference");
+                c->parse_depth--; return;
+            }
+            (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_LOAD_LOCAL, slot));
+            c->parse_depth--; return;
+        }
+        pz_parse_atom(c);
+        c->parse_depth--; return;
+    }
+    /* Diamond filehandle read: <$fh> -> array of lines */
+    if (pz_is_punct(c, "<")) {
+        utility_slice_t fhname;
+        utility_u32_t fh_slot = 0U;
+        utility_u32_t arr_slot, ln_slot, loop_pc, j_done;
+        char tbuf[32];
+        pz_advance(c);
+        if (!pz_parse_sigil_var(c, '$', &fhname) ||
+            !pz_find_local(c, '$', fhname.data, fhname.len, &fh_slot)) {
+            pz_error(c, "expected declared $fh inside <$fh>");
+            c->parse_depth--; return;
+        }
+        pz_expect_punct(c, ">", "expected '>' after <$fh");
+        (void)snprintf(tbuf, sizeof(tbuf), "__rl_arr_%lu", (unsigned long)c->prog->code_len);
+        arr_slot = pz_declare_local(c, '@', tbuf, strlen(tbuf));
+        (void)snprintf(tbuf, sizeof(tbuf), "__rl_ln_%lu", (unsigned long)c->prog->code_len);
+        ln_slot  = pz_declare_local(c, '$', tbuf, strlen(tbuf));
+        (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_ARR_NEW, 0U));
+        (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_STORE_LOCAL, arr_slot));
+        loop_pc = c->prog->code_len;
+        (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_LOAD_LOCAL, fh_slot));
+        (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_FILE_READLINE, 0U));
+        (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_STORE_LOCAL, ln_slot));
+        (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_LOAD_LOCAL, ln_slot));
+        (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_IS_DEFINED, 0U));
+        j_done = pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_JMP_FALSE, 0U));
+        (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_LOAD_LOCAL, ln_slot));
+        (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_ARR_PUSH, arr_slot));
+        (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_JMP, loop_pc));
+        pz_patch_jump(c, j_done, c->prog->code_len);
+        (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_LOAD_LOCAL, arr_slot));
+        c->parse_depth--; return;
     }
     if (c->cur.kind == UTILITY_TOK_NUMBER) {
         char tmp[64];
@@ -1491,8 +1724,32 @@ static void pz_parse_primary(pz_compiler_t *c) {
         c->parse_depth--;
         return;
     }
-    /* $@, $0..$15 regex captures, $ENV{k}, $ARGV[i], $a[idx], $h{key}, or $scalar */
+    /* $@, $#, $!, $?, $^O, $/, $0..$15 regex captures, $ENV{k}, $ARGV[i], $a[idx], $h{key}, or $scalar */
     if (pz_is_punct(c, "$")) {
+        utility_u32_t sigil_line = (utility_u32_t)c->cur.line;
+        utility_u32_t sigil_col  = (utility_u32_t)c->cur.col;
+        /* $#arr -> last index of @arr (ARR_LEN - 1); intercept BEFORE lexer eats # comment */
+        if (c->cur.offset + 1U < c->lex.input.len &&
+            c->lex.input.data[c->cur.offset + 1U] == '#') {
+            size_t p = c->cur.offset + 2U;
+            size_t s0 = p;
+            utility_u32_t slot = 0U;
+            utility_u32_t c1;
+            while (p < c->lex.input.len && pz_p_is_ident_cont((unsigned char)c->lex.input.data[p])) p++;
+            if (p == s0 || !pz_find_local(c, '@', c->lex.input.data + s0, p - s0, &slot)) {
+                pz_error_at(c, sigil_line, sigil_col, "undeclared @array in $#arr");
+                c->parse_depth--; return;
+            }
+            c->lex.pos = p;
+            c->lex.col += (p - c->cur.offset);
+            c->lex.has_peek = 0;
+            pz_advance(c);
+            c1 = pz_add_const_int(c, 1);
+            (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_ARR_LEN, slot));
+            (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_PUSH_INT, c1));
+            (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_SUB, 0U));
+            c->parse_depth--; return;
+        }
         pz_advance(c);
         if (pz_is_punct(c, "@")) {
             pz_advance(c);
@@ -1500,10 +1757,45 @@ static void pz_parse_primary(pz_compiler_t *c) {
             c->parse_depth--;
             return;
         }
+        /* $#arr -> last index of @arr (len - 1) */
+        if (c->cur.offset > 0U && c->lex.input.data[c->cur.offset - 1U] == '$' &&
+            c->cur.offset < c->lex.input.len && c->lex.input.data[c->cur.offset] == '#') {
+            /* handled if lexer didn't swallow # as comment */
+        }
+        if (pz_is_punct(c, "!")) {
+            utility_u32_t ci = pz_add_const_str(c, "", 0U);
+            pz_advance(c);
+            (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_PUSH_STR, ci));
+            c->parse_depth--; return;
+        }
+        if (pz_is_punct(c, "?") || pz_is_punct(c, ".")) {
+            utility_u32_t ci = pz_add_const_int(c, 0);
+            pz_advance(c);
+            (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_PUSH_INT, ci));
+            c->parse_depth--; return;
+        }
+        if (pz_is_punct(c, "/")) {
+            utility_u32_t ci = pz_add_const_str(c, "\n", 1U);
+            pz_advance(c);
+            (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_PUSH_STR, ci));
+            c->parse_depth--; return;
+        }
+        if (pz_is_punct(c, "^")) {
+            pz_advance(c);
+            if (c->cur.kind == UTILITY_TOK_IDENT && pz_sl_eq(c->cur.lexeme, "O")) {
+                utility_u32_t ci = pz_add_const_str(c, "linux", 5U);
+                pz_advance(c);
+                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_PUSH_STR, ci));
+                c->parse_depth--; return;
+            }
+            if (c->cur.kind == UTILITY_TOK_IDENT) pz_advance(c);
+            (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_PUSH_UNDEF, 0U));
+            c->parse_depth--; return;
+        }
         if (c->cur.kind == UTILITY_TOK_NUMBER) {
             long g = strtol(c->cur.lexeme.data, NULL, 10);
             if (g < 0L || g >= (long)UTILITY_REGEX_MAX_GROUPS) {
-                pz_error(c, "regex capture group out of range ($0..$15)");
+                pz_error_at(c, sigil_line, sigil_col, "regex capture group out of range ($0..$15)");
                 c->parse_depth--;
                 return;
             }
@@ -1513,7 +1805,7 @@ static void pz_parse_primary(pz_compiler_t *c) {
             return;
         }
         if (c->cur.kind != UTILITY_TOK_IDENT) {
-            pz_error(c, "expected variable name or capture index after '$'");
+            pz_error_at(c, sigil_line, sigil_col, "expected variable name or capture index after '$'");
             c->parse_depth--;
             return;
         }
@@ -1532,7 +1824,10 @@ static void pz_parse_primary(pz_compiler_t *c) {
                     c->parse_depth--; return;
                 }
                 if (!pz_find_local(c, '@', vname.data, vname.len, &slot)) {
-                    pz_error(c, "undeclared @array in subscript");
+                    char eb[128];
+                    (void)snprintf(eb, sizeof(eb), "undeclared @%.*s in subscript",
+                                   (int)(vname.len < 60U ? vname.len : 60U), vname.data);
+                    pz_error_at(c, sigil_line, sigil_col, eb);
                     c->parse_depth--;
                     return;
                 }
@@ -1553,7 +1848,10 @@ static void pz_parse_primary(pz_compiler_t *c) {
                     c->parse_depth--; return;
                 }
                 if (!pz_find_local(c, '%', vname.data, vname.len, &slot)) {
-                    pz_error(c, "undeclared %hash in subscript");
+                    char eb[128];
+                    (void)snprintf(eb, sizeof(eb), "undeclared %%%.*s in subscript",
+                                   (int)(vname.len < 60U ? vname.len : 60U), vname.data);
+                    pz_error_at(c, sigil_line, sigil_col, eb);
                     c->parse_depth--;
                     return;
                 }
@@ -1567,13 +1865,37 @@ static void pz_parse_primary(pz_compiler_t *c) {
             }
             if (!pz_find_local(c, '$', vname.data, vname.len, &slot)) {
                 utility_u32_t oslot = 0U;
+                if (c->in_sub) {
+                    utility_u32_t fi;
+                    for (fi = 0U; fi < c->file_local_count; fi++) {
+                        if (c->file_locals[fi].sigil == '$' &&
+                            c->file_locals[fi].name_len == vname.len &&
+                            memcmp(c->file_locals[fi].name, vname.data, vname.len) == 0) {
+                            (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_LOAD_LOCAL, c->file_locals[fi].slot | 0x400000U));
+                            pz_parse_arrow_chain(c);
+                            c->parse_depth--;
+                            return;
+                        }
+                    }
+                }
                 if (pz_find_our(c, c->cur_pkg, vname.data, vname.len, &oslot)) {
                     (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_LOAD_OUR, oslot));
                     pz_parse_arrow_chain(c);
                     c->parse_depth--;
                     return;
                 }
-                pz_error(c, "use of undeclared lexical variable (strict mode)");
+                if (pz_sl_eq(vname, "_")) {
+                    (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_PUSH_UNDEF, 0U));
+                    c->parse_depth--;
+                    return;
+                }
+                {
+                    char eb[160];
+                    (void)snprintf(eb, sizeof(eb),
+                                   "use of undeclared lexical variable '$%.*s' (strict mode)",
+                                   (int)(vname.len < 60U ? vname.len : 60U), vname.data);
+                    pz_error_at(c, sigil_line, sigil_col, eb);
+                }
                 c->parse_depth--;
                 return;
             }
@@ -1616,6 +1938,17 @@ static void pz_parse_primary(pz_compiler_t *c) {
                 return;
             }
             (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_LOAD_LOCAL, slot));
+            if (pz_is_two_char_op(c, '+', '+') || pz_is_two_char_op(c, '-', '-')) {
+                int is_inc = pz_is_two_char_op(c, '+', '+');
+                utility_u32_t c1 = pz_add_const_int(c, 1);
+                pz_consume_chars(c, 2U);
+                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_DUP, 0U));
+                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_PUSH_INT, c1));
+                (void)pz_emit(c, PERLZ_ENC_OP(is_inc ? PERLZ_OP_ADD : PERLZ_OP_SUB, 0U));
+                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_STORE_LOCAL, slot));
+                c->parse_depth--;
+                return;
+            }
             pz_parse_arrow_chain(c);
             c->parse_depth--;
             return;
@@ -1677,21 +2010,213 @@ static void pz_parse_primary(pz_compiler_t *c) {
             utility_slice_t aname;
             utility_u32_t slot = 0U;
             pz_advance(c);
-            pz_expect_kind(c, UTILITY_TOK_LPAREN, "expected '(' after pop/shift");
-            if (!pz_parse_sigil_var(c, '@', &aname) || !pz_find_local(c, '@', aname.data, aname.len, &slot)) {
-                pz_error(c, "pop/shift expects declared @array");
-                c->parse_depth--; return;
+            if (c->cur.kind == UTILITY_TOK_LPAREN) {
+                pz_advance(c);
+                if (c->cur.kind == UTILITY_TOK_RPAREN) {
+                    pz_advance(c);
+                    if (!pz_find_local(c, '@', "_", 1U, &slot)) {
+                        pz_error(c, "pop/shift without array requires @_");
+                        c->parse_depth--; return;
+                    }
+                } else {
+                    if (!pz_parse_sigil_var(c, '@', &aname) || !pz_find_local(c, '@', aname.data, aname.len, &slot)) {
+                        pz_error(c, "pop/shift expects declared @array");
+                        c->parse_depth--; return;
+                    }
+                    pz_expect_kind(c, UTILITY_TOK_RPAREN, "expected ')'");
+                }
+            } else if (pz_is_punct(c, "@")) {
+                if (!pz_parse_sigil_var(c, '@', &aname) || !pz_find_local(c, '@', aname.data, aname.len, &slot)) {
+                    pz_error(c, "pop/shift expects declared @array");
+                    c->parse_depth--; return;
+                }
+            } else {
+                if (!pz_find_local(c, '@', "_", 1U, &slot)) {
+                    pz_error(c, "bare pop/shift requires @_");
+                    c->parse_depth--; return;
+                }
             }
-            pz_expect_kind(c, UTILITY_TOK_RPAREN, "expected ')'");
             (void)pz_emit(c, PERLZ_ENC_OP(is_shift ? PERLZ_OP_ARR_SHIFT : PERLZ_OP_ARR_POP, slot));
             c->parse_depth--; return;
         }
-        if (pz_sl_eq(name, "sort")) {
+        if (pz_sl_eq(name, "qw")) {
+            char words[32][64];
+            utility_u32_t wcnt = 0U, k;
+            if (!pz_parse_qw_list(c, words, &wcnt)) { c->parse_depth--; return; }
+            for (k = 0U; k < wcnt; k++) {
+                utility_u32_t ci = pz_add_const_str(c, words[k], strlen(words[k]));
+                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_PUSH_STR, ci));
+            }
+            (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_ARR_NEW, wcnt));
+            c->parse_depth--; return;
+        }
+        if (pz_sl_eq(name, "wantarray")) {
             pz_advance(c);
-            pz_expect_kind(c, UTILITY_TOK_LPAREN, "expected '(' after sort");
+            (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_PUSH_BOOL, 0U));
+            c->parse_depth--; return;
+        }
+        if (pz_sl_eq(name, "map") || pz_sl_eq(name, "grep")) {
+            int is_map = pz_sl_eq(name, "map");
+            utility_u32_t src_slot, dst_slot, idx_slot, it_slot;
+            utility_u32_t c0 = pz_add_const_int(c, 0);
+            utility_u32_t c1 = pz_add_const_int(c, 1);
+            utility_u32_t loop_pc, j_done, j_skip = 0U;
+            size_t body_pos, body_line, body_col;
+            size_t saved_lcnt = c->local_count;
+            char tbuf[32];
+            pz_advance(c);
+            if (c->cur.kind != UTILITY_TOK_LBRACE) {
+                pz_error(c, "expected '{' after map/grep");
+                c->parse_depth--; return;
+            }
+            /* Record body start, skip over { ... } to parse list expr first */
+            body_pos  = c->cur.offset;
+            body_line = c->cur.line;
+            body_col  = c->cur.col;
+            {
+                int bdepth = 1;
+                pz_advance(c);
+                while (!c->had_err && bdepth > 0 && c->cur.kind != UTILITY_TOK_EOF) {
+                    if (c->cur.kind == UTILITY_TOK_LBRACE) bdepth++;
+                    else if (c->cur.kind == UTILITY_TOK_RBRACE) bdepth--;
+                    pz_advance(c);
+                }
+            }
+            /* Parse source list expression into src_slot */
             pz_parse_expr(c, 0);
-            pz_expect_kind(c, UTILITY_TOK_RPAREN, "expected ')'");
-            (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_ARR_SORT, 0U));
+            {
+                size_t after_list_pos  = c->cur.offset;
+                size_t after_list_line = c->cur.line;
+                size_t after_list_col  = c->cur.col;
+                (void)snprintf(tbuf, sizeof(tbuf), "__mg_src_%lu", (unsigned long)c->prog->code_len);
+                src_slot = pz_declare_local(c, '@', tbuf, strlen(tbuf));
+                (void)snprintf(tbuf, sizeof(tbuf), "__mg_dst_%lu", (unsigned long)c->prog->code_len);
+                dst_slot = pz_declare_local(c, '@', tbuf, strlen(tbuf));
+                (void)snprintf(tbuf, sizeof(tbuf), "__mg_idx_%lu", (unsigned long)c->prog->code_len);
+                idx_slot = pz_declare_local(c, '$', tbuf, strlen(tbuf));
+                it_slot  = pz_declare_local(c, '$', "_", 1U);
+
+                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_STORE_LOCAL, src_slot));
+                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_ARR_NEW, 0U));
+                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_STORE_LOCAL, dst_slot));
+                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_PUSH_INT, c0));
+                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_STORE_LOCAL, idx_slot));
+
+                loop_pc = c->prog->code_len;
+                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_LOAD_LOCAL, idx_slot));
+                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_ARR_LEN, src_slot));
+                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_LT_NUM, 0U));
+                j_done = pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_JMP_FALSE, 0U));
+
+                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_LOAD_LOCAL, idx_slot));
+                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_ARR_GET, src_slot));
+                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_STORE_LOCAL, it_slot));
+
+                /* Rewind lexer to body `{ ... }` and compile the expression */
+                c->lex.pos = body_pos;
+                c->lex.line = body_line;
+                c->lex.col = body_col;
+                c->lex.has_peek = 0;
+                pz_advance(c);
+                pz_expect_kind(c, UTILITY_TOK_LBRACE, "expected '{'");
+                pz_parse_expr(c, 0);
+                (void)pz_match_punct(c, ";");
+                pz_expect_kind(c, UTILITY_TOK_RBRACE, "expected '}'");
+
+                if (is_map) {
+                    (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_ARR_PUSH, dst_slot));
+                } else {
+                    j_skip = pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_JMP_FALSE, 0U));
+                    (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_LOAD_LOCAL, it_slot));
+                    (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_ARR_PUSH, dst_slot));
+                    pz_patch_jump(c, j_skip, c->prog->code_len);
+                }
+
+                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_LOAD_LOCAL, idx_slot));
+                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_PUSH_INT, c1));
+                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_ADD, 0U));
+                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_STORE_LOCAL, idx_slot));
+                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_JMP, loop_pc));
+                pz_patch_jump(c, j_done, c->prog->code_len);
+
+                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_LOAD_LOCAL, dst_slot));
+
+                /* Restore lexer position right after list expr */
+                c->lex.pos = after_list_pos;
+                c->lex.line = after_list_line;
+                c->lex.col = after_list_col;
+                c->lex.has_peek = 0;
+                pz_advance(c);
+                (void)saved_lcnt;
+            }
+            c->parse_depth--; return;
+        }
+        if (pz_sl_eq(name, "splice")) {
+            utility_slice_t aname;
+            utility_u32_t aslot = 0U, rcnt = 0U;
+            pz_advance(c);
+            pz_expect_kind(c, UTILITY_TOK_LPAREN, "expected '(' after splice");
+            if (!pz_parse_sigil_var(c, '@', &aname) ||
+                !pz_find_local(c, '@', aname.data, aname.len, &aslot)) {
+                pz_error(c, "splice() expects declared @array");
+                c->parse_depth--; return;
+            }
+            pz_expect_punct(c, ",", "expected ',' after @array in splice");
+            pz_parse_expr(c, 0); /* offset */
+            if (pz_match_punct(c, ",")) {
+                pz_parse_expr(c, 0); /* length */
+                while (pz_match_punct(c, ",")) {
+                    pz_parse_expr(c, 0);
+                    rcnt++;
+                }
+            } else {
+                utility_u32_t cbig = pz_add_const_int(c, 65536);
+                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_PUSH_INT, cbig));
+            }
+            pz_expect_kind(c, UTILITY_TOK_RPAREN, "expected ')' after splice");
+            (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_ARR_SPLICE, aslot));
+            (void)pz_emit(c, rcnt);
+            c->parse_depth--; return;
+        }
+        if (pz_sl_eq(name, "sort")) {
+            utility_u32_t sort_mode = 0U;
+            int has_paren = 0;
+            pz_advance(c);
+            if (c->cur.kind == UTILITY_TOK_LBRACE) {
+                int bdepth = 1;
+                int saw_num_cmp = 0;
+                int saw_str_cmp = 0;
+                int saw_b_first = 0;
+                int saw_first_var = 0;
+                pz_advance(c);
+                while (!c->had_err && bdepth > 0 && c->cur.kind != UTILITY_TOK_EOF) {
+                    if (c->cur.kind == UTILITY_TOK_LBRACE) bdepth++;
+                    else if (c->cur.kind == UTILITY_TOK_RBRACE) bdepth--;
+                    else if (pz_is_three_char_op(c, '<', '=', '>')) {
+                        saw_num_cmp = 1;
+                        pz_consume_chars(c, 3U);
+                        continue;
+                    } else if (pz_is_kw(c, "cmp")) {
+                        saw_str_cmp = 1;
+                    } else if (!saw_first_var && c->cur.kind == UTILITY_TOK_IDENT &&
+                               (pz_sl_eq(c->cur.lexeme, "a") || pz_sl_eq(c->cur.lexeme, "b"))) {
+                        saw_first_var = 1;
+                        if (pz_sl_eq(c->cur.lexeme, "b")) saw_b_first = 1;
+                    }
+                    pz_advance(c);
+                }
+                if (saw_num_cmp) sort_mode = saw_b_first ? 2U : 1U;
+                else if (saw_str_cmp && saw_b_first) sort_mode = 3U;
+            }
+            if (c->cur.kind == UTILITY_TOK_LPAREN) {
+                has_paren = 1;
+                pz_advance(c);
+            }
+            pz_parse_expr(c, 0);
+            if (has_paren) {
+                pz_expect_kind(c, UTILITY_TOK_RPAREN, "expected ')'");
+            }
+            (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_ARR_SORT, sort_mode));
             c->parse_depth--; return;
         }
         if (pz_sl_eq(name, "join")) {
@@ -1707,7 +2232,23 @@ static void pz_parse_primary(pz_compiler_t *c) {
         if (pz_sl_eq(name, "split")) {
             pz_advance(c);
             pz_expect_kind(c, UTILITY_TOK_LPAREN, "expected '(' after split");
-            pz_parse_expr(c, 0);
+            if (pz_is_punct(c, "/")) {
+                size_t p = c->cur.offset + 1U;
+                size_t s0 = p;
+                utility_u32_t ci;
+                while (p < c->lex.input.len && c->lex.input.data[p] != '/') {
+                    if (c->lex.input.data[p] == '\\' && p + 1U < c->lex.input.len) p++;
+                    p++;
+                }
+                ci = pz_add_const_str(c, c->lex.input.data + s0, p - s0);
+                if (p < c->lex.input.len) p++;
+                c->lex.pos = p;
+                c->lex.has_peek = 0;
+                pz_advance(c);
+                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_PUSH_STR, ci));
+            } else {
+                pz_parse_expr(c, 0);
+            }
             pz_expect_punct(c, ",", "expected ',' in split(sep, str)");
             pz_parse_expr(c, 0);
             pz_expect_kind(c, UTILITY_TOK_RPAREN, "expected ')'");
@@ -1759,12 +2300,17 @@ static void pz_parse_primary(pz_compiler_t *c) {
                 pz_advance(c);
                 if (pz_is_punct(c, "$")) {
                     pz_advance(c);
-                    if (c->cur.kind != UTILITY_TOK_IDENT ||
-                        !pz_find_local(c, '$', c->cur.lexeme.data, c->cur.lexeme.len, &slot)) {
+                    if (c->cur.kind == UTILITY_TOK_IDENT &&
+                        pz_find_local(c, '$', c->cur.lexeme.data, c->cur.lexeme.len, &slot)) {
+                        pz_advance(c);
+                    } else if (c->cur.kind == UTILITY_TOK_IDENT &&
+                               pz_find_our(c, c->cur_pkg, c->cur.lexeme.data, c->cur.lexeme.len, &slot)) {
+                        slot |= 0x800000U;
+                        pz_advance(c);
+                    } else {
                         pz_error(c, "keys/values %$ref expects declared $hashref");
                         c->parse_depth--; return;
                     }
-                    pz_advance(c);
                 } else if (c->cur.kind == UTILITY_TOK_IDENT &&
                            pz_find_local(c, '%', c->cur.lexeme.data, c->cur.lexeme.len, &slot)) {
                     pz_advance(c);
@@ -1772,9 +2318,15 @@ static void pz_parse_primary(pz_compiler_t *c) {
                     pz_error(c, "keys/values expects declared %hash or %$hashref");
                     c->parse_depth--; return;
                 }
-            } else if (pz_parse_sigil_var(c, '$', &hname) &&
-                       pz_find_local(c, '$', hname.data, hname.len, &slot)) {
-                /* keys($hashref) */
+            } else if (pz_parse_sigil_var(c, '$', &hname)) {
+                if (pz_find_local(c, '$', hname.data, hname.len, &slot)) {
+                    /* keys($hashref) local */
+                } else if (pz_find_our(c, c->cur_pkg, hname.data, hname.len, &slot)) {
+                    slot |= 0x800000U;
+                } else {
+                    pz_error(c, "keys/values expects declared %hash, %$hashref, or $hashref");
+                    c->parse_depth--; return;
+                }
             } else {
                 pz_error(c, "keys/values expects declared %hash, %$hashref, or $hashref");
                 c->parse_depth--; return;
@@ -1798,18 +2350,22 @@ static void pz_parse_primary(pz_compiler_t *c) {
                 c->parse_depth--; return;
             }
             pz_expect_kind(c, UTILITY_TOK_LBRACE, "expected '{' in $hash{key}");
-            pz_parse_expr(c, 0);
+            pz_parse_hash_key_expr(c);
             pz_expect_kind(c, UTILITY_TOK_RBRACE, "expected '}'");
             if (has_paren) pz_expect_kind(c, UTILITY_TOK_RPAREN, "expected ')'");
             (void)pz_emit(c, PERLZ_ENC_OP(is_ex ? PERLZ_OP_HASH_EXISTS : PERLZ_OP_HASH_DELETE, slot));
             c->parse_depth--; return;
         }
-        /* Phase 3 built-ins: defined(), chan(), chan_send(), chan_recv() */
+        /* Phase 3 built-ins: defined() / defined $expr, chan(), chan_send(), chan_recv() */
         if (pz_sl_eq(name, "defined")) {
             pz_advance(c);
-            pz_expect_kind(c, UTILITY_TOK_LPAREN, "expected '(' after defined");
-            pz_parse_expr(c, 0);
-            pz_expect_kind(c, UTILITY_TOK_RPAREN, "expected ')'");
+            if (c->cur.kind == UTILITY_TOK_LPAREN) {
+                pz_advance(c);
+                pz_parse_expr(c, 0);
+                pz_expect_kind(c, UTILITY_TOK_RPAREN, "expected ')'");
+            } else {
+                pz_parse_primary(c);
+            }
             (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_IS_DEFINED, 0U));
             c->parse_depth--; return;
         }
@@ -1839,10 +2395,33 @@ static void pz_parse_primary(pz_compiler_t *c) {
             (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_CHAN_RECV, 0U));
             c->parse_depth--; return;
         }
+        if (pz_sl_eq(name, "die")) {
+            pz_advance(c);
+            pz_parse_expr(c, 0);
+            (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_DIE, 0U));
+            (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_PUSH_UNDEF, 0U));
+            c->parse_depth--; return;
+        }
         /* Phase 4a built-ins: open, close, readline, file_write, chomp */
         if (pz_sl_eq(name, "open")) {
             pz_advance(c);
             pz_expect_kind(c, UTILITY_TOK_LPAREN, "expected '(' after open");
+            if (pz_is_kw(c, "my")) {
+                utility_slice_t fhname;
+                utility_u32_t fh_slot;
+                pz_advance(c);
+                if (!pz_parse_sigil_var(c, '$', &fhname)) { c->parse_depth--; return; }
+                fh_slot = pz_declare_local(c, '$', fhname.data, fhname.len);
+                pz_expect_punct(c, ",", "expected ',' after open(my $fh");
+                pz_parse_expr(c, 0);
+                pz_expect_punct(c, ",", "expected ',' in open(my $fh, mode, path)");
+                pz_parse_expr(c, 0);
+                pz_expect_kind(c, UTILITY_TOK_RPAREN, "expected ')'");
+                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_FILE_OPEN, 0U));
+                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_DUP, 0U));
+                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_STORE_LOCAL, fh_slot));
+                c->parse_depth--; return;
+            }
             pz_parse_expr(c, 0);
             pz_expect_punct(c, ",", "expected ',' in open(mode, path)");
             pz_parse_expr(c, 0);
@@ -1892,6 +2471,45 @@ static void pz_parse_primary(pz_compiler_t *c) {
                         pz_error(c, "chomp() without arg requires lexical $_");
                         c->parse_depth--; return;
                     }
+                } else if (pz_is_punct(c, "@")) {
+                    utility_slice_t aname;
+                    utility_u32_t aslot = 0U, idx_slot, tmp_slot, c0, c1, loop_pc, j_done;
+                    char tbuf[32];
+                    if (!pz_parse_sigil_var(c, '@', &aname) ||
+                        !pz_find_local(c, '@', aname.data, aname.len, &aslot)) {
+                        pz_error(c, "chomp(@arr) expects declared @array");
+                        c->parse_depth--; return;
+                    }
+                    pz_expect_kind(c, UTILITY_TOK_RPAREN, "expected ')'");
+                    (void)snprintf(tbuf, sizeof(tbuf), "__ch_idx_%lu", (unsigned long)c->prog->code_len);
+                    idx_slot = pz_declare_local(c, '$', tbuf, strlen(tbuf));
+                    (void)snprintf(tbuf, sizeof(tbuf), "__ch_tmp_%lu", (unsigned long)c->prog->code_len);
+                    tmp_slot = pz_declare_local(c, '$', tbuf, strlen(tbuf));
+                    c0 = pz_add_const_int(c, 0);
+                    c1 = pz_add_const_int(c, 1);
+                    (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_PUSH_INT, c0));
+                    (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_STORE_LOCAL, idx_slot));
+                    loop_pc = c->prog->code_len;
+                    (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_LOAD_LOCAL, idx_slot));
+                    (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_ARR_LEN, aslot));
+                    (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_LT_NUM, 0U));
+                    j_done = pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_JMP_FALSE, 0U));
+                    (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_LOAD_LOCAL, idx_slot));
+                    (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_ARR_GET, aslot));
+                    (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_STORE_LOCAL, tmp_slot));
+                    (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_CHOMP, tmp_slot));
+                    (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_POP, 0U));
+                    (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_LOAD_LOCAL, idx_slot));
+                    (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_LOAD_LOCAL, tmp_slot));
+                    (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_ARR_SET, aslot));
+                    (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_LOAD_LOCAL, idx_slot));
+                    (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_PUSH_INT, c1));
+                    (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_ADD, 0U));
+                    (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_STORE_LOCAL, idx_slot));
+                    (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_JMP, loop_pc));
+                    pz_patch_jump(c, j_done, c->prog->code_len);
+                    (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_PUSH_INT, c0));
+                    c->parse_depth--; return;
                 } else {
                     utility_slice_t vname;
                     if (!pz_parse_sigil_var(c, '$', &vname) ||
@@ -2011,6 +2629,11 @@ static void pz_parse_primary(pz_compiler_t *c) {
             }
             (void)snprintf(aname, sizeof(aname), "__anon_sub_%lu", (unsigned long)(c->anon_sub_seq++));
             sub_idx = pz_add_sub(c, aname, strlen(aname), c->prog->code_len, cap_cnt + pcnt);
+            if (pcnt == 0U && sub_idx < c->prog->sub_len) {
+                utility_u32_t aslot = pz_declare_local(c, '@', "_", 1U);
+                c->prog->subs[sub_idx].has_args_arr = 1;
+                c->prog->subs[sub_idx].args_arr_slot = aslot;
+            }
             pz_parse_block(c);
             (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_PUSH_UNDEF, 0U));
             (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_RET, 0U));
@@ -2261,6 +2884,7 @@ static int pz_binop_prec(const pz_compiler_t *c, perlz_op_t *out_op, int *out_lo
     if (pz_is_kw(c, "or"))  { *out_logic = 1; return 0; }
     if (pz_is_kw(c, "and")) { *out_logic = 2; return 0; }
     if (pz_is_punct(c, "?")) { *out_logic = 6; return 1; }
+    if (pz_is_two_char_op(c, '.', '.')) { *out_op = PERLZ_OP_RANGE; *out_consume = 2U; return 2; }
     if (pz_is_punct(c, "||")) { *out_logic = 1; return 2; }
     if (pz_is_two_char_op(c, '/', '/')) { *out_logic = 5; *out_consume = 2U; return 2; }
     if (pz_is_punct(c, "&&")) { *out_logic = 2; return 3; }
@@ -2503,6 +3127,80 @@ static void pz_parse_stmt(pz_compiler_t *c) {
     if (c->had_err) return;
     stmt_start = c->prog->code_len;
     if (pz_match_punct(c, ";")) return;
+    if (c->cur.kind == UTILITY_TOK_LBRACE) {
+        pz_parse_block(c);
+        return;
+    }
+
+    /* Parenthesized list assignment statement: ($a, $b) = ($b, $a); */
+    if (c->cur.kind == UTILITY_TOK_LPAREN) {
+        size_t save_pos  = c->cur.offset;
+        size_t save_line = c->cur.line;
+        size_t save_col  = c->cur.col;
+        utility_u32_t lhs_slots[32];
+        int lhs_is_our[32];
+        utility_u32_t lcnt = 0U, k;
+        int is_list_assign = 1;
+
+        pz_advance(c);
+        while (!c->had_err && c->cur.kind != UTILITY_TOK_RPAREN && c->cur.kind != UTILITY_TOK_EOF) {
+            utility_slice_t vname;
+            utility_u32_t slot = 0U;
+            if (!pz_is_punct(c, "$")) { is_list_assign = 0; break; }
+            pz_advance(c);
+            if (c->cur.kind != UTILITY_TOK_IDENT) { is_list_assign = 0; break; }
+            vname = c->cur.lexeme;
+            pz_advance(c);
+            if (lcnt < 32U) {
+                if (pz_find_local(c, '$', vname.data, vname.len, &slot)) {
+                    lhs_slots[lcnt] = slot;
+                    lhs_is_our[lcnt] = 0;
+                } else if (pz_find_our(c, c->cur_pkg, vname.data, vname.len, &slot)) {
+                    lhs_slots[lcnt] = slot;
+                    lhs_is_our[lcnt] = 1;
+                } else {
+                    is_list_assign = 0; break;
+                }
+                lcnt++;
+            }
+            if (!pz_match_punct(c, ",")) break;
+        }
+        if (is_list_assign && lcnt > 0U && c->cur.kind == UTILITY_TOK_RPAREN) {
+            pz_advance(c);
+            if (pz_match_punct(c, "=")) {
+                utility_u32_t ecnt = 0U;
+                pz_expect_kind(c, UTILITY_TOK_LPAREN, "expected '(' on RHS of list assignment");
+                if (c->cur.kind != UTILITY_TOK_RPAREN) {
+                    for (;;) {
+                        pz_parse_expr(c, 0);
+                        ecnt++;
+                        if (!pz_match_punct(c, ",")) break;
+                        if (c->cur.kind == UTILITY_TOK_RPAREN) break;
+                    }
+                }
+                pz_expect_kind(c, UTILITY_TOK_RPAREN, "expected ')' after list assignment RHS");
+                while (ecnt > lcnt) {
+                    (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_POP, 0U));
+                    ecnt--;
+                }
+                for (k = ecnt; k < lcnt; k++) {
+                    (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_PUSH_UNDEF, 0U));
+                }
+                for (k = lcnt; k > 0U; k--) {
+                    utility_u32_t idx = k - 1U;
+                    (void)pz_emit(c, PERLZ_ENC_OP(lhs_is_our[idx] ? PERLZ_OP_STORE_OUR : PERLZ_OP_STORE_LOCAL,
+                                                  lhs_slots[idx]));
+                }
+                pz_finish_simple_stmt(c, stmt_start, "expected ';' after list assignment");
+                return;
+            }
+        }
+        c->lex.pos = save_pos;
+        c->lex.line = save_line;
+        c->lex.col = save_col;
+        c->lex.has_peek = 0;
+        pz_advance(c);
+    }
 
     /* Labeled loop prefix: LABEL: while/until/for/foreach */
     if (c->cur.kind == UTILITY_TOK_IDENT &&
@@ -2839,13 +3537,171 @@ static void pz_parse_stmt(pz_compiler_t *c) {
 
     if (pz_is_kw(c, "my")) {
         pz_advance(c);
+        /* Parenthesized list declaration: my ($a, $b, ...) = ...; */
+        if (c->cur.kind == UTILITY_TOK_LPAREN) {
+            char decl_sigils[32];
+            utility_u32_t decl_slots[32];
+            int decl_is_our[32];
+            utility_u32_t dcnt = 0U;
+            utility_u32_t k;
+
+            pz_advance(c);
+            while (!c->had_err && c->cur.kind != UTILITY_TOK_RPAREN && c->cur.kind != UTILITY_TOK_EOF) {
+                char sg = '$';
+                utility_slice_t vname;
+                if (pz_is_punct(c, "@")) sg = '@';
+                else if (pz_is_punct(c, "%")) sg = '%';
+                else if (pz_is_punct(c, "$")) sg = '$';
+                else {
+                    pz_error(c, "expected '$', '@', or '%' variable in my (...) list");
+                    return;
+                }
+                if (!pz_parse_sigil_var(c, sg, &vname)) return;
+                if (dcnt < 32U) {
+                    decl_sigils[dcnt] = sg;
+                    decl_slots[dcnt] = pz_declare_local(c, sg, vname.data, vname.len);
+                    decl_is_our[dcnt] = 0;
+                    dcnt++;
+                }
+                if (!pz_match_punct(c, ",")) break;
+            }
+            pz_expect_kind(c, UTILITY_TOK_RPAREN, "expected ')' after my (...) list");
+            if (pz_match_punct(c, "=")) {
+                if (pz_is_punct(c, "@")) {
+                    utility_slice_t aname;
+                    utility_u32_t aslot = 0U;
+                    int is_argv = 0;
+                    int is_inc = 0;
+                    if (!pz_parse_sigil_var(c, '@', &aname)) return;
+                    if (pz_sl_eq(aname, "ARGV")) is_argv = 1;
+                    else if (pz_sl_eq(aname, "INC")) is_inc = 1;
+                    else if (!pz_find_local(c, '@', aname.data, aname.len, &aslot)) {
+                        pz_error(c, "undeclared @array on right-hand side of my (...) =");
+                        return;
+                    }
+                    for (k = 0U; k < dcnt; k++) {
+                        if (decl_sigils[k] == '@') {
+                            if (k == 0U) {
+                                if (is_argv) (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_LOAD_ARGV, 0U));
+                                else if (is_inc) (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_LOAD_INC, 0U));
+                                else (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_LOAD_LOCAL, aslot));
+                                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_STORE_LOCAL, decl_slots[k]));
+                            } else {
+                                /* Tail slice @rest = @src[k .. $#src] */
+                                utility_u32_t idx_s, c_k, c_1, loop_pc, j_done;
+                                char tb[32];
+                                (void)snprintf(tb, sizeof(tb), "__rest_i_%lu", (unsigned long)c->prog->code_len);
+                                idx_s = pz_declare_local(c, '$', tb, strlen(tb));
+                                c_k = pz_add_const_int(c, (utility_i64_t)k);
+                                c_1 = pz_add_const_int(c, 1);
+                                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_ARR_NEW, 0U));
+                                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_STORE_LOCAL, decl_slots[k]));
+                                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_PUSH_INT, c_k));
+                                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_STORE_LOCAL, idx_s));
+                                loop_pc = c->prog->code_len;
+                                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_LOAD_LOCAL, idx_s));
+                                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_ARR_LEN, aslot));
+                                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_LT_NUM, 0U));
+                                j_done = pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_JMP_FALSE, 0U));
+                                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_LOAD_LOCAL, idx_s));
+                                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_ARR_GET, aslot));
+                                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_ARR_PUSH, decl_slots[k]));
+                                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_LOAD_LOCAL, idx_s));
+                                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_PUSH_INT, c_1));
+                                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_ADD, 0U));
+                                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_STORE_LOCAL, idx_s));
+                                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_JMP, loop_pc));
+                                pz_patch_jump(c, j_done, c->prog->code_len);
+                            }
+                        } else {
+                            utility_u32_t ci = pz_add_const_int(c, (utility_i64_t)k);
+                            if (is_argv) {
+                                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_LOAD_ARGV, 0U));
+                                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_PUSH_INT, ci));
+                                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_ARR_GET_TOP, 0U));
+                            } else if (is_inc) {
+                                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_LOAD_INC, 0U));
+                                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_PUSH_INT, ci));
+                                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_ARR_GET_TOP, 0U));
+                            } else {
+                                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_PUSH_INT, ci));
+                                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_ARR_GET, aslot));
+                            }
+                            (void)pz_emit(c, PERLZ_ENC_OP(decl_is_our[k] ? PERLZ_OP_STORE_OUR : PERLZ_OP_STORE_LOCAL,
+                                                          decl_slots[k]));
+                        }
+                    }
+                } else if (c->cur.kind == UTILITY_TOK_LPAREN) {
+                    utility_u32_t ecnt = 0U;
+                    pz_advance(c);
+                    if (c->cur.kind != UTILITY_TOK_RPAREN) {
+                        for (;;) {
+                            pz_parse_expr(c, 0);
+                            ecnt++;
+                            if (!pz_match_punct(c, ",")) break;
+                            if (c->cur.kind == UTILITY_TOK_RPAREN) break;
+                        }
+                    }
+                    pz_expect_kind(c, UTILITY_TOK_RPAREN, "expected ')' after list initializer");
+                    while (ecnt > dcnt) {
+                        (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_POP, 0U));
+                        ecnt--;
+                    }
+                    for (k = ecnt; k < dcnt; k++) {
+                        (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_PUSH_UNDEF, 0U));
+                    }
+                    for (k = dcnt; k > 0U; k--) {
+                        utility_u32_t idx = k - 1U;
+                        (void)pz_emit(c, PERLZ_ENC_OP(decl_is_our[idx] ? PERLZ_OP_STORE_OUR : PERLZ_OP_STORE_LOCAL,
+                                                      decl_slots[idx]));
+                    }
+                } else {
+                    pz_parse_expr(c, 0);
+                    if (dcnt > 0U) {
+                        utility_u32_t tmp_s;
+                        char tb[32];
+                        (void)snprintf(tb, sizeof(tb), "__mret_%lu", (unsigned long)c->prog->code_len);
+                        tmp_s = pz_declare_local(c, '@', tb, strlen(tb));
+                        (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_STORE_LOCAL, tmp_s));
+                        for (k = 0U; k < dcnt; k++) {
+                            utility_u32_t ci = pz_add_const_int(c, (utility_i64_t)k);
+                            (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_PUSH_INT, ci));
+                            (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_ARR_GET, tmp_s));
+                            (void)pz_emit(c, PERLZ_ENC_OP(decl_is_our[k] ? PERLZ_OP_STORE_OUR : PERLZ_OP_STORE_LOCAL,
+                                                          decl_slots[k]));
+                        }
+                    } else {
+                        (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_POP, 0U));
+                    }
+                }
+            } else {
+                for (k = 0U; k < dcnt; k++) {
+                    if (decl_sigils[k] == '@') (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_ARR_NEW, 0U));
+                    else if (decl_sigils[k] == '%') (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_HASH_NEW, 0U));
+                    else (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_PUSH_UNDEF, 0U));
+                    (void)pz_emit(c, PERLZ_ENC_OP(decl_is_our[k] ? PERLZ_OP_STORE_OUR : PERLZ_OP_STORE_LOCAL,
+                                                  decl_slots[k]));
+                }
+            }
+            pz_finish_simple_stmt(c, stmt_start, "expected ';' after my (...)");
+            return;
+        }
         if (pz_is_punct(c, "@")) {
             utility_slice_t vname;
             utility_u32_t slot, cnt = 0U;
             if (!pz_parse_sigil_var(c, '@', &vname)) return;
             slot = pz_declare_local(c, '@', vname.data, vname.len);
             if (pz_match_punct(c, "=")) {
-                if (c->cur.kind == UTILITY_TOK_LPAREN) {
+                if (pz_is_kw(c, "qw")) {
+                    char words[32][64];
+                    utility_u32_t wcnt = 0U, k;
+                    if (!pz_parse_qw_list(c, words, &wcnt)) return;
+                    for (k = 0U; k < wcnt; k++) {
+                        utility_u32_t ci = pz_add_const_str(c, words[k], strlen(words[k]));
+                        (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_PUSH_STR, ci));
+                    }
+                    (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_ARR_NEW, wcnt));
+                } else if (c->cur.kind == UTILITY_TOK_LPAREN) {
                     pz_advance(c);
                     if (c->cur.kind != UTILITY_TOK_RPAREN) {
                         for (;;) {
@@ -2855,7 +3711,10 @@ static void pz_parse_stmt(pz_compiler_t *c) {
                         }
                     }
                     pz_expect_kind(c, UTILITY_TOK_RPAREN, "expected ')' after array list");
-                    (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_ARR_NEW, cnt));
+                    if (!(cnt == 1U && c->prog->code_len > 0U &&
+                          PERLZ_DEC_OP(c->prog->code[c->prog->code_len - 1U]) == PERLZ_OP_RANGE)) {
+                        (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_ARR_NEW, cnt));
+                    }
                 } else {
                     pz_parse_expr(c, 0);
                 }
@@ -2899,7 +3758,10 @@ static void pz_parse_stmt(pz_compiler_t *c) {
         {
             utility_slice_t vname;
             utility_u32_t slot;
-            if (!pz_parse_sigil_var(c, '$', &vname)) return;
+            if (!pz_parse_sigil_var(c, '$', &vname)) {
+                pz_error(c, "expected variable name after 'my'");
+                return;
+            }
             slot = pz_declare_local(c, '$', vname.data, vname.len);
             if (pz_match_punct(c, "=")) {
                 pz_parse_expr(c, 0);
@@ -2907,7 +3769,7 @@ static void pz_parse_stmt(pz_compiler_t *c) {
                 (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_PUSH_UNDEF, 0U));
             }
             (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_STORE_LOCAL, slot));
-            pz_expect_punct(c, ";", "expected ';' after my declaration");
+            pz_finish_simple_stmt(c, stmt_start, "expected ';' after my declaration");
             return;
         }
     }
@@ -3260,6 +4122,36 @@ static void pz_parse_stmt(pz_compiler_t *c) {
         int is_say = pz_is_kw(c, "say");
         utility_u32_t cnt = 0U;
         pz_advance(c);
+        /* Indirect filehandle print: `print $fh "data\n";` */
+        if (pz_is_punct(c, "$")) {
+            size_t save_pos  = c->cur.offset;
+            size_t save_line = c->cur.line;
+            size_t save_col  = c->cur.col;
+            utility_slice_t fhname;
+            utility_u32_t fh_slot = 0U;
+            pz_advance(c);
+            if (c->cur.kind == UTILITY_TOK_IDENT &&
+                pz_find_local(c, '$', c->cur.lexeme.data, c->cur.lexeme.len, &fh_slot)) {
+                fhname = c->cur.lexeme;
+                (void)fhname;
+                pz_advance(c);
+                if (c->cur.kind == UTILITY_TOK_STRING || c->cur.kind == UTILITY_TOK_CHAR ||
+                    c->cur.kind == UTILITY_TOK_NUMBER || pz_is_punct(c, "$") ||
+                    c->cur.kind == UTILITY_TOK_LPAREN) {
+                    (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_LOAD_LOCAL, fh_slot));
+                    pz_parse_expr(c, 0);
+                    (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_FILE_WRITE, 0U));
+                    (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_POP, 0U));
+                    pz_finish_simple_stmt(c, stmt_start, "expected ';' after print $fh");
+                    return;
+                }
+            }
+            c->lex.pos = save_pos;
+            c->lex.line = save_line;
+            c->lex.col = save_col;
+            c->lex.has_peek = 0;
+            pz_advance(c);
+        }
         if (!pz_is_punct(c, ";") && !pz_is_kw(c, "if") && !pz_is_kw(c, "unless") &&
             c->cur.kind != UTILITY_TOK_RBRACE && c->cur.kind != UTILITY_TOK_EOF) {
             for (;;) {
@@ -3319,6 +4211,10 @@ static void pz_parse_stmt(pz_compiler_t *c) {
         j_skip = pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_JMP, 0U));
         saved_lcnt = c->local_count;
         if (saved_lcnt > 0U) memcpy(saved_locals, c->locals, (size_t)saved_lcnt * sizeof(pz_local_t));
+        if (!c->in_sub) {
+            c->file_local_count = saved_lcnt;
+            if (saved_lcnt > 0U) memcpy(c->file_locals, saved_locals, (size_t)saved_lcnt * sizeof(pz_local_t));
+        }
         c->local_count = 0U;
         saved_in_sub = c->in_sub;
         c->in_sub = 1;
@@ -3339,6 +4235,11 @@ static void pz_parse_stmt(pz_compiler_t *c) {
 
         (void)snprintf(fq, sizeof(fq), "%s::%.*s", c->cur_pkg, (int)sname.len, sname.data);
         sub_idx = pz_add_sub(c, fq, strlen(fq), c->prog->code_len, pcnt);
+        if (pcnt == 0U && sub_idx < c->prog->sub_len) {
+            utility_u32_t aslot = pz_declare_local(c, '@', "_", 1U);
+            c->prog->subs[sub_idx].has_args_arr = 1;
+            c->prog->subs[sub_idx].args_arr_slot = aslot;
+        }
         pz_register_method(c, c->cur_pkg, sname.data, sname.len, sub_idx);
         pz_parse_block(c);
         (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_PUSH_UNDEF, 0U));
@@ -3391,11 +4292,30 @@ static void pz_parse_stmt(pz_compiler_t *c) {
         {
             int is_our = 0;
             if (!pz_find_local(c, '$', vname.data, vname.len, &slot)) {
-                if (pz_find_our(c, c->cur_pkg, vname.data, vname.len, &slot)) {
-                    is_our = 1;
-                } else {
-                    pz_error(c, "assignment to undeclared variable (strict mode)");
-                    return;
+                int found_file = 0;
+                if (c->in_sub) {
+                    utility_u32_t fi;
+                    for (fi = 0U; fi < c->file_local_count; fi++) {
+                        if (c->file_locals[fi].sigil == '$' &&
+                            c->file_locals[fi].name_len == vname.len &&
+                            memcmp(c->file_locals[fi].name, vname.data, vname.len) == 0) {
+                            slot = c->file_locals[fi].slot | 0x400000U;
+                            found_file = 1;
+                            break;
+                        }
+                    }
+                }
+                if (!found_file) {
+                    if (pz_find_our(c, c->cur_pkg, vname.data, vname.len, &slot)) {
+                        is_our = 1;
+                    } else {
+                        char eb[160];
+                        (void)snprintf(eb, sizeof(eb),
+                                       "assignment to undeclared variable '$%.*s' (strict mode)",
+                                       (int)(vname.len < 60U ? vname.len : 60U), vname.data);
+                        pz_error(c, eb);
+                        return;
+                    }
                 }
             }
             if (pz_is_two_char_op(c, '-', '>')) {
@@ -3413,7 +4333,7 @@ static void pz_parse_stmt(pz_compiler_t *c) {
                         while (!c->had_err && depth < 16U) {
                             if (c->cur.kind == UTILITY_TOK_LBRACE) {
                                 pz_advance(c);
-                                pz_parse_expr(c, 0);
+                                pz_parse_hash_key_expr(c);
                                 pz_expect_kind(c, UTILITY_TOK_RBRACE, "expected '}' in hash path");
                                 depth++;
                             } else if (pz_is_two_char_op(c, '-', '>')) {
@@ -3429,6 +4349,19 @@ static void pz_parse_stmt(pz_compiler_t *c) {
                                 break;
                             }
                         }
+                        if (depth == 1U && (pz_is_two_char_op(c, '+', '+') || pz_is_two_char_op(c, '-', '-'))) {
+                            int is_inc = pz_is_two_char_op(c, '+', '+');
+                            utility_u32_t c1 = pz_add_const_int(c, 1);
+                            pz_consume_chars(c, 2U);
+                            (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_DUP, 0U));
+                            (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_HASH_GET, slot));
+                            (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_PUSH_INT, c1));
+                            (void)pz_emit(c, PERLZ_ENC_OP(is_inc ? PERLZ_OP_ADD : PERLZ_OP_SUB, 0U));
+                            (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_HASH_SET_PATH, slot));
+                            (void)pz_emit(c, 1U);
+                            pz_finish_simple_stmt(c, stmt_start, "expected ';' after $hash->{key}++");
+                            return;
+                        }
                         pz_expect_punct(c, "=", "expected '=' in $hash->{key} assignment");
                         pz_parse_expr(c, 0);
                         (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_HASH_SET_PATH, slot));
@@ -3443,16 +4376,16 @@ static void pz_parse_stmt(pz_compiler_t *c) {
                 pz_finish_simple_stmt(c, stmt_start, "expected ';' after method call");
                 return;
             }
-            if (!is_our && pz_is_two_char_op(c, '=', '~')) {
+            if (pz_is_two_char_op(c, '=', '~')) {
                 int is_subst = 0;
                 utility_u32_t ridx = 0U;
                 size_t after_op = c->cur.offset + 2U;
                 if (pz_scan_regex_after_op(c, after_op, &is_subst, &ridx) != 0) return;
                 if (is_subst) {
-                    (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_REGEX_SUBST, slot));
+                    (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_REGEX_SUBST, is_our ? (slot | 0x800000U) : slot));
                     (void)pz_emit(c, ridx);
                 } else {
-                    (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_LOAD_LOCAL, slot));
+                    (void)pz_emit(c, PERLZ_ENC_OP(is_our ? PERLZ_OP_LOAD_OUR : PERLZ_OP_LOAD_LOCAL, slot));
                     (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_REGEX_MATCH, ridx));
                 }
                 (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_POP, 0U));
@@ -3483,6 +4416,32 @@ static void pz_parse_stmt(pz_compiler_t *c) {
                 pz_parse_expr(c, 0);
                 (void)pz_emit(c, PERLZ_ENC_OP(is_our ? PERLZ_OP_STORE_OUR : PERLZ_OP_STORE_LOCAL, slot));
                 pz_patch_jump(c, j_end, c->prog->code_len);
+            } else if (pz_is_three_char_op(c, '*', '*', '=')) {
+                pz_consume_chars(c, 3U);
+                (void)pz_emit(c, PERLZ_ENC_OP(is_our ? PERLZ_OP_LOAD_OUR : PERLZ_OP_LOAD_LOCAL, slot));
+                pz_parse_expr(c, 0);
+                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_POW, 0U));
+                (void)pz_emit(c, PERLZ_ENC_OP(is_our ? PERLZ_OP_STORE_OUR : PERLZ_OP_STORE_LOCAL, slot));
+            } else if (pz_is_three_char_op(c, '&', '&', '=')) {
+                utility_u32_t j_end;
+                pz_consume_chars(c, 3U);
+                (void)pz_emit(c, PERLZ_ENC_OP(is_our ? PERLZ_OP_LOAD_OUR : PERLZ_OP_LOAD_LOCAL, slot));
+                j_end = pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_JMP_FALSE, 0U));
+                pz_parse_expr(c, 0);
+                (void)pz_emit(c, PERLZ_ENC_OP(is_our ? PERLZ_OP_STORE_OUR : PERLZ_OP_STORE_LOCAL, slot));
+                pz_patch_jump(c, j_end, c->prog->code_len);
+            } else if (pz_is_three_char_op(c, '<', '<', '=')) {
+                pz_consume_chars(c, 3U);
+                (void)pz_emit(c, PERLZ_ENC_OP(is_our ? PERLZ_OP_LOAD_OUR : PERLZ_OP_LOAD_LOCAL, slot));
+                pz_parse_expr(c, 0);
+                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_SHL, 0U));
+                (void)pz_emit(c, PERLZ_ENC_OP(is_our ? PERLZ_OP_STORE_OUR : PERLZ_OP_STORE_LOCAL, slot));
+            } else if (pz_is_three_char_op(c, '>', '>', '=')) {
+                pz_consume_chars(c, 3U);
+                (void)pz_emit(c, PERLZ_ENC_OP(is_our ? PERLZ_OP_LOAD_OUR : PERLZ_OP_LOAD_LOCAL, slot));
+                pz_parse_expr(c, 0);
+                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_SHR, 0U));
+                (void)pz_emit(c, PERLZ_ENC_OP(is_our ? PERLZ_OP_STORE_OUR : PERLZ_OP_STORE_LOCAL, slot));
             } else if (pz_match_punct(c, "=")) {
                 pz_parse_expr(c, 0);
                 (void)pz_emit(c, PERLZ_ENC_OP(is_our ? PERLZ_OP_STORE_OUR : PERLZ_OP_STORE_LOCAL, slot));
@@ -3495,6 +4454,43 @@ static void pz_parse_stmt(pz_compiler_t *c) {
                 (void)pz_emit(c, PERLZ_ENC_OP(is_our ? PERLZ_OP_LOAD_OUR : PERLZ_OP_LOAD_LOCAL, slot));
                 pz_parse_expr(c, 0);
                 (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_SUB, 0U));
+                (void)pz_emit(c, PERLZ_ENC_OP(is_our ? PERLZ_OP_STORE_OUR : PERLZ_OP_STORE_LOCAL, slot));
+            } else if (pz_match_punct(c, "*=")) {
+                (void)pz_emit(c, PERLZ_ENC_OP(is_our ? PERLZ_OP_LOAD_OUR : PERLZ_OP_LOAD_LOCAL, slot));
+                pz_parse_expr(c, 0);
+                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_MUL, 0U));
+                (void)pz_emit(c, PERLZ_ENC_OP(is_our ? PERLZ_OP_STORE_OUR : PERLZ_OP_STORE_LOCAL, slot));
+            } else if (pz_match_punct(c, "/=")) {
+                (void)pz_emit(c, PERLZ_ENC_OP(is_our ? PERLZ_OP_LOAD_OUR : PERLZ_OP_LOAD_LOCAL, slot));
+                pz_parse_expr(c, 0);
+                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_DIV, 0U));
+                (void)pz_emit(c, PERLZ_ENC_OP(is_our ? PERLZ_OP_STORE_OUR : PERLZ_OP_STORE_LOCAL, slot));
+            } else if (pz_match_punct(c, "%=")) {
+                (void)pz_emit(c, PERLZ_ENC_OP(is_our ? PERLZ_OP_LOAD_OUR : PERLZ_OP_LOAD_LOCAL, slot));
+                pz_parse_expr(c, 0);
+                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_MOD, 0U));
+                (void)pz_emit(c, PERLZ_ENC_OP(is_our ? PERLZ_OP_STORE_OUR : PERLZ_OP_STORE_LOCAL, slot));
+            } else if (pz_match_punct(c, "&=")) {
+                (void)pz_emit(c, PERLZ_ENC_OP(is_our ? PERLZ_OP_LOAD_OUR : PERLZ_OP_LOAD_LOCAL, slot));
+                pz_parse_expr(c, 0);
+                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_BIT_AND, 0U));
+                (void)pz_emit(c, PERLZ_ENC_OP(is_our ? PERLZ_OP_STORE_OUR : PERLZ_OP_STORE_LOCAL, slot));
+            } else if (pz_match_punct(c, "|=")) {
+                (void)pz_emit(c, PERLZ_ENC_OP(is_our ? PERLZ_OP_LOAD_OUR : PERLZ_OP_LOAD_LOCAL, slot));
+                pz_parse_expr(c, 0);
+                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_BIT_OR, 0U));
+                (void)pz_emit(c, PERLZ_ENC_OP(is_our ? PERLZ_OP_STORE_OUR : PERLZ_OP_STORE_LOCAL, slot));
+            } else if (pz_match_punct(c, "^=")) {
+                (void)pz_emit(c, PERLZ_ENC_OP(is_our ? PERLZ_OP_LOAD_OUR : PERLZ_OP_LOAD_LOCAL, slot));
+                pz_parse_expr(c, 0);
+                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_BIT_XOR, 0U));
+                (void)pz_emit(c, PERLZ_ENC_OP(is_our ? PERLZ_OP_STORE_OUR : PERLZ_OP_STORE_LOCAL, slot));
+            } else if (pz_is_kw(c, "x") && c->cur.offset + 1U < c->lex.input.len &&
+                       c->lex.input.data[c->cur.offset + 1U] == '=') {
+                pz_consume_chars(c, 2U);
+                (void)pz_emit(c, PERLZ_ENC_OP(is_our ? PERLZ_OP_LOAD_OUR : PERLZ_OP_LOAD_LOCAL, slot));
+                pz_parse_expr(c, 0);
+                (void)pz_emit(c, PERLZ_ENC_OP(PERLZ_OP_STR_REP, 0U));
                 (void)pz_emit(c, PERLZ_ENC_OP(is_our ? PERLZ_OP_STORE_OUR : PERLZ_OP_STORE_LOCAL, slot));
             } else if (pz_match_punct(c, ".")) {
                 pz_expect_punct(c, "=", "expected '=' after '.' in '.='");

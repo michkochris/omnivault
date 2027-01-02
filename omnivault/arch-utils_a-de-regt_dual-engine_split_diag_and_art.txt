@@ -1,0 +1,257 @@
+================================================================================
+
+COMPANION SPEC : arch-utils_a-de-regt_dual-engine_split_diag_and_art.txt
+
+TITLE          : Exact `--version` Art, Classic GCC `-Werror`/`-Wshadow`
+
+                 Diagnostic Format, Color-Coded Regex & CLI Subcommand Contract
+
+================================================================================
+
+
+
+
+
+1. EXACT TAG-TEAM `--version` / `-h` ART (WHITE ON SOLID BRIGHT CYAN)
+
+--------------------------------------------------------------------------------
+
+Both `arch-utils` and `a-de-regt` share the identical compact lowercase flowing
+
+visual identity: bright white (`\033[1;37m`) on the upper strokes transitioning
+
+into solid bright cyan (`\033[1;36m`) on the lower strokes, with automatic
+
+plain-text fallback when `--no-color`, `NO_COLOR=1`, or `!isatty(1)`.
+
+
+
+  [arch-utils --version]
+
+     /\
+
+    /__\     _   _  _ |_        _|_ . |  _
+
+   /   |\   (_| |  (_ | | - |_|  |_ | | _>
+
+  /____|_\
+
+  [ arch-utils | Layer 0 Metal Floor (-Werror) | pure ANSI C89 | GPLv3 ]
+
+
+
+  [a-de-regt --version]
+
+     /\
+
+    /  \     _       _|  _       _  _  _ |_
+
+   / /| \   (_| -   (_| (/_ - | (/_(_| | |_
+
+  /__||__\                         __|
+
+  [ a-de-regt | A Decent Regex Recker (-Wshadow) | pure ANSI C89 | GPLv3 ]
+
+
+
+
+
+2. SHARED COLOR PALETTE (`a-de-regt_color.{h,c}`)
+
+--------------------------------------------------------------------------------
+
+Zero `ncurses`, zero `getenv()`, zero `<ctype.h>`. Palette roles:
+
+
+
+  ROLE             | ANSI CODE    | USAGE
+
+  -----------------+--------------+---------------------------------------------
+
+  ADR_COL_WHITE    | \033[1;37m   | File paths, line:col, regex anchors & quant
+
+  ADR_COL_CYAN     | \033[1;36m   | Success spans, `note:`, sigils, regex groups
+
+  ADR_COL_BLUE     | \033[1;34m   | Source gutters, `\s`/`\d` escapes, keywords
+
+  ADR_COL_PURPLE   | \033[1;35m   | `warning:`, `-Wshadow` hints, regex escapes
+
+  ADR_COL_RED      | \033[1;31m   | `error:`, `-Werror`, failure caret `^`/`!`
+
+  ADR_COL_RESET    | \033[0m      | Strict reset at end of every styled token
+
+
+
+
+
+3. CLASSIC GCC DIAGNOSTIC FORMAT (`a-de-regt_diag.{h,c}`)
+
+--------------------------------------------------------------------------------
+
+STRICT RULE: ZERO ASCII boxes. Every diagnostic across `ccc_c` (`c89`), `perlz`,
+
+`luaz`, and future `sh`/`omniash` MUST follow classic Linux GCC format so
+
+editors, `make`, and plain-text `proof_*.txt` logs parse them identically:
+
+
+
+  <file>:<line>:<col>: <error|warning|note>: <message> [-W<flag>]
+
+   <line> | <source line>
+
+          | <spaces><caret ^~~~>
+
+  <file>:<prev_line>:<prev_col>: note: <shadowed declaration or opening delim>
+
+
+
+3.1 Unified Warning Flag Mask (`uint32_t warn_mask` / `werror_mask`)
+
+  - `-Wshadow` : Inner var/local/`my`/sub/alias shadows outer scope.
+
+  - `-Wundef`  : Undefined macro (`ccc_c`), undeclared global (`luaz`/`perlz`).
+
+  - `-Wunused` : Unused local variable or parameter.
+
+  - `-Wregex`  : Regex/quotelike frontier death, unclosed delim, modifier trap.
+
+  - `-Werror`  : Escalates any active warning into hard error (exit != 0).
+
+
+
+3.2 Exact Example Output Across All 3 Languages
+
+  # ccc_c / c89:
+
+  utility_tri_pkg.c:412:9: error: declaration of 'rc' shadows a previous local [-Werror=shadow]
+
+    412 |     int rc = 0;
+
+        |         ^~
+
+  utility_tri_pkg.c:398:9: note: shadowed declaration is here
+
+    398 |     int rc = -1;
+
+        |         ^~
+
+
+
+  # luaz:
+
+  script.lua:27:11: warning: local 'count' shadows outer local [-Wshadow]
+
+     27 |     local count = count + 1
+
+        |           ^~~~~
+
+  script.lua:12:7: note: previous local 'count' declared here
+
+
+
+  # perlz / a-de-regt xray (FAIL frontier):
+
+  test_hello.pl:18:24: error: unclosed paired delimiter '{' in regex [-Werror=regex]
+
+     18 | say $line if $line =~ m{clean_perlz;
+
+        |                        ^~~~~~~~~~~~!
+
+  test_hello.pl:18:24: note: delimiter '{' opened here; frontier died at ';' (0x3B) col 36
+
+
+
+  # a-de-regt xray (SUCCESS read):
+
+  test_hello.pl:16:10: ok: matched regex.quotelike.subst [bytes 10..36, len 26]
+
+     16 | $line =~ s{ugly_perlz}{clean_perlz}g;
+
+        |          ^~~~~~~~~~~~~~~~~~~~~~~~~~
+
+  test_hello.pl:16:10: note: cap $1="ugly_perlz" [12..22], cap $2="clean_perlz" [24..35], flags="g" (Pike-VM steps=41, peak=3)
+
+
+
+
+
+4. COLOR-CODED REGEX HIGHLIGHTER (`a-de-regt_regex.c`)
+
+--------------------------------------------------------------------------------
+
+Paints the regex pattern itself directly from the Pike-VM parser atoms:
+
+  - Anchors (`^`, `$`, `\b`) & quantifiers (`*`, `+`, `?`, `{m,n}`) : WHITE
+
+  - Capture groups `( ... )` and alternation `|`                     : CYAN
+
+  - Character classes `[A-Za-z0-9_]` and shorthand `\d`, `\s`, `\w`  : BLUE
+
+  - Backslash escapes (`\{`, `\\`, `\n`)                             : PURPLE
+
+  - Unclosed `(`, `[`, `{` or dangling `\`                           : RED + `^`
+
+
+
+
+
+5. CLI SUBCOMMAND CONTRACT (`a-de-regt` & `arch-utils a-de-regt`)
+
+--------------------------------------------------------------------------------
+
+  a-de-regt --version | -h
+
+      Prints lowercase white-on-cyan banner and compact command summary.
+
+
+
+  a-de-regt stream [--lang=auto|c89|perl|lua|sh|regex|diff|log|tokens]
+
+                   [--config=<master.conf>] [--color=auto|always|never]
+
+                   [--strip-ansi] [file ...]
+
+      Zero-PTY file or stdin colorizer. Accepts `.c`, `.h`, `.pl`, `.pm`,
+
+      `.lua`, `.sh` directly OR piped `stdin` (`make 2>&1 | a-de-regt stream`).
+
+
+
+  a-de-regt scan [-Wshadow] [-Wregex] [-Werror] [--lang=...] [file ...]
+
+      Fault-tolerant structural balance & classic GCC diagnostic scanner.
+
+
+
+  a-de-regt xray [--pattern=<re>] [--lang=...] [file | -]
+
+      Runs `a-de-regt_precise_lens`: color-codes the pattern, reports flat
+
+      `ok:` capture/step telemetry on match or flat `error:` frontier caret
+
+      + `note:` on failure.
+
+
+
+  a-de-regt wrap [--pipe] [--lang=...] [--expect=<re> --send=<str>]...
+
+                 [--timeout=<ms>] [--log=<path>] -- <cmd> [args...]
+
+      Default: pure-POSIX PTY (`posix_openpt`/`grantpt`/`unlockpt`/`ptsname`)
+
+      with `SIGWINCH` forwarding and 15 ms partial-line flush for `expect`.
+
+      `--pipe`: plain POSIX pipes keeping `stdout`/`stderr` strictly separate.
+
+      Always returns the exact child exit code (or `128 + sig`).
+
+
+
+  a-de-regt prompt [--ps1=<fmt>] [--history=<N>] [--no-color]
+
+      Raw `termios` line editor, live-colored input buffer, history ring, and
+
+      scroll-safe `\033[s`/`\033[u`/`\033[J` TAB completion dropdown.
+
+================================================================================

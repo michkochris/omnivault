@@ -9,6 +9,7 @@ set -e
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BASE_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
+ADEREGT_TARGET="${ADEREGT_DIR:-"$BASE_DIR/a-de-regt/a-de-regt"}"
 ARCH_UTILS_TARGET="${ARCH_UTILS_DIR:-"$BASE_DIR/arch-utils/arch-utils"}"
 CCC_TARGET="${CCC_DIR:-"$BASE_DIR/ccc/ccc"}"
 ECHELON_TARGET="${ECHELON_DIR:-"$BASE_DIR/echelon/echelon"}"
@@ -20,7 +21,8 @@ UTIL_DVF_TARGET="${UTIL_DVF_DIR:-"$BASE_DIR/util_dvf/util_dvf"}"
 
 cd "$SCRIPT_DIR"
 
-echo "==> [1/9] Running all 8 plug-in export scripts from Omnivault..."
+echo "==> [1/10] Running all 9 plug-in export scripts from Omnivault..."
+bash './export_>_a-de-regt.sh' --force
 bash './export_>_arch-utils.sh' --force
 bash './export_>_ccc.sh' --force
 bash './export_>_echelon.sh' --force
@@ -72,7 +74,7 @@ cd "$UTIL_DVF_TARGET"
 make clean-all
 make -j4 all
 
-echo "==> [9/9] Building & verifying luaz ($LUAZ_TARGET)..."
+echo "==> [9/10] Building & verifying luaz ($LUAZ_TARGET)..."
 cd "$LUAZ_TARGET"
 make clean-all
 make -j4 all
@@ -80,4 +82,11 @@ make audit-layer0 test-luaz test-luaz-tsan
 make musl-all
 make -j4 all
 
-echo "==> ALL REPOSITORIES SUCCESSFULLY SYNCHRONIZED, EXPORTED, AND STAGED IN _install/!"
+echo "==> [10/10] Building & verifying a-de-regt ($ADEREGT_TARGET)..."
+cd "$ADEREGT_TARGET"
+make clean-all
+make -j4 all audit-aderegt test-aderegt-split
+make musl-all
+make -j4 all
+
+echo "==> ALL 10 REPOSITORIES SUCCESSFULLY SYNCHRONIZED, EXPORTED, AND STAGED IN _install/!"

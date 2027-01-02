@@ -78,6 +78,18 @@ for src in "$SCRIPT_DIR"/ztestsuite/test_layer0.c \
     fi
 done
 
+for src in "$SCRIPT_DIR"/a-de-regt_color.h "$SCRIPT_DIR"/a-de-regt_color.c \
+           "$SCRIPT_DIR"/a-de-regt_diag.h "$SCRIPT_DIR"/a-de-regt_diag.c; do
+    if [ -f "$src" ]; then
+        cp -f "$src" "$TARGET_DIR/$(basename "$src")"
+    fi
+done
+
+if [ -d "$SCRIPT_DIR/ztestsuite/perlz" ]; then
+    mkdir -p "$TARGET_DIR/ztestsuite/perlz"
+    cp -Rf "$SCRIPT_DIR/ztestsuite/perlz/." "$TARGET_DIR/ztestsuite/perlz/"
+fi
+
 if [ -d "$SCRIPT_DIR/lib/perlz" ]; then
     mkdir -p "$TARGET_DIR/lib/perlz"
     cp -Rf "$SCRIPT_DIR/lib/perlz/." "$TARGET_DIR/lib/perlz/"

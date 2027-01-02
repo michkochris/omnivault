@@ -1,0 +1,20 @@
+PERLZ EXTENSIVE SUITE PROOF
+===========================
+extensive_perl_test_01       | aderegt=OK   | parse=OK   | run=50/50     | embed=OK   | PASS
+extensive_perl_test_02       | aderegt=OK   | parse=OK   | run=37/37     | embed=OK   | PASS
+extensive_perl_test_03       | aderegt=OK   | parse=OK   | run=50/50     | embed=OK   | PASS
+extensive_perl_test_04       | aderegt=OK   | parse=OK   | run=30/30     | embed=OK   | PASS
+extensive_perl_test_05       | aderegt=OK   | parse=OK   | run=23/23     | embed=OK   | PASS
+extensive_perl_test_06       | aderegt=OK   | parse=OK   | run=14/14     | embed=OK   | PASS
+extensive_perl_test_07       | aderegt=OK   | parse=OK   | run=19/19     | embed=OK   | PASS
+extensive_perl_test_08       | aderegt=OK   | parse=OK   | run=31/31     | embed=OK   | PASS
+extensive_perl_test_09       | aderegt=OK   | parse=OK   | run=20/20     | embed=OK   | PASS
+extensive_perl_test_10       | aderegt=OK   | parse=OK   | run=14/14     | embed=OK   | PASS
+extensive_perl_test_11       | aderegt=OK   | parse=OK   | run=21/21     | embed=OK   | PASS
+extensive_perl_test_12       | aderegt=OK   | parse=OK   | run=14/14     | embed=OK   | PASS
+NEG_01_strict_undef          | exit=1       | diag=file:line:col:error    | PASS
+NEG_02_delim_mismatch        | exit=1       | diag=file:line:col:error^!  | PASS
+NEG_03_bad_regex             | exit=1       | diag=file:line:col:error    | PASS
+NEG_04_no_implicit_dot       | exit=1       | diag=module_blocked         | PASS
+---------------------------
+SUITES: 12/12 PASS | NEGATIVE: 4/4 PASS | PERLZ_PATH=OK

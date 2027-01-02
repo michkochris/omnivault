@@ -1,0 +1,28 @@
+================================================================
+CO-EQUAL LAYER 0 DUAL-ENGINE SPLIT & REPO #10 PROOF (22 GATES)
+================================================================
+PASS [SPLIT-01] a-de-regt_color white/cyan/blue/purple/red palette & CSI strip
+PASS [SPLIT-02] a-de-regt_overkill compiled-in extension/shebang/lang tables
+PASS [SPLIT-03] a-de-regt_diag classic GCC -Werror=shadow format (0 ASCII boxes)
+PASS [SPLIT-04] a-de-regt purity & ELF audit (0 ncurses, 0 libutil, 0 libdl, 0 pthread, 0 getenv)
+PASS [SPLIT-05] a-de-regt_regex color-coded regex pattern highlighter
+PASS [SPLIT-06] a-de-regt_precise_lens exact byte offsets & capture spans
+PASS [SPLIT-07] a-de-regt_precise_lens high-water failure frontier tracking
+PASS [SPLIT-08] C++20 omnivault_guard.h ABI layout locks [SEC-07] PASS
+PASS [SPLIT-09] ASan+UBSan (detect_leaks=1) full dual-split suite: 0 leaks, 0 UB
+PASS [SPLIT-10] a-de-regt scan catches C89 -Wshadow & escalates under -Werror
+PASS [SPLIT-11] a-de-regt scan catches Lua local shadow as [-Wshadow]
+PASS [SPLIT-12] a-de-regt xray flat ok: + cap + Pike-VM telemetry
+PASS [SPLIT-13] a-de-regt stream works on static files (.h/.c/.pl/.lua/.sh) and stdin pipes
+PASS [SPLIT-14] Tag-team --version art (-Werror / -Wshadow) & arch-utils c89 alias PASS
+PASS [SPLIT-15] a-de-regt wrap --pipe exact child exit code propagation
+PASS [SPLIT-16] a-de-regt wrap --pipe keeps stdout and stderr strictly separate
+PASS [SPLIT-17] a-de-regt wrap pure-POSIX PTY 15ms partial-line expect
+PASS [SPLIT-18] a-de-regt prompt reserves viewport strictly before \033[s/\033[J/\033[u
+PASS [SPLIT-19] Self-hosted a-de-regt wrap driving interactive a-de-regt prompt cleanly
+PASS [SPLIT-20] Static musl-gcc a-de-regt binary built & verified
+PASS [SPLIT-21] Repo #10 export_>_a-de-regt.sh + standalone ~/a-de-regt/a-de-regt build/test/musl-all PASS
+PASS [SPLIT-22] TLS-1.3 SHA-256 LOCKED & 18/18 lib/perlz/**/*.pm --parse-only PASS
+================================================================
+SPLIT_GATES: 22/22 PASS (0 FAIL)
+OVERALL: PASS

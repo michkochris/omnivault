@@ -18,6 +18,84 @@
 #include "perlz_api_abi.h"
 #include "perlz_internal.h"
 #include "perlz_lexer.h"
+#ifdef PERLZ_USE_ADEREGT_DIAG
+#include "a-de-regt_diag.h"
+#endif
+
+#ifdef PERLZ_USE_ADEREGT_DIAG
+static utility_u32_t perlz_measure_tok_span(utility_slice_t line_sl, utility_u32_t col) {
+    size_t idx;
+    size_t n = 0U;
+    unsigned char c;
+    if (line_sl.data == NULL || line_sl.len == 0U || col == 0U) return 1U;
+    idx = (size_t)(col - 1U);
+    if (idx >= line_sl.len) return 1U;
+    c = (unsigned char)line_sl.data[idx];
+    /* 3-char operators: **=, //=, ||=, &&=, <=>, <<=, >>= */
+    if (idx + 2U < line_sl.len) {
+        char c1 = line_sl.data[idx + 1U];
+        char c2 = line_sl.data[idx + 2U];
+        if ((c == '*' && c1 == '*' && c2 == '=') ||
+            (c == '/' && c1 == '/' && c2 == '=') ||
+            (c == '|' && c1 == '|' && c2 == '=') ||
+            (c == '&' && c1 == '&' && c2 == '=') ||
+            (c == '<' && c1 == '=' && c2 == '>') ||
+            (c == '<' && c1 == '<' && c2 == '=') ||
+            (c == '>' && c1 == '>' && c2 == '=') ||
+            (c == '.' && c1 == '.' && c2 == '.')) {
+            return 3U;
+        }
+    }
+    /* Sigil + variable name ($foo, @arr, %hash, $#arr) */
+    if (c == '$' || c == '@' || c == '%') {
+        n = 1U;
+        if (c == '$' && idx + 1U < line_sl.len && line_sl.data[idx + 1U] == '#') n = 2U;
+        while (idx + n < line_sl.len) {
+            unsigned char ch = (unsigned char)line_sl.data[idx + n];
+            if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+                (ch >= '0' && ch <= '9') || ch == '_') {
+                n++;
+            } else {
+                break;
+            }
+        }
+        return (utility_u32_t)(n > 0U ? n : 1U);
+    }
+    /* Identifier or number */
+    if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || (c >= '0' && c <= '9')) {
+        while (idx + n < line_sl.len) {
+            unsigned char ch = (unsigned char)line_sl.data[idx + n];
+            if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+                (ch >= '0' && ch <= '9') || ch == '_') {
+                n++;
+            } else {
+                break;
+            }
+        }
+        return (utility_u32_t)(n > 0U ? n : 1U);
+    }
+    /* 2-char operators */
+    if (idx + 1U < line_sl.len) {
+        char c1 = line_sl.data[idx + 1U];
+        if ((c == '*' && (c1 == '*' || c1 == '=')) ||
+            (c == '/' && (c1 == '/' || c1 == '=')) ||
+            (c == '=' && (c1 == '=' || c1 == '~' || c1 == '>')) ||
+            (c == '!' && (c1 == '=' || c1 == '~')) ||
+            (c == '-' && (c1 == '>' || c1 == '-' || c1 == '=')) ||
+            (c == '+' && (c1 == '+' || c1 == '=')) ||
+            (c == '<' && (c1 == '=' || c1 == '<')) ||
+            (c == '>' && (c1 == '=' || c1 == '>')) ||
+            (c == '&' && (c1 == '&' || c1 == '=')) ||
+            (c == '|' && (c1 == '|' || c1 == '=')) ||
+            (c == '.' && (c1 == '.' || c1 == '=')) ||
+            (c == '^' && c1 == '=') ||
+            (c == '%' && c1 == '=')) {
+            return 2U;
+        }
+    }
+    return 1U;
+}
+#endif
 
 static int perlz_use_color(FILE *out) {
     const char *no_color = getenv("NO_COLOR");
@@ -261,15 +339,49 @@ PERLZ_API int perlz_main_with_xs_init(
     }
 
     rc = perlz_compile(&cfg, src, src_len, &prog, &res);
+    if (rc != PERLZ_OK) {
+        const char *fname = (script_path != NULL && script_path[0] != '\0') ? script_path : "<eval>";
+        const char *emsg  = res.err_msg[0] ? res.err_msg : "syntax error";
+#ifdef PERLZ_USE_ADEREGT_DIAG
+        adr_diag_entry_t de;
+        utility_slice_t full_sl;
+        utility_slice_t empty_sl;
+        utility_slice_t line_sl;
+        size_t flen = strlen(fname);
+        size_t mlen = strlen(emsg);
+        memset(&de, 0, sizeof(de));
+        de.severity  = (utility_u32_t)ADR_SEV_ERROR;
+        de.warn_flag = ADR_WARN_NONE;
+        de.line      = (res.err_line > 0U) ? res.err_line : 1U;
+        de.col       = (res.err_col > 0U) ? res.err_col : 1U;
+        de.span_len  = 4U;
+        de.bang_tail = 0U;
+        if (flen >= sizeof(de.file)) flen = sizeof(de.file) - 1U;
+        memcpy(de.file, fname, flen);
+        de.file[flen] = '\0';
+        if (mlen >= sizeof(de.message)) mlen = sizeof(de.message) - 1U;
+        memcpy(de.message, emsg, mlen);
+        de.message[mlen] = '\0';
+        full_sl.data  = src;
+        full_sl.len   = src_len;
+        empty_sl.data = "";
+        empty_sl.len  = 0U;
+        line_sl = adr_diag_extract_line(full_sl, de.line);
+        de.span_len = perlz_measure_tok_span(line_sl, de.col);
+        (void)adr_diag_emit(stderr, &de, line_sl,
+                            NULL, empty_sl, 0U, perlz_use_color(stderr));
+#else
+        fprintf(stderr, "%s:%lu:%lu: error: %s\n",
+                fname, (unsigned long)res.err_line, (unsigned long)res.err_col, emsg);
+#endif
+        free(env_path_buf);
+        free(wrapped_buf);
+        free(file_buf);
+        return 1;
+    }
     free(env_path_buf);
     free(wrapped_buf);
     free(file_buf);
-    if (rc != PERLZ_OK) {
-        fprintf(stderr, "perlz: compile error at %lu:%lu: %s\n",
-                (unsigned long)res.err_line, (unsigned long)res.err_col,
-                res.err_msg[0] ? res.err_msg : "syntax error");
-        return 1;
-    }
 
     if (flag_parse_only) {
         perlz_prog_destroy(prog);

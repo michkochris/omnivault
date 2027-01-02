@@ -1,0 +1,375 @@
+================================================================================
+
+SPECIFICATION : arch-utils_a-de-regt_dual-engine_split_spec_plan.txt
+
+TITLE         : Co-Equal Layer 0 Dual-Engine Split (`arch-utils` `utility_*`
+
+                [-Werror Metal Floor] <-> `a-de-regt` `a-de-regt_*`
+
+                [-Wshadow Language, Regex & Diagnostic Engine]) + Repo #10
+
+LICENSE       : GNU GPLv3 (100% Clean-Room ANSI C89 + C++20 FFI Guard)
+
+MASTER TREE   : ~/omnivault/omnivault/ (flat C89 tree; 10-repo export hub)
+
+BASELINE LOCK : 177/177 PASS (proof_full_stack_summary.txt) +
+
+                [FIX-01..07] PASS + 18/18 lib/perlz/**/*.pm PASS +
+
+                MUSL_STATIC_VERIFIED_LOCAL — ZERO REGRESSIONS ALLOWED
+
+TARGET ABI    : Linux x86_64 SysV LP64, static musl libc (/usr/bin/musl-gcc)
+
+BUILD FLAGS   : -std=c89 -D_POSIX_C_SOURCE=200809L -D_XOPEN_SOURCE=700
+
+                -Wall -Wextra -Wpedantic -Werror -Wshadow -Wundef
+
+C++20 GUARD   : g++ -std=c++20 -Wall -Wextra -Werror -O2 (NO -fno-exceptions)
+
+STRICT ORDER  : Phase 0 -> Phase 1 -> Phase 2 -> Phase 3 -> Phase 4 ->
+
+                Phase 5 -> Phase 6 (do NOT advance until Phase N is 100% PASS)
+
+================================================================================
+
+
+
+
+
+1. ARCHITECTURAL MANDATE: CO-EQUAL LAYER 0 DUAL-ENGINE SPLIT
+
+--------------------------------------------------------------------------------
+
+1.1 The `-Werror` / `-Wshadow` Dual-Engine Polarity
+
+    Modeled on Echelon's two-stage, self-healing architecture (`omni_solaris.c`
+
+    metal floor + supervisor), Layer 0 is intentionally split into TWO co-equal,
+
+    decoupled tag-team engines:
+
+
+
+      [ENGINE 1 — `arch-utils` (`utility_*`) : THE `-Werror` METAL FLOOR]
+
+      - Library : `libarchutils.{a,so}`
+
+      - Polarity: `-Werror` (fail-closed systems invariants; zero guessing).
+
+      - Domain  : Memory arenas, bounds-checked slices, hashtables, single
+
+                  master `utility_config`, state/streams, compression
+
+                  (deflate/xz/zstd), crypto (`utility_tls13`, keccak, mlkem768),
+
+                  HTTP/network, tri-distro package recovery (`utility_tri_pkg*`),
+
+                  and `*matter` substrate.
+
+      - Rule    : ZERO upward dependency on language parsers, regex diagnostics,
+
+                  or placeholder `ccc_*` language stubs.
+
+
+
+      [ENGINE 2 — `a-de-regt` (`a-de-regt_*`) : THE `-Wshadow` LANGUAGE ENGINE]
+
+      - Library : `liba-de-regt.{a,so}` + standalone `_install/bin/a-de-regt`
+
+                  (Repo #10: "A Decent Regex Recker").
+
+      - Polarity: `-Wshadow` (shadow detection, visibility, fault-tolerant
+
+                  structural scanning, regex frontier tracking, classic GCC
+
+                  `-Werror`/`-Wshadow` diagnostics, and zero-`ncurses` color).
+
+      - Domain  : Dual-stage lexing, linear-time Pike-VM regex + color-coded
+
+                  regex highlighter, compiled-in `a-de-regt_overkill` rule
+
+                  tables (with optional override from the SINGLE master
+
+                  `utility_config` file), precise frontier lens, classic GCC
+
+                  diagnostics (`ccc_c`/`c89`, `perlz`, `luaz`, future `sh`/
+
+                  `omniash`), file/pipe `stream`, PTY/`--pipe` `wrap`, and
+
+                  `prompt`.
+
+      - Coupling: Links strictly against the minimal `arch-utils` substrate
+
+                  (`utility_portable`, `utility_slice`, `utility_arena`,
+
+                  `utility_config`) — ZERO TLS, HTTP, or tri-pkg linkage.
+
+
+
+1.2 Naming & Portability Rules
+
+    - Source files MUST use the exact hyphenated prefix `a-de-regt_*.{h,c}`
+
+      (100% legal in POSIX, Make, gcc, musl-gcc, and ANSI C89 `#include`).
+
+    - Internal C89 identifiers and header guards use underscores:
+
+      `A_DE_REGT_*_H`, `adr_*` / `ade_*`.
+
+    - Add `c89` as a one-line CLI alias for `ccc_c` in `compiler_frontend.c`
+
+      and `arch_utils_main.c` without renaming internal `ccc_c` sources.
+
+    - Hard-coded `static const` C89 regex & language tables live inside
+
+      `a-de-regt_overkill.c` so the standalone binary works anywhere with ZERO
+
+      external config files; ONE singular master `utility_config` file is
+
+      supported strictly as an optional user override.
+
+
+
+1.3 Hard Negative Guardrails (Non-Negotiable)
+
+    - `utility_tls13.c` and `utility_tls13.h`: 100% UNTOUCHED (SHA-256 locked).
+
+    - ZERO `ncurses`, ZERO `-lutil` (pure POSIX `posix_openpt`/`grantpt`/
+
+      `unlockpt`/`ptsname`), ZERO `libdl`, ZERO `-pthread DT_NEEDED`, ZERO
+
+      `libstdc++`, ZERO `<ctype.h>` locale calls, and ZERO `getenv()` inside
+
+      `libarchutils.{a,so}` or `liba-de-regt.{a,so}`.
+
+    - ZERO ASCII box-drawing characters in diagnostic output (flat classic GCC
+
+      `file:line:col: error:/warning:/note:` lines with `^~~~` carets only).
+
+    - Async-signal-safe handlers ONLY (`volatile sig_atomic_t` flags only).
+
+    - Plain-text proof logs ONLY (`PASS|FAIL <GATE_ID> <detail>`) — ZERO JSON.
+
+    - NEVER relax `-Werror` or fabricate `PASS`. NEVER run `git push`.
+
+
+
+
+
+2. COMPLETE `a-de-regt_*` MODULE MANIFEST (`~/omnivault/omnivault/`)
+
+--------------------------------------------------------------------------------
+
+  Phase | File Base Name               | Responsibility
+
+  ------+------------------------------+----------------------------------------
+
+  P1    | `a-de-regt_color.{h,c}`      | Shared zero-ncurses ANSI palette
+
+        |                              | (white/cyan/blue/purple/red) + CSI strip
+
+  P1    | `a-de-regt_overkill.{h,c}`   | Hard-coded `static const` regex, delim,
+
+        |                              | extension/shebang & hint tables +
+
+        |                              | optional single `utility_config` hook
+
+  P1    | `a-de-regt_diag.{h,c}`       | Classic GCC `-Werror`/`-Wshadow`/
+
+        |                              | `-Wundef`/`-Wunused`/`-Wregex` emitter
+
+  P2    | `a-de-regt_lexer.{h,c}`      | Layer 0 structural tokenizer (migrated
+
+        |                              | with thin `utility_lexer.h` shim)
+
+  P2    | `a-de-regt_regex.{h,c}`      | Linear-time Pike-VM regex engine +
+
+        |                              | color-coded regex pattern highlighter
+
+  P2    | `a-de-regt_precise_lens.{h,c}`| Exact match spans, capture offsets &
+
+        |                              | high-water failure frontier tracker
+
+  P3    | `a-de-regt_xray.{h,c}`       | Flat compiler-style SUCCESS/FAIL X-ray
+
+        |                              | renderer + structural balance scanner
+
+  P3    | `a-de-regt_stream.{h,c}`     | Static file (`.c`,`.pl`,`.lua`,`.sh`)
+
+        |                              | & live `stdin` line/token colorizer
+
+  P4    | `a-de-regt_tty.{h,c}`        | Raw `termios`, `SIGWINCH`, CSI key dec
+
+  P4    | `a-de-regt_pty.{h,c}`        | `a-de-regt wrap` (pure-POSIX PTY +
+
+        |                              | `--pipe` mode + zero-ncurses `expect`)
+
+  P4    | `a-de-regt_prompt.{h,c}`     | `a-de-regt prompt` (live-colored line
+
+        |                              | editor + scroll-safe TAB dropdown)
+
+  P5    | `a-de-regt_main.c`           | Standalone CLI + matching `--version`
+
+        |                              | cyan/white flowing ASCII art banner
+
+  P6    | `Makefile.a-de-regt`         | Builds `liba-de-regt.{a,so}` + static
+
+        | `export_>_a-de-regt.sh`      | musl `a-de-regt` + Repo #10 export
+
+
+
+
+
+3. PHASE-BY-PHASE EXECUTION PLAN (PHASES 0-6)
+
+--------------------------------------------------------------------------------
+
+
+
+PHASE 0 — BASELINE LOCK & ABI FREEZE
+
+  0.1 Verify 177/177 baseline + `[FIX-01..07]` green and TLS-1.3 SHA-256 lock.
+
+  0.2 Freeze `a-de-regt_color.h`, `a-de-regt_diag.h`, `a-de-regt_precise_lens.h`
+
+      structs and add C++20 `static_assert` layout locks in `omnivault_guard.h`.
+
+
+
+PHASE 1 — CORE `a-de-regt` FOUNDATION (`color`, `overkill`, `diag`)
+
+  1.1 Promote `utility_aderegt_color.{h,c}` -> `a-de-regt_color.{h,c}` (keep
+
+      thin forwarding header if needed during migration).
+
+  1.2 Implement `a-de-regt_overkill.{h,c}` with compiled-in `static const`
+
+      profiles (`c89`, `perl`, `lua`, `sh`, `regex`, `diff`, `log`, `tokens`),
+
+      extension + shebang auto-detection, and optional single `utility_config`
+
+      override loader.
+
+  1.3 Implement `a-de-regt_diag.{h,c}` emitting classic GCC `-Werror`/`-Wshadow`
+
+      diagnostics with `file:line:col`, `^~~~` carets, and `note:` back-links.
+
+  Exit Gates (`proof_aderegt_dual_split.txt`): `[SPLIT-01..04]` PASS.
+
+
+
+PHASE 2 — DUAL-ENGINE LEXER, COLOR-CODED REGEX & PRECISE FRONTIER LENS
+
+  2.1 Establish `a-de-regt_lexer.{h,c}` and `a-de-regt_regex.{h,c}` (preserving
+
+      frozen 72-byte token / 280-byte match ABIs via thin `utility_*` shims).
+
+  2.2 Add color-coded regex syntax highlighter to `a-de-regt_regex.c` (anchors,
+
+      classes, groups, quantifiers, escapes, red broken-token carets).
+
+  2.3 Implement `a-de-regt_precise_lens.{h,c}` tracking exact capture spans on
+
+      success and the high-water failure frontier byte on failure.
+
+  Exit Gates: `[SPLIT-05..09]` PASS under `-O3`, ASan+UBSan (`detect_leaks=1`).
+
+
+
+PHASE 3 — FLAT X-RAY, FILE/PIPE `stream`, AND `ccc_c`/`perlz`/`luaz` `-Wshadow`
+
+  3.1 Implement `a-de-regt_xray.{h,c}` and `a-de-regt_stream.{h,c}` accepting
+
+      `.c`, `.h`, `.pl`, `.pm`, `.lua`, `.sh` files directly OR `stdin` pipes.
+
+  3.2 Wire `a-de-regt_diag` into `ccc_c` (plus `c89` CLI alias), `perlz`, and
+
+      `luaz` for unified `-Wshadow` / `-Werror` classic GCC diagnostic output.
+
+  Exit Gates: `[SPLIT-10..14]` PASS (including 18/18 `lib/perlz/**/*.pm`).
+
+
+
+PHASE 4 — TERMINAL SUITE (`tty`, `wrap` [PTY + `--pipe`], `prompt`)
+
+  4.1 Implement `a-de-regt_tty.{h,c}` (raw `termios`, `SIGWINCH`, CSI keys).
+
+  4.2 Implement `a-de-regt_pty.{h,c}` (`wrap` default pure-POSIX PTY + `--pipe`
+
+      mode + 15 ms partial-line flush + zero-`ncurses` `expect` + exit code).
+
+  4.3 Implement `a-de-regt_prompt.{h,c}` (live-colored line editor, history
+
+      ring, scroll-safe `\033[s`/`\033[u`/`\033[J` TAB dropdown).
+
+  Exit Gates: `[SPLIT-15..18]` PASS (including self-hosted `wrap` driving
+
+      `prompt` under ASan+UBSan with 0 leaks).
+
+
+
+PHASE 5 — STANDALONE `a-de-regt` CLI, `--version` ART & `arch-utils` TAG-TEAM
+
+  5.1 Implement `a-de-regt_main.c` with exact lowercase flowing white-on-cyan
+
+      `--version` / `-h` art (see `*_diag_and_art.txt`).
+
+  5.2 Wire `arch-utils a-de-regt` tag-team dispatch and update `omnivault`
+
+      `Makefile` + `omni_build_columns.sh` for balanced build columns.
+
+
+
+PHASE 6 — REPO #10 PACKAGING, `musl` SIGN-OFF & FULL REGRESSION
+
+  6.1 Add `Makefile.a-de-regt` (`liba-de-regt.{a,so}`, `_install/bin/a-de-regt`,
+
+      `musl-all`) and `export_>_a-de-regt.sh` (`bash -n` verified).
+
+  6.2 Audit `libarchutils.so` & `liba-de-regt.so` (`0 libdl`, `0 pthread`,
+
+      `0 libncurses`, `0 libutil`, `0 libstdc++`, `0 getenv()`, `0 <ctype.h>`).
+
+  6.3 Re-run full 177/177 baseline + all new `[SPLIT-01..22]` = 199/199 PASS,
+
+      emit plain-text `proof_aderegt_dual_split.txt` and refreshed
+
+      `proof_full_stack_summary.txt`, refresh `CONTEXT.md` (`IDLE`).
+
+      Do NOT run `git push`.
+
+
+
+
+
+4. KICKOFF PROMPT FOR ANTIGRAVITY
+
+--------------------------------------------------------------------------------
+
+  Read CONTEXT.md and all three `arch-utils_a-de-regt_dual-engine_split_*.txt`
+
+  files in ~/omnivault/omnivault/.
+
+
+
+  Execute Phases 0 through 6 sequentially without skipping any gate. Split
+
+  Layer 0 into co-equal `arch-utils` (`utility_*`, `-Werror` floor) and
+
+  `a-de-regt` (`a-de-regt_*`, `-Wshadow` language/regex/diagnostic engine),
+
+  using exact `a-de-regt_*.{h,c}` filenames, classic GCC `-Werror`/`-Wshadow`
+
+  output (zero ASCII boxes), hard-coded `a-de-regt_overkill.c` tables with
+
+  optional single `utility_config` override, exact lowercase white-on-cyan
+
+  `--version` art, file/pipe `stream`, PTY/`--pipe` `wrap`, `prompt`, and
+
+  Repo #10 `Makefile.a-de-regt` + `export_>_a-de-regt.sh`. Maintain strict
+
+  C89 -Werror, static musl-gcc parity, untouched `utility_tls13.{c,h}`, and
+
+  plain-text proofs (zero JSON). Do not run git push.
+
+================================================================================

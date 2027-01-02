@@ -1,0 +1,174 @@
+# ==============================================================================
+# Makefile.a-de-regt — Co-Equal Layer 0 `-Wshadow` Engine & Repo #10 Standalone
+# Builds: _install/lib/liba-de-regt.{a,so} & _install/bin/a-de-regt
+# Zero ncurses | Zero -lutil | Zero libdl | Zero pthread | Zero libstdc++
+# ==============================================================================
+
+C_RESET  = \033[0m
+C_BOLD   = \033[1m
+C_WHITE  = \033[1;37m
+C_CYAN   = \033[1;36m
+C_GREEN  = \033[1;32m
+C_YELLOW = \033[1;33m
+C_RED    = \033[1;31m
+
+TOOLCHAIN ?= auto
+STATIC    ?= 0
+STRIP     ?= strip
+PREFIX    ?= /usr/local
+DESTDIR   ?=
+
+ifeq ($(TOOLCHAIN),auto)
+  ifneq ($(filter undefined default,$(origin CC)),)
+    ifneq ($(shell command -v gcc 2>/dev/null),)
+      EFFECTIVE_TOOLCHAIN := gcc
+    else ifneq ($(shell command -v clang 2>/dev/null),)
+      EFFECTIVE_TOOLCHAIN := clang
+    else
+      EFFECTIVE_TOOLCHAIN := gcc
+    endif
+  else
+    EFFECTIVE_TOOLCHAIN := gcc
+  endif
+else
+  EFFECTIVE_TOOLCHAIN := $(TOOLCHAIN)
+endif
+
+ifeq ($(EFFECTIVE_TOOLCHAIN),clang)
+  CC     ?= clang
+  AR     := $(if $(shell command -v llvm-ar 2>/dev/null),llvm-ar,ar)
+  RANLIB := $(if $(shell command -v llvm-ranlib 2>/dev/null),llvm-ranlib,ranlib)
+else
+  CC     ?= gcc
+  AR     := $(if $(shell command -v gcc-ar 2>/dev/null),gcc-ar,ar)
+  RANLIB := $(if $(shell command -v gcc-ranlib 2>/dev/null),gcc-ranlib,ranlib)
+endif
+
+ifeq ($(STATIC),1)
+  CC           := musl-gcc
+  STATIC_FLAGS := -static
+else
+  STATIC_FLAGS :=
+endif
+
+CFLAGS      = -std=c89 -D_POSIX_C_SOURCE=200809L -D_XOPEN_SOURCE=700 \
+              -Wall -Wextra -Wpedantic -Werror -Wshadow -Wundef \
+              -O3 -DNDEBUG -I. $(STATIC_FLAGS)
+SO_FLAGS    = -fPIC
+INSTALL_DIR = _install
+BIN_DIR     = $(INSTALL_DIR)/bin
+LIB_DIR     = $(INSTALL_DIR)/lib
+INC_DIR     = $(INSTALL_DIR)/include
+TEST_DIR   ?= ztestsuite
+
+# Minimal arch-utils substrate ONLY (ZERO TLS, HTTP, tri-pkg, compression, or *matter)
+SUBSTRATE_SRCS = utility_security.c utility_slice.c utility_arena.c \
+                 utility_lexer.c utility_regex.c
+
+# Co-equal Layer 0 a-de-regt library sources (ZERO getenv(), ZERO ncurses, ZERO -lutil)
+ADR_LIB_SRCS   = a-de-regt_color.c a-de-regt_overkill.c a-de-regt_diag.c \
+                 a-de-regt_lexer.c a-de-regt_regex.c a-de-regt_precise_lens.c \
+                 a-de-regt_xray.c a-de-regt_stream.c a-de-regt_tty.c \
+                 a-de-regt_pty.c a-de-regt_prompt.c
+
+ADR_ALL_SRCS   = $(SUBSTRATE_SRCS) $(ADR_LIB_SRCS)
+ADR_OBJS       = $(ADR_ALL_SRCS:.c=.adr.o)
+ADR_PIC_OBJS   = $(ADR_ALL_SRCS:.c=.adrpic.o)
+
+TARGET_A       = $(LIB_DIR)/liba-de-regt.a
+TARGET_SO      = $(LIB_DIR)/liba-de-regt.so
+TARGET_BIN     = $(BIN_DIR)/a-de-regt
+
+.DEFAULT_GOAL := all
+.PHONY: all static shared binary musl-all strip install uninstall check-purity audit-aderegt test-aderegt-split clean clean-all
+
+all: check-purity static shared binary
+	@printf "$(C_GREEN)$(C_BOLD)==> [a-de-regt] Co-Equal Layer 0 Engine Built & Staged in $(INSTALL_DIR)/ (Zero Symlinks)!$(C_RESET)\n"
+
+musl-all:
+	@$(MAKE) --no-print-directory -f $(firstword $(MAKEFILE_LIST)) clean >/dev/null
+	@$(MAKE) --no-print-directory -f $(firstword $(MAKEFILE_LIST)) STATIC=1 check-purity static binary
+	@printf "$(C_GREEN)$(C_BOLD)==> [a-de-regt] Static musl Binary & Archive Staged in $(INSTALL_DIR)/!$(C_RESET)\n"
+
+check-purity:
+	@printf "$(C_CYAN)$(C_BOLD)==> [a-de-regt] Verifying Purity (0 ncurses, 0 pty.h, 0 ctype.h, 0 dlfcn.h, 0 //)...$(C_RESET)\n"
+	@if grep -rnE '#include *[<"](ctype|ncurses|curses|pty|dlfcn|stdbool)\.h[">]' a-de-regt_*.c a-de-regt_*.h 2>/dev/null; then \
+		printf "$(C_RED)ERROR: Forbidden header in a-de-regt!$(C_RESET)\n"; exit 1; \
+	fi
+	@if grep -rnE '(^|[^:])//' a-de-regt_*.c a-de-regt_*.h 2>/dev/null; then \
+		printf "$(C_RED)ERROR: C++ // comment in a-de-regt!$(C_RESET)\n"; exit 1; \
+	fi
+
+%.adr.o: %.c
+	@printf "$(C_CYAN)  [ADR-CC]  $(C_WHITE)%-30s$(C_RESET)\n" "$<"
+	@$(CC) $(CFLAGS) -ffunction-sections -fdata-sections -c $< -o $@
+
+%.adrpic.o: %.c
+	@printf "$(C_CYAN)  [ADR-PIC] $(C_WHITE)%-30s$(C_RESET)\n" "$<"
+	@$(CC) $(CFLAGS) $(SO_FLAGS) -c $< -o $@
+
+$(TARGET_A): $(ADR_OBJS)
+	@mkdir -p $(LIB_DIR) $(INC_DIR)
+	@rm -f $@ && $(AR) rcs $@ $(ADR_OBJS)
+	@$(RANLIB) $@
+	@cp -f a-de-regt_*.h $(INC_DIR)/ 2>/dev/null || true
+
+$(TARGET_SO): $(ADR_PIC_OBJS)
+	@mkdir -p $(LIB_DIR)
+	@$(CC) -shared $(ADR_PIC_OBJS) -o $@
+
+$(TARGET_BIN): a-de-regt_main.c $(TARGET_A)
+	@mkdir -p $(BIN_DIR)
+	@printf "$(C_CYAN)$(C_BOLD)==> [LINK-ADR] Linking Standalone a-de-regt ($@)...$(C_RESET)\n"
+	@$(CC) $(CFLAGS) -ffunction-sections -fdata-sections a-de-regt_main.c $(TARGET_A) -Wl,--gc-sections $(STATIC_FLAGS) -o $@
+	@chmod 755 $@
+
+static: $(TARGET_A)
+shared: $(TARGET_SO)
+binary: $(TARGET_BIN)
+
+strip:
+	@if [ -f "$(TARGET_BIN)" ]; then $(STRIP) "$(TARGET_BIN)"; fi
+	@if [ -f "$(TARGET_SO)" ]; then $(STRIP) --strip-unneeded "$(TARGET_SO)"; fi
+	@printf "$(C_GREEN)$(C_BOLD)==> [a-de-regt] Stripped staged binaries & shared library in $(INSTALL_DIR)/!$(C_RESET)\n"
+
+install: all
+	@mkdir -p "$(DESTDIR)$(PREFIX)/bin" "$(DESTDIR)$(PREFIX)/lib" "$(DESTDIR)$(PREFIX)/include/a-de-regt"
+	@cp -f "$(TARGET_BIN)" "$(DESTDIR)$(PREFIX)/bin/a-de-regt"
+	@chmod 755 "$(DESTDIR)$(PREFIX)/bin/a-de-regt"
+	@cp -f "$(TARGET_A)" "$(DESTDIR)$(PREFIX)/lib/liba-de-regt.a"
+	@if [ -f "$(TARGET_SO)" ]; then cp -f "$(TARGET_SO)" "$(DESTDIR)$(PREFIX)/lib/liba-de-regt.so"; fi
+	@cp -f a-de-regt_*.h "$(DESTDIR)$(PREFIX)/include/a-de-regt/"
+	@for h in utility_portable.h utility_defensive.h utility_security.h utility_slice.h utility_arena.h utility_lexer.h utility_regex.h; do \
+		if [ -f "$$h" ]; then cp -f "$$h" "$(DESTDIR)$(PREFIX)/include/a-de-regt/"; fi; \
+	done
+	@printf "$(C_GREEN)$(C_BOLD)==> [a-de-regt] Installed to $(DESTDIR)$(PREFIX)/ (bin, lib, include/a-de-regt)!$(C_RESET)\n"
+
+uninstall:
+	@rm -f "$(DESTDIR)$(PREFIX)/bin/a-de-regt"
+	@rm -f "$(DESTDIR)$(PREFIX)/lib/liba-de-regt.a" "$(DESTDIR)$(PREFIX)/lib/liba-de-regt.so"
+	@rm -rf "$(DESTDIR)$(PREFIX)/include/a-de-regt"
+	@printf "$(C_CYAN)$(C_BOLD)==> [a-de-regt] Uninstalled from $(DESTDIR)$(PREFIX)/!$(C_RESET)\n"
+
+audit-aderegt: $(TARGET_SO) $(TARGET_BIN)
+	@bad_need=$$(readelf -d $(TARGET_SO) $(TARGET_BIN) 2>/dev/null | grep NEEDED | grep -iE 'ncurses|curses|libutil|libdl|libstdc\+\+|pthread' || true); \
+	 if [ -n "$$bad_need" ]; then echo "FAIL NEEDED: $$bad_need"; exit 1; fi
+	@bad_sym=$$(nm -u $(ADR_LIB_SRCS:.c=.adr.o) 2>/dev/null | grep -E '\b(getenv|openpty|forkpty|initscr|dlopen|pthread_create)\b' || true); \
+	 if [ -n "$$bad_sym" ]; then echo "FAIL SYM: $$bad_sym"; exit 1; fi
+	@printf "$(C_GREEN)$(C_BOLD)==> [AUDIT-OK] liba-de-regt.so & a-de-regt: 0 ncurses, 0 libutil, 0 libdl, 0 pthread, 0 libstdc++, 0 getenv()!$(C_RESET)\n"
+
+test-aderegt-split: $(TARGET_A) $(TEST_DIR)/test_aderegt_dual_split.c
+	@mkdir -p $(BIN_DIR)
+	@$(CC) $(CFLAGS) $(TEST_DIR)/test_aderegt_dual_split.c $(TARGET_A) $(STATIC_FLAGS) -o $(BIN_DIR)/test_aderegt_dual_split
+	@$(BIN_DIR)/test_aderegt_dual_split
+	@rm -f $(BIN_DIR)/test_aderegt_dual_split
+
+clean:
+	@printf "$(C_YELLOW)==> [a-de-regt] Cleaning object files and stray root binaries...$(C_RESET)\n"
+	@rm -f *.adr.o *.adrpic.o *.o *.d *.gcda *.gcno \
+	       a-de-regt liba-de-regt.a liba-de-regt.so *.exe \
+	       $(BIN_DIR)/test_aderegt_dual_split $(BIN_DIR)/test_aderegt_dual_split_asan
+
+clean-all: clean
+	@printf "$(C_RED)==> [a-de-regt] Deep cleaning $(INSTALL_DIR)/, _build_verify/, and temporary build artifacts...$(C_RESET)\n"
+	@rm -rf $(INSTALL_DIR) _build_verify _build_stage_* *.log *.profdata *.profraw

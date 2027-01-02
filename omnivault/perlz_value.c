@@ -191,6 +191,7 @@ int perlz_val_closure_new(perlz_thr_t *thr, utility_u32_t sub_idx,
     if (!cl) return -1;
     cl->sub_idx = sub_idx;
     cl->cap_count = cap_count;
+    cl->refcount = 1U;
     cl->caps = NULL;
     if (cap_count > 0U) {
         cl->caps = (perlz_val_t *)perlz_thr_alloc(thr, (size_t)cap_count * sizeof(perlz_val_t));
@@ -220,6 +221,10 @@ int perlz_val_closure_new(perlz_thr_t *thr, utility_u32_t sub_idx,
 static void pz_closure_destroy(perlz_thr_t *thr, perlz_closure_t *cl) {
     utility_u32_t i;
     if (!cl) return;
+    if (cl->refcount > 1U) {
+        cl->refcount--;
+        return;
+    }
     if (cl->caps) {
         for (i = 0U; i < cl->cap_count; i++) {
             perlz_val_drop(thr, &cl->caps[i]);
@@ -323,8 +328,9 @@ int perlz_val_clone(perlz_thr_t *thr, const perlz_val_t *src, perlz_val_t *dst) 
         return 0;
     }
     if (src->tag == (utility_u32_t)PERLZ_VAL_CLOSURE && src->u.closure != NULL) {
-        return perlz_val_closure_new(thr, src->u.closure->sub_idx,
-                                     src->u.closure->caps, src->u.closure->cap_count, dst);
+        src->u.closure->refcount++;
+        *dst = *src;
+        return 0;
     }
     *dst = *src;
     return 0;
@@ -604,6 +610,9 @@ int perlz_arr_set(perlz_thr_t *thr, perlz_arr_t *arr, utility_i64_t idx, perlz_v
 }
 
 int perlz_arr_get(perlz_thr_t *thr, const perlz_arr_t *arr, utility_i64_t idx, perlz_val_t *out) {
+    if (arr && idx < 0) {
+        idx += (utility_i64_t)arr->len;
+    }
     if (!arr || idx < 0 || (utility_u64_t)idx >= (utility_u64_t)arr->len) {
         *out = perlz_val_undef();
         return 0;

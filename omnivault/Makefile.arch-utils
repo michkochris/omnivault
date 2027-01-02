@@ -437,8 +437,8 @@ clean:
 	       arch-utils test_layer0 test_phase1_gen2 test_phase2_gen2 test_phase3_gen2 test_phase4a_gen2 test_phase4b_gen2 test_utility_resolver test_layer0_lockdown test_utility_psychic test_tls13_hybrid test_rpm_v6 test_layer0_security test_pkg_vercmp_ux libarchutils.a libarchutils.so *.exe
 
 clean-all: clean
-	@printf "$(C_RED)==> [Arch-Utils] Deep cleaning $(INSTALL_DIR)/, footprint reports, and legacy staging dirs...$(C_RESET)\n"
-	@rm -rf $(INSTALL_DIR) _build_stage_* $(FOOTPRINT_REPORT) *.log *.profdata *.profraw
+	@printf "$(C_RED)==> [Arch-Utils] Deep cleaning $(INSTALL_DIR)/, _build_verify/, footprint reports, and legacy staging dirs...$(C_RESET)\n"
+	@rm -rf $(INSTALL_DIR) _build_verify _build_stage_* $(FOOTPRINT_REPORT) *.log *.profdata *.profraw
 
 install: all
 	@mkdir -p $(DESTDIR)$(PREFIX)/bin $(DESTDIR)$(PREFIX)/lib $(DESTDIR)$(PREFIX)/include/archutils $(DESTDIR)$(ETCDIR)/arch-utils

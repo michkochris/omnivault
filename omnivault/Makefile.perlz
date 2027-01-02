@@ -196,14 +196,16 @@ $(TARGET_PERLZ_SO): $(PERLZ_C_PIC_OBJS) $(L0_PIC_OBJS)
 
 libperlz: $(TARGET_PERLZ_A) $(TARGET_PERLZ_SO)
 
+PERLZ_ADR_DIAG = $(if $(wildcard a-de-regt_diag.c),-DPERLZ_USE_ADEREGT_DIAG a-de-regt_color.c a-de-regt_diag.c,)
+
 perlz: $(TARGET_L0_A) $(TARGET_PERLZ_A) $(PERLZ_CXX_OBJS)
 	@if [ -f perlz_command.c ]; then \
 		mkdir -p $(BIN_DIR); \
 		printf "$(C_CYAN)$(C_BOLD)==> [LINK-PERLZ] Linking Standalone perlz Runtime ($(TARGET_PERLZ))...$(C_RESET)\n"; \
 		if [ -n "$(PERLZ_CXX_OBJS)" ]; then \
-			$(CXX) $(CXXFLAGS) perlz_command.c $(TARGET_PERLZ_A) $(PERLZ_CXX_OBJS) $(TARGET_L0_A) $(LIBS) -o $(TARGET_PERLZ); \
+			$(CXX) $(CXXFLAGS) perlz_command.c $(PERLZ_ADR_DIAG) $(TARGET_PERLZ_A) $(PERLZ_CXX_OBJS) $(TARGET_L0_A) $(LIBS) -o $(TARGET_PERLZ); \
 		else \
-			$(CC) $(CFLAGS) perlz_command.c $(TARGET_PERLZ_A) $(TARGET_L0_A) $(LIBS) -o $(TARGET_PERLZ); \
+			$(CC) $(CFLAGS) perlz_command.c $(PERLZ_ADR_DIAG) $(TARGET_PERLZ_A) $(TARGET_L0_A) $(LIBS) -o $(TARGET_PERLZ); \
 		fi; \
 		chmod 755 $(TARGET_PERLZ); \
 	else \
@@ -215,7 +217,7 @@ miniperl: $(TARGET_MINIPERL)
 $(TARGET_MINIPERL): perlz_entry_miniperl.c perlz_command.c $(TARGET_L0_A) $(PERLZ_C_OBJS)
 	@mkdir -p $(BIN_DIR)
 	@printf "$(C_CYAN)$(C_BOLD)==> [LINK-MINI] Linking Stage-1 miniperl Runtime ($@)...$(C_RESET)\n"
-	@$(CC) $(CFLAGS) -DPERLZ_STAGE_EXTERNAL_MAIN -ffunction-sections -fdata-sections perlz_command.c perlz_entry_miniperl.c $(PERLZ_C_OBJS) $(TARGET_L0_A) -Wl,--gc-sections $(LIBS) -o $@
+	@$(CC) $(CFLAGS) -DPERLZ_STAGE_EXTERNAL_MAIN -ffunction-sections -fdata-sections perlz_command.c $(PERLZ_ADR_DIAG) perlz_entry_miniperl.c $(PERLZ_C_OBJS) $(TARGET_L0_A) -Wl,--gc-sections $(LIBS) -o $@
 	@chmod 755 $@
 
 perlz-dynamic: $(TARGET_PERLZ_DY)
@@ -224,7 +226,7 @@ $(TARGET_PERLZ_DY): perlz_entry_fullperl.c perlz_dynaloader_posix.c perlz_comman
 	@mkdir -p $(BIN_DIR)
 	@printf "$(C_CYAN)$(C_BOLD)==> [LINK-DYN] Linking Stage-2 Dynamic perlz-dynamic ($@)...$(C_RESET)\n"
 	@$(CC) $(CFLAGS) -DPERLZ_STAGE_EXTERNAL_MAIN -DPERLZ_ENABLE_DYNALOADER=1 \
-		perlz_command.c perlz_entry_fullperl.c perlz_dynaloader_posix.c \
+		perlz_command.c $(PERLZ_ADR_DIAG) perlz_entry_fullperl.c perlz_dynaloader_posix.c \
 		$(PERLZ_C_OBJS) $(TARGET_L0_A) -Wl,--export-dynamic -ldl $(LIBS) -o $@
 	@chmod 755 $@
 
@@ -402,5 +404,5 @@ clean:
 	@rm -f *.pzl0.o *.pzl0pic.o *.pz.o *.pzpic.o *.o *.d *.gcda *.gcno perlz perlz-dynamic miniperl libarchutils.a libarchutils.so libperlz.a libperlz.so *.exe
 
 clean-all: clean
-	@printf "$(C_RED)==> [perlz] Deep cleaning $(INSTALL_DIR)/...$(C_RESET)\n"
-	@rm -rf $(INSTALL_DIR) _build_stage_* *.log *.profdata *.profraw
+	@printf "$(C_RED)==> [perlz] Deep cleaning $(INSTALL_DIR)/, _build_verify/, and temporary build artifacts...$(C_RESET)\n"
+	@rm -rf $(INSTALL_DIR) _build_verify _build_stage_* *.log *.profdata *.profraw

@@ -394,14 +394,8 @@ $(BIN_DIR)/arch-utils: $(LIB_DIR)/libarchutils.a arch_utils_main.c compiler_fron
 
 arch-utils: $(BIN_DIR)/arch-utils
 
-$(BIN_DIR)/a-de-regt: $(LIB_DIR)/libarchutils.a aderegt_main.c utility_aderegt_color.h utility_aderegt_lens.h
-	@mkdir -p $(BIN_DIR)
-	@printf "$(C_CYAN)$(C_BOLD)==> Linking standalone Layer 0 a-de-regt binary ($@)...$(C_RESET)\n"
-	@$(CC) $(LAYER0_CFLAGS) -ffunction-sections -fdata-sections aderegt_main.c $(LIB_DIR)/libarchutils.a -Wl,--gc-sections -o $@
-	@chmod 755 $@
-	@printf "$(C_GREEN)==> $@ built cleanly (pure ANSI C89, zero ncurses, zero external libs).$(C_RESET)\n"
-
-a-de-regt: $(BIN_DIR)/a-de-regt
+a-de-regt:
+	@$(MAKE) --no-print-directory -f Makefile.a-de-regt STATIC=$(STATIC) TOOLCHAIN=$(TOOLCHAIN) all
 
 perlz:
 	@$(MAKE) --no-print-directory -f Makefile.perlz STATIC=$(STATIC) TOOLCHAIN=$(TOOLCHAIN) all
@@ -671,6 +665,7 @@ uninstall:
 
 # --- FLAT PLUG-IN EXPORT ALL TARGET ---
 export-all:
+	@bash './export_>_a-de-regt.sh' --force
 	@bash './export_>_arch-utils.sh' --force
 	@bash './export_>_ccc.sh' --force
 	@bash './export_>_echelon.sh' --force

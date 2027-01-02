@@ -1,0 +1,141 @@
+================================================================================
+
+COMPANION SPEC : arch-utils_a-de-regt_dual-engine_split_repo10_export.txt
+
+TITLE          : Standalone Repo #10 (`a-de-regt`), Library Coupling Rules,
+
+                 Single Master `utility_config` & `omnivault sh` vs `omniash`
+
+================================================================================
+
+
+
+
+
+1. REPOSITORY #10 (`~/a-de-regt`) EXPORT & BUILD CONTRACT
+
+--------------------------------------------------------------------------------
+
+1.1 Standalone Build (`Makefile.a-de-regt`)
+
+    Artifacts staged into `_install/` (zero symlinks):
+
+      - `_install/lib/liba-de-regt.a`
+
+      - `_install/lib/liba-de-regt.so`
+
+      - `_install/bin/a-de-regt` (static `musl-gcc` verified via `musl-all`)
+
+
+
+1.2 Minimal `arch-utils` Substrate Imported by `export_>_a-de-regt.sh`
+
+    `a-de-regt` depends ONLY on the tiny Layer 0 metal-floor substrate:
+
+      - `utility_portable.h`
+
+      - `utility_slice.{h,c}`
+
+      - `utility_arena.{h,c}`
+
+      - `utility_config.{h,c}`
+
+    Explicitly EXCLUDED from Repo #10:
+
+      - `utility_tls13.*`, `utility_http_*`, `utility_network.*`,
+
+        `utility_tri_pkg*`, `utility_deflate/xz/zstd.*`, `utility_*matter.*`.
+
+    This guarantees Repo #10 builds in <2 seconds standalone with zero TLS,
+
+    zero networking, zero package-manager code, zero `ncurses`, zero `-lutil`,
+
+    zero `libdl`, and zero `libstdc++`.
+
+
+
+1.3 Export Hygiene (`export_>_a-de-regt.sh`)
+
+    - Copies all `a-de-regt_*.{h,c}`, the 4 minimal `utility_*` substrate
+
+      files, `Makefile.a-de-regt` (as `Makefile`), `ztestsuite/test_aderegt_*.c`,
+
+      and `README.md` into `~/a-de-regt/`.
+
+    - Verified with `bash -n export_>_a-de-regt.sh` and a clean standalone
+
+      `make clean-all && make all && make musl-all` inside `~/a-de-regt/`.
+
+
+
+
+
+2. SINGLE MASTER `utility_config` RULE (NO SCATTERED `.conf` FILES)
+
+--------------------------------------------------------------------------------
+
+- All default regex rules, delimiter pairs (`()`, `[]`, `{}`, `<>`), Perl
+
+  quote-like operators (`m,s,q,qq,qw,qr,tr`), file extension/shebang maps,
+
+  and failure hints are HARD-CODED as `static const` C89 tables inside
+
+  `a-de-regt_overkill.c`.
+
+- `a-de-regt` NEVER requires any file on disk to run.
+
+- Optional override: `--config=<path>` (or one singular master config file
+
+  loaded via `utility_config.c`) may override color roles or enable/disable
+
+  specific `-W*` flags using flat `key = value` pairs. Never multiply config
+
+  files per language.
+
+
+
+
+
+3. `omnivault sh` vs. `omniash` COLOR & TTY BOUNDARY (FUTURE-PROOF LOCK)
+
+--------------------------------------------------------------------------------
+
+Differentiating strict POSIX `sh` from interactive `omniash` is mandatory:
+
+`sh` is NOT `bash`. Both share `a-de-regt`, with strict TTY boundaries:
+
+
+
+  [omnivault sh — Strict POSIX `/bin/sh` (`-Werror` Execution Floor)]
+
+  - Pure POSIX shell grammar (no bash arrays, no `[[ ]]` bashisms).
+
+  - `a-de-regt` touches `sh` ONLY on `stderr` diagnostics (`file:line:col:
+
+    error:` / `warning:`) and ONLY when `isatty(2)` is true and `NO_COLOR`
+
+    is unset.
+
+  - Command `stdout`, pipes, and `$(...)` command substitutions stay 100%
+
+    raw bytes — ZERO ANSI escapes ever leak into scripts or subshells.
+
+
+
+  [omniash — Interactive Human Shell (`a-de-regt` Interactive Layer)]
+
+  - Runs on top of the exact same POSIX execution core as `omnivault sh`.
+
+  - Uses `a-de-regt_prompt` for raw `termios` editing, live syntax-colored
+
+    input buffer, history ring, and scroll-safe TAB completion dropdowns.
+
+  - Uses `a-de-regt_diag` for `-Wshadow` interactive warnings (e.g., alias
+
+    or shell function shadowing a `/usr/bin` binary).
+
+  - Child command `stdout` remains raw unless explicitly piped to
+
+    `a-de-regt stream` or launched via `a-de-regt wrap`.
+
+================================================================================

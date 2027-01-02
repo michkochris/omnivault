@@ -87,6 +87,7 @@ typedef struct {
 struct perlz_closure {
     utility_u32_t sub_idx;
     utility_u32_t cap_count;
+    utility_u32_t refcount;
     perlz_val_t  *caps;
 };
 
@@ -137,6 +138,8 @@ typedef enum {
     PERLZ_OP_MUL,
     PERLZ_OP_DIV,
     PERLZ_OP_MOD,
+    PERLZ_OP_POW,
+    PERLZ_OP_RANGE,
     PERLZ_OP_NEG,
     PERLZ_OP_NOT,
     PERLZ_OP_EQ_NUM,
@@ -166,6 +169,7 @@ typedef enum {
     PERLZ_OP_ARR_PUSH,       /* arg: local slot; pops val */
     PERLZ_OP_ARR_POP,        /* arg: local slot -> pushes popped val */
     PERLZ_OP_ARR_SORT,       /* pops arr val -> pushes sorted arr val */
+    PERLZ_OP_ARR_SPLICE,     /* arg: local slot (next word: repl_cnt); pops repls, len, off -> pushes removed arr */
     PERLZ_OP_STR_JOIN,       /* pops arr, sep -> pushes joined string */
     PERLZ_OP_STR_SPLIT,      /* pops str, sep -> pushes arr */
     PERLZ_OP_HASH_NEW,       /* arg: pair count (2*arg values popped) */
@@ -257,8 +261,10 @@ typedef struct {
     utility_regex_t re;
     char           *repl;
     size_t          repl_len;
-    utility_u32_t   is_subst;
+    utility_u32_t   is_subst;   /* 0=match, 1=s///, 2=tr/// */
     utility_u32_t   is_global;
+    unsigned char   tr_map[256];
+    unsigned char   tr_has[256];
 } perlz_regex_entry_t;
 
 /* --- Immutable Compiled Program (Shared Lock-Free Across Threads) --- */
@@ -276,6 +282,8 @@ typedef struct {
     utility_u32_t entry_pc;
     utility_u32_t param_count;
     utility_u32_t local_count;
+    int           has_args_arr;
+    utility_u32_t args_arr_slot;
 } perlz_sub_t;
 
 #define PERLZ_NO_METHOD   ((utility_u32_t)0xFFFFFFFFU)
@@ -353,6 +361,7 @@ typedef struct {
     utility_u32_t local_count;
     utility_u32_t stack_base;
     utility_u32_t sub_idx;
+    perlz_val_t   active_closure;
 } perlz_vm_frame_t;
 
 /* --- Zero-longjmp eval { ... } Exception Frame --- */

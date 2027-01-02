@@ -6,7 +6,12 @@
 ---
 
 <current_state>
-## 1. Verified Baseline State (Locked — 177/177 Gates Green — Do Not Regress)
+## 1. Verified Baseline State (Locked — 199/199 Gates Green — Do Not Regress)
+
+- **Co-Equal Layer 0 Dual-Engine Split (`arch-utils` `-Werror` Metal Floor <-> `a-de-regt` `-Wshadow` Language/Regex/Diagnostic Engine + Repo #10 `~/a-de-regt`):**
+  - Standalone library & CLI built via `Makefile.a-de-regt` (`_install/lib/liba-de-regt.{a,so}`, `_install/bin/a-de-regt`): 11 hyphenated C89 modules (`a-de-regt_{color,overkill,diag,lexer,regex,precise_lens,xray,stream,tty,pty,prompt}.{h,c}`) + `a-de-regt_main.c` (`stream`, `scan`, `xray`, `wrap`, `prompt`, `--version`, `-h`), zero `ncurses`, zero `-lutil` (pure POSIX `posix_openpt`/`grantpt`/`unlockpt`/`ptsname`), zero `libdl`, zero `pthread` `DT_NEEDED`, zero `libstdc++`, zero `<ctype.h>`, zero `getenv()` inside `liba-de-regt.{a,so}`.
+  - Classic GCC `-Werror`/`-Wshadow`/`-Wregex` diagnostic format (`file:line:col: error|warning|note|ok:` + `^~~~` carets, zero ASCII boxes), lowercase white-on-cyan `--version` art on both `arch-utils` (`Layer 0 Metal Floor (-Werror)`) and `a-de-regt` (`A Decent Regex Recker (-Wshadow)`), `c89` CLI alias for `ccc_c` in `compiler_frontend.c`, and C++20 `static_assert` ABI locks in `omnivault_guard.h` (`adr_palette_t` 48B, `adr_diag_entry_t` 192B, `adr_precise_result_t` 248B).
+  - Repo #10 standalone export via `'./export_>_a-de-regt.sh'` into `~/a-de-regt/a-de-regt/` importing ONLY minimal `arch-utils` substrate (`utility_{portable,security,slice,arena,lexer,regex}.{h,c}`), verified with `make clean-all && make all audit-aderegt test-aderegt-split && make musl-all` (`[SPLIT-01..22]` 22/22 PASS in `omnivault/proof_aderegt_dual_split.txt`).
 
 - **Layer 0 `arch-utils` (Gen 2 + Gen 2b + Full `ccc_c` Backend + Glue/CDEF/Bridge/Cmd):**
   - Pure ANSI C89 foundation (`_install/lib/libarchutils.a` 1.8M / `libarchutils.so` 1.2M / `arch-utils` 1.1M), 0 external libs, **0 `perlz_*`**, **0 `luaz_*`**, **0 `utility_cdef_direct_call`** in `libarchutils.{a,so}`, **0 `libdl`**, **0 `libstdc++`**, and **0 `pthread` `DT_NEEDED`** on `libarchutils.so` (`audit-layer0` & `audit-footprint` green).
@@ -36,10 +41,11 @@
 - **Local Static `musl` Status:** `PASS (MUSL_STATIC_VERIFIED_LOCAL)` via `/usr/bin/musl-gcc` across `Makefile.arch-utils`, `Makefile.ccc`, `Makefile.luaz`, and `Makefile.perlz` (`test-perlz-musl` PASS).
   - Dual-stage `perlz` lexer & parser rescue (`perlz_lexer.{h,c}` Stage A/B with nested paired delimiters `m{}`, `s{}{}`, `q[]`, `qq{}`, `--dump-tokens`, `--parse-only`; rescued `perlz_parser.c` with secondary `"..."` `$u->{name}`/`${tag}`/`$u->{k}->[i]` interpolation, fat-comma auto-quoting, unified `$a->{k}[0]->($h{bare})` postfix chains, `keys %$ref`, `@$ref`, trailing `if`/`unless` modifiers) + `ccc_c` function-pointer typedef declarator extraction fix (`compiler_frontend.c`).
 - **Plain-Text Proof Logs (Zero JSON):**
+  - `omnivault/proof_aderegt_dual_split.txt` (22/22 PASS: `[SPLIT-01..22]`, `-O3`, ASan+UBSan `detect_leaks=1`, C++20 ABI guard, ELF/purity, self-hosted `wrap -> prompt`, static `musl-gcc`, Repo #10 standalone build/test/`musl-all`, TLS-1.3 SHA-256 lock, 18/18 `lib/perlz/**/*.pm`)
   - `omnivault/proof_aderegt_perlz_rescue.txt` (20/20 PASS: `[ADE-01..05]`, `[PLEX-01..06]`, `[PPAR-01..06]`, `[CCCP-01..03]`)
   - `omnivault/proof_full_ccc_c_backend.txt` (20/20 PASS)
   - `omnivault/proof_full_luaz_perlz.txt` (16/16 PASS)
-  - `omnivault/proof_full_stack_summary.txt` (177/177 Combined PASS, `OVERALL: PASS`)
+  - `omnivault/proof_full_stack_summary.txt` (199/199 Combined PASS, `OVERALL: PASS`)
   - `omnivault/proof_glue_upgrade_summary.txt` (121/121 Baseline PASS)
 </current_state>
 
@@ -48,8 +54,8 @@
 <active_sprint>
 ## 2. Active Sprint
 
-**IDLE — Awaiting next sprint specification (or user sign-off to run `make export-all` / `./sync_and_build_all.sh` across all 9 repos).**
-(Phases 0–6 of the Full `ccc_c` x86-64 ELF64 Backend, Full Glue-Lang-Link, Full `luaz`, and Full `perlz` sprint completed in `omnivault` with 157/157 combined gates passing in `omnivault/proof_full_stack_summary.txt`.)
+**IDLE — Awaiting next sprint specification (or user sign-off to commit and run `./sync_and_build_all.sh` across all 10 repos).**
+(Co-Equal Layer 0 Dual-Engine Split & Repo #10 `a-de-regt` completed with 22/22 `[SPLIT-01..22]` PASS and 199/199 combined gates green in `omnivault/proof_full_stack_summary.txt`.)
 </active_sprint>
 
 ---

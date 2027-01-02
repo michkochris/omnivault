@@ -154,7 +154,7 @@ static void au_print_banner(FILE *out) {
     fprintf(out, "%s /   |\\%s   %s(_| |  (_ | | - |_|  |_ | | _>%s\n",
             c_hi, c_rst, c_hi, c_rst);
     fprintf(out, "%s/____|_\\%s\n", c_hi, c_rst);
-    fprintf(out, "%s[ %sarch-utils%s | %sLayer 0%s | %spure ANSI C89%s | %sGPLv3%s ]%s\n",
+    fprintf(out, "%s[ %sarch-utils%s | %sLayer 0 Metal Floor (-Werror)%s | %spure ANSI C89%s | %sGPLv3%s ]%s\n",
             c_hi, c_wht, c_hi, c_wht, c_hi, c_wht, c_hi, c_wht, c_hi, c_rst);
 }
 
